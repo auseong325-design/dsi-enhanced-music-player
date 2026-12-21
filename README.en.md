@@ -1,75 +1,92 @@
-# DSi Music
+# DSi Music · 0.53.0-dev.2
 
-A two-screen MP3 and FLAC player for Nintendo DSi. Pick a song with the D-pad, follow the lyrics on the upper screen and keep the playback controls under your thumb. Turn the system sideways to read a book while the album plays.
+> Development preview · [Release source](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/public-preview/README.en.md) · [Earlier private build](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/9066e6ff51b5679bdb70ede50b7bea7e822f9ffd/README.en.md)
+> This page describes the preview. The main branch retains the private build and its original dependencies.
 
-[Downloads and samples](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.53.0-dev) · [Quick start](distribution/QuickStart.en.md) · [Full manual](docs/DSi-Music/Guide.en.md) · [한국어](README.md)
+**Development preview**　·　[한국어](README.md)　·　[English](README.en.md)　·　[Download](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.53.0-dev.2)　·　[Quick start](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.53.0-dev.2/distribution/QuickStart.en.md)
 
-| Stride | Ion Wave | Prism Air |
-|:---:|:---:|:---:|
-| ![Stride playback controls](docs/DSi-Music/images/en-stride.png) | ![Ion Wave action menu](docs/DSi-Music/images/en-ion-menu.png) | ![Prism Air with timed lyrics](docs/DSi-Music/images/en-prism-lyrics.png) |
+Put lyrics or a spectrum on the upper screen and browse tracks on the lower one. DSi Music plays MP3 and FLAC on Nintendo DSi. Its Windows companion shares all 14 themes. The handheld also opens books, photos and short videos.
+| Now playing | Lyrics | Spectrum |
+| :---: | :---: | :---: |
+| ![Now playing](docs/preview/crystal.png) | ![Lyrics](docs/preview/berry-lyrics.png) | ![Spectrum](docs/preview/metro-spectrum.png) |
 
-## Play your first song
+## First run
 
-**0.53.0-dev is a preview.** You need a FAT32 card and a launcher that runs DSi homebrew in TWL mode. The Windows app is optional.
+1. Back up your card. Extract **DSi-Music-0.53.0-dev.2.zip** from the [release](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.53.0-dev.2). Copy the **contents** of `SD/` to the card root. For a handheld-only update, copy the contents of `-SD.zip` directly. Keep existing settings and music.
+2. Open `roms/dsi_music.nds` in DSi mode with a homebrew launcher. Run `PC/DSi-Music.exe` on Windows x64. No firmware change is required.
+3. Both interfaces support **Korean and English**. This preview was tested on a host and in emulation. Hardware audio, wireless association and USB enumeration still need device testing.
 
-1. Back up your card and choose a ZIP from [Releases](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.53.0-dev).
+## Make the player yours
 
-   | Package | Download | Copy to the card root |
-   |---|---|---|
-   | Handheld and Windows x64 | `DSi-Music-0.53.0-dev.zip` | `roms/` and `_dsimusic/` inside `SD/` |
-   | Handheld only | `DSi-Music-0.53.0-dev-SD.zip` | Top-level `roms/` and `_dsimusic/` |
+Press **X** in the browser for the menu. During playback, **Y** cycles through the upper screens you enabled. Adjust shortcuts and choose how the controls lock when you close the lid.
 
-2. Merge those folders. Add music to any folder on the card. If you use the 14 stock skins from 0.52, replace **only `roms/dsi_music.nds`**. Keep `_dsimusic.cfg` and the entire `_dsimusic/wifi/` directory.
-3. Safely eject the card and launch `roms/dsi_music.nds` in TWL mode. Press **B** at the DSpico prompt for normal playback. Select a file and press **A**.
-4. On a fresh setup, press **START → X → X → A** to switch from Korean to English. You can also use **설정 → 조작 → English**.
+| Quick menu | Equalizer | Clock saver |
+| :---: | :---: | :---: |
+| ![Quick menu](docs/preview/en-ion-menu.png) | ![Equalizer](docs/preview/matrix-eq.png) | ![Clock saver](docs/preview/en-saver-clock.png) |
 
-> The cartridge needs no firmware update. If you see a volume called `RPI-RP2`, leave it alone. The player goes on the FAT32 storage card.
+| Display | Y rotation | Button mapping |
+| :---: | :---: | :---: |
+| ![Display](docs/preview/display-en.png) | ![Y rotation](docs/preview/cycle-en.png) | ![Button mapping](docs/preview/buttons-en.png) |
 
-<details>
-<summary>Verify your download</summary>
+## Read, bookmark and watch
 
-The Windows app in this preview is unsigned. Download `SHA256SUMS.txt` from the release and use PowerShell in the same folder. Substitute the SD filename for a handheld-only download.
+Documents open read-only. Read TXT, Markdown and EPUB as text or browse CBZ pages. Rotate the reader and return to a bookmark. Convert complex PDFs to pages on the PC to preserve their layout.
 
-```powershell
-Get-FileHash -Algorithm SHA256 .\DSi-Music-0.53.0-dev.zip
-Get-Content .\SHA256SUMS.txt
-```
+| Markdown | Portrait reading | Reading tools |
+| :---: | :---: | :---: |
+| ![Markdown](docs/preview/en-read-md.png) | ![Portrait reading](docs/preview/en-read-portrait.png) | ![Reading tools](docs/preview/en-read-tools.png) |
 
-Compare all 64 characters with the entry for your file. Letter case does not matter. If they differ, download the package and checksum list again before running anything.
+| EPUB | CBZ | Converted pages |
+| :---: | :---: | :---: |
+| ![EPUB](docs/preview/read-epub.png) | ![CBZ](docs/preview/read-cbz.png) | ![Converted pages](docs/preview/en-read-pages.png) |
 
-</details>
+| JPEG photo | GIF | WebP |
+| :---: | :---: | :---: |
+| ![JPEG photo](docs/preview/en-photo-jpeg.png) | ![GIF](docs/preview/photo-gif.png) | ![WebP](docs/preview/photo-webp.png) |
 
-## Make it yours
+| H.264 video | Playback menu | WebM |
+| :---: | :---: | :---: |
+| ![H.264 video](docs/preview/en-video-avc.png) | ![Playback menu](docs/preview/en-video-menu.png) | ![WebM](docs/preview/en-video-webm.png) |
 
-- **START → X → A** opens the 14 skins. Preview with the D-pad, apply with A or cancel with B. Each skin has its own artwork and four short sound cues.
-- **START → X → Y** lets you choose which upper-screen views are in rotation. Press Y during playback to cycle through the selected views.
-- **L/R** skips tracks. Left and right seek by ten seconds. The player supports M3U8 playlists, CUE sheets, timed LRC lyrics, A-B repeat, a ten-band EQ and ReplayGain.
-- **Read or browse pictures while listening.** Videos pause the music and return to it on exit. Read supported PDF text directly, or use the desktop app to preserve a scanned page or complex layout. See the [format notes and controls](docs/DSi-Music/Guide.en.md).
+Playback depends on codec, profile and resolution. **MPEG-4 Part 2 including Xvid and DivX is excluded even in forced mode.** Convert it to H.264 or MJPEG on the PC. The 320×240 H.264 test clip lagged at 12 fps. Try 256×192 or smaller if playback falls behind.
 
-## Connect a PC
+## Connect to a PC
 
-![The English Windows app and all 14 skins](docs/DSi-Music/images/pc-themes-en.png)
+Use advanced connection 4–6 for a 2.4 GHz WPA2-PSK (AES) network. WPS push-button setup is for registration. WEP and open networks are unsupported. Start listening on the PC with **F5**, then press **X → Y → A** in the handheld browser. Select DSpico USB audio separately at startup.
 
-On Windows x64, run **`PC/DSi-Music.exe`** and click **English** in the title bar. F1 through F6 open PC Music, Send, Receive, Convert, Connect and Skins. Click a cover to preview it and double-click to keep it. Use **Ctrl+M** for the mini player or to return to the previous size.
+| PC link | Start Wi-Fi | DSpico startup |
+| :---: | :---: | :---: |
+| ![PC link](docs/preview/wifi-menu.png) | ![Start Wi-Fi](docs/preview/wifi-panel.png) | ![DSpico startup](docs/preview/usb-start.png) |
 
-| Goal | How to start |
-|---|---|
-| Transfer files, control playback or change the handheld skin | Pair the card once in **Connect**, start listening on the PC, then press **X → Y → A** on the handheld. |
-| Hear DSi audio on a PC or send PC audio to the DSi | Choose the direction at the DSpico startup prompt. Plug USB-C headphones into the PC. |
-| Prepare a video or scanned book | Open **Convert (F4)** and add files. You can move the results straight to the Send list. |
+| F1 · Local music | Mini mode |
+| :---: | :---: |
+| ![F1 · Local music](docs/preview/pc-player.png) | ![Mini mode](docs/preview/pc-mini.png) |
 
-Wi-Fi uses a saved 2.4 GHz WPA2-PSK (AES) connection in Advanced Setup slots 4 through 6. WPS is a way to register the router. WEP and open networks are disabled. Use USB audio and Wi-Fi in separate sessions.
+| F2 · Send to DSi | F3 · Receive on PC |
+| :---: | :---: |
+| ![F2 · Send to DSi](docs/preview/pc-send.png) | ![F3 · Receive on PC](docs/preview/wifi-pc.png) |
 
-## Try the optional examples
+| F4 · Convert | F5 · Connect |
+| :---: | :---: |
+| ![F4 · Convert](docs/preview/pc-convert.png) | ![F5 · Connect](docs/preview/pc-link.png) |
 
-Open `Theme-Gallery.html` locally to compare the Korean and English views and play the sound cues. The optional `DSi-Music-0.53.0-dev-Samples.zip` contains 15 examples. Open files 03 and 04 to compare extracted text and fixed-layout pages from the same illustrated booklet. Lower the volume before playing test tones.
+| USB audio | F6 · 14 themes |
+| :---: | :---: |
+| ![USB audio](docs/preview/pc-usb.png) | ![F6 · 14 themes](docs/preview/pc-themes-en.png) |
 
-## Test coverage and feedback
+**Only F4 conversion** needs Python 3.12 x64 for Windows. Keep the entire `PC/` folder together in a writable location and run `PC/Install-Converter.cmd` once while online. F6 lets you apply the preview to the PC and linked handheld independently.
 
-Handheld screenshots come from melonDS. Desktop captures come from the Windows application. Testing included virtual SD and Slot-1 media, desktop playback and conversion, plus simulated USB and Wi-Fi links. Booting on a physical handheld, radio association, USB listening, battery life and 3DS compatibility still need hardware verification.
+Handheld captures come from melonDS and desktop captures from the Windows app with test files. Some reader, video and connection screens were recorded during 0.53 development and may show earlier labels.
 
-When reporting a problem, include the version, launch method, file format and steps to reproduce. Leave out pairing files, personal media, memory dumps and firmware.
+## Languages and resources
 
-[Build and test](BUILD.md) · [Acknowledgments and notices](distribution/CREDITS.md) · [Preview notes](CHANGELOG.md)
+- Handheld graphics and audio use C and ARM assembly. Rust handles playback state, queues and parsing.
+- The Windows app uses C# and .NET 10 WinForms. Python prepares assets and converts media. C++ drives emulator tests. Shell, PowerShell and Make run builds and validation.
 
-An independent homebrew project, unaffiliated with Nintendo. The packages contain no system firmware, commercial games or music.
+[Handheld guide](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.53.0-dev.2/docs/DSi-Music/Guide.en.md) · [Themes](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.53.0-dev.2/docs/DSi-Music/Themes.md) · [Media](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.53.0-dev.2/docs/DSi-Music/Media.md) · [Windows](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.53.0-dev.2/docs/DSi-Music/Desktop.md) · [Wi-Fi](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.53.0-dev.2/docs/DSi-Music/WiFi.md) · [USB](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.53.0-dev.2/docs/DSi-Music/USB.md)
+
+This is independent homebrew. Original handheld code is offered under RPSL 1.0. **Source.zip** on the same release contains the modified Helix sources and build instructions. The PC application, fonts and third-party components have separate notices.
+
+[Build](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.53.0-dev.2/BUILD.md) · [Credits](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.53.0-dev.2/distribution/CREDITS.md) · [Notices](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.53.0-dev.2/NOTICE.txt) · [RPSL 1.0](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.53.0-dev.2/LICENSE)
+
+Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.

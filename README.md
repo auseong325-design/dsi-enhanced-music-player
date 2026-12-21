@@ -1,76 +1,92 @@
-# DSi Music
+# DSi Music · 0.53.0-dev.2
 
-**한 곡을 틀고, 두 화면을 펼치세요.**
+> 개발 중 · [후보판 소스와 안내](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/public-preview/README.md) · [기존 비공개판 안내](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/9066e6ff51b5679bdb70ede50b7bea7e822f9ffd/README.md)
+> 아래 설명은 공개 후보판 기준입니다. main의 코드는 기존 비공개판이며 배포 대상에서 제외됩니다.
 
-Nintendo DSi의 방향키로 폴더를 찾고 A로 재생하는 MP3·FLAC 플레이어입니다. 위 화면에 앨범 표지나 가사를 띄우고 아래 화면에서 곡을 고릅니다. 책처럼 세워 읽거나 덮개를 닫은 채 다음 곡으로 넘어갈 수도 있습니다.
+**개발 중인 시험판**　·　[한국어](README.md)　·　[English](README.en.md)　·　[다운로드](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.53.0-dev.2)　·　[빠른 시작](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.53.0-dev.2/distribution/QuickStart.ko.md)
 
-[설치 파일과 예제](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.53.0-dev) · [빠른 시작](distribution/QuickStart.ko.md) · [사용 설명서](docs/DSi-Music/Guide.md) · [English](README.en.md)
+위 화면에는 가사나 스펙트럼을 띄우고, 아래 화면에서는 다음 곡을 고르세요. DSi Music은 Nintendo DSi용 MP3·FLAC 플레이어입니다. Windows 앱과 14가지 테마를 공유하고, 음악을 듣던 기기에서 책과 사진, 짧은 영상도 열 수 있습니다.
+| 곡과 앨범 표지 | 가사 따라 읽기 | 스펙트럼 |
+| :---: | :---: | :---: |
+| ![곡과 앨범 표지](docs/preview/crystal.png) | ![가사 따라 읽기](docs/preview/berry-lyrics.png) | ![스펙트럼](docs/preview/metro-spectrum.png) |
 
-| Crystal | Tape Deck | Metro FM |
-|:---:|:---:|:---:|
-| ![하늘색 유리 위의 음표와 재생 조작](docs/DSi-Music/images/crystal.png) | ![카세트와 재생 메뉴](docs/DSi-Music/images/tape-menu.png) | ![노을과 주파수 분석 화면](docs/DSi-Music/images/metro-spectrum.png) |
+## 처음 실행하기
 
-## 처음 듣기까지
+1. SD를 백업하고 [릴리스](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.53.0-dev.2)에서 **DSi-Music-0.53.0-dev.2.zip**을 풉니다. `SD/` **안의 내용**을 카드 최상위에 복사합니다. 본체만 갱신할 때는 `-SD.zip` 안의 내용을 바로 복사합니다. 기존 설정과 음악은 그대로 둡니다.
+2. 홈브루 실행 환경에서 `roms/dsi_music.nds`를 DSi 모드로 엽니다. Windows x64에서는 `PC/DSi-Music.exe`를 실행합니다. 펌웨어 변경은 필요 없습니다.
+3. 양쪽 모두 **한국어와 영어**를 지원합니다. 이 버전은 호스트와 에뮬레이터에서 시험했습니다. 실기 음질, 실제 무선 연결과 USB 인식은 확인이 필요합니다.
 
-**0.53.0-dev는 실기 검증 중인 시험판입니다.** TWL 모드에서 홈브루를 실행할 수 있는 본체와 FAT32 카드가 필요합니다. Windows 앱은 선택 사항입니다.
+## 듣는 방식에 맞춰 꾸미기
 
-1. [릴리스](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.53.0-dev)에서 설치 ZIP을 받고 기존 카드를 PC에 백업하세요.
+파일 목록에서 **X**로 메뉴를 열고 재생 중 **Y**로 위 화면을 넘깁니다. 자주 보는 화면만 순환하도록 설정하고, 버튼 동작과 덮개 잠금도 조정할 수 있습니다.
 
-   | 원하는 구성 | 받을 파일 | 카드에 복사할 항목 |
-   |---|---|---|
-   | 본체와 Windows 앱 | `DSi-Music-0.53.0-dev.zip` | `SD/` 안의 `roms/`와 `_dsimusic/` |
-   | 본체만 | `DSi-Music-0.53.0-dev-SD.zip` | 압축을 푼 최상위의 `roms/`와 `_dsimusic/` |
+| 빠른 메뉴 | 이퀄라이저 | 시계 보호기 |
+| :---: | :---: | :---: |
+| ![빠른 메뉴](docs/preview/ion-menu.png) | ![이퀄라이저](docs/preview/matrix-eq.png) | ![시계 보호기](docs/preview/saver-clock.png) |
 
-2. 두 폴더를 카드 루트에 합칩니다. 음악은 원하는 폴더에 넣으세요. 0.52의 기본 테마 14개가 그대로라면 **`roms/dsi_music.nds`만 교체**하면 됩니다. `_dsimusic.cfg`와 `_dsimusic/wifi/`는 보존하세요.
-3. 안전하게 제거한 카드를 본체나 DSpico에 넣고 `roms/dsi_music.nds`를 실행합니다. DSpico 시작 화면에서 **B**를 누르면 일반 재생으로 들어갑니다. 방향키로 곡을 골라 **A**를 누르세요.
+| 화면 설정 | Y 순환 선택 | 버튼 지정 |
+| :---: | :---: | :---: |
+| ![화면 설정](docs/preview/display-ko.png) | ![Y 순환 선택](docs/preview/cycle-ko.png) | ![버튼 지정](docs/preview/buttons-ko.png) |
 
-> DSpico 펌웨어를 다시 쓸 필요가 없습니다. `RPI-RP2`는 카트리지의 펌웨어용 드라이브입니다. 플레이어는 FAT32 카드에만 복사하세요.
+## 책갈피를 남기고, 사진과 영상을 보기
 
-<details>
-<summary>다운로드한 파일 확인하기</summary>
+문서는 읽기 전용입니다. TXT·Markdown·EPUB은 글을 중심으로, CBZ는 페이지 단위로 봅니다. 세로로 돌리거나 책갈피로 다시 찾아가세요. 복잡한 PDF는 PC에서 페이지로 변환하면 원래 배치를 보존할 수 있습니다.
 
-이 시험판의 Windows 앱은 코드 서명이 없습니다. 릴리스에서 `SHA256SUMS.txt`를 함께 내려받아 같은 폴더의 PowerShell에서 확인하세요. 카드용 ZIP은 아래 파일명에 `-SD`를 붙입니다.
+| Markdown | 세로 읽기 | 독서 도구 |
+| :---: | :---: | :---: |
+| ![Markdown](docs/preview/read-md.png) | ![세로 읽기](docs/preview/read-portrait.png) | ![독서 도구](docs/preview/read-tools.png) |
 
-```powershell
-Get-FileHash -Algorithm SHA256 .\DSi-Music-0.53.0-dev.zip
-Get-Content .\SHA256SUMS.txt
-```
+| 전자책 | 만화책 | 변환한 페이지 |
+| :---: | :---: | :---: |
+| ![전자책](docs/preview/read-epub.png) | ![만화책](docs/preview/read-cbz.png) | ![변환한 페이지](docs/preview/read-pages.png) |
 
-받은 파일 이름 옆의 64자리 값이 PowerShell에 나온 값과 일치해야 합니다. 대소문자는 무관합니다. 다르면 실행하지 말고 파일과 목록을 다시 받으세요.
+| JPEG 사진 | GIF | WebP |
+| :---: | :---: | :---: |
+| ![JPEG 사진](docs/preview/photo-jpeg.png) | ![GIF](docs/preview/photo-gif.png) | ![WebP](docs/preview/photo-webp.png) |
 
-</details>
+| H.264 영상 | 재생 메뉴 | WebM |
+| :---: | :---: | :---: |
+| ![H.264 영상](docs/preview/video-avc.png) | ![재생 메뉴](docs/preview/video-menu.png) | ![WebM](docs/preview/video-webm.png) |
 
-## 내 플레이어 만들기
+파일 확장자가 같아도 코덱·프로필·해상도에 따라 재생 여부가 달라집니다. **Xvid·DivX 등 MPEG-4 Part 2는 강제 재생에서도 제외**했습니다. PC에서 H.264나 MJPEG로 변환하세요. 320×240 H.264 시험 영상은 12 fps에서 화면이 늦어졌습니다. 이 경우 PC에서 256×192 이하로 변환하세요.
 
-- **START → X → A**로 [14가지 테마](docs/DSi-Music/Themes.md)를 넘겨 봅니다. A는 적용, B는 취소입니다. 타일과 창 버튼, 짧은 효과음까지 테마에 맞춰 바뀝니다.
-- **START → X → Y**에서 위 화면의 표지·가사·재생 정보·스펙트럼을 고릅니다. 재생할 때 Y를 누르면 선택한 화면만 돌아갑니다.
-- **L/R**로 곡을 넘기고, 좌우로 10초씩 이동합니다. 한글 초성 검색, M3U8, CUE, LRC 가사, 북마크, 구간 반복, 10밴드 EQ와 ReplayGain도 사용할 수 있습니다.
-- **음악과 함께** 사진을 넘기거나 문서·전자책을 읽습니다. 동영상을 닫으면 듣던 음악으로 돌아옵니다. PDF는 본문을 추출해 읽거나 PC에서 지면을 변환합니다. [직접 열리는 형식과 변환이 필요한 경우](docs/DSi-Music/Media.md)를 참고하세요.
+## PC와 연결하기
 
-## PC와 함께 쓰기
+본체 고급 설정 4~6 중 하나에 2.4 GHz WPA2-PSK(AES) 공유기를 등록합니다. WPS 버튼은 최초 등록에 사용합니다. WEP와 개방망은 지원하지 않습니다. PC의 **F5**에서 대기를 시작하고 본체 파일 목록에서 **X → Y → A**를 누릅니다. DSpico USB 오디오는 시작 시 별도로 선택합니다.
 
-![Windows 앱에서 보는 Lagoon CD 테마와 14개 표지](docs/DSi-Music/images/pc-themes.png)
+| PC 연결 메뉴 | Wi-Fi 시작 | DSpico 시작 선택 |
+| :---: | :---: | :---: |
+| ![PC 연결 메뉴](docs/preview/wifi-menu.png) | ![Wi-Fi 시작](docs/preview/wifi-panel.png) | ![DSpico 시작 선택](docs/preview/usb-start.png) |
 
-Windows x64에서 **`PC/DSi-Music.exe`** 하나를 실행하세요. F1부터 F6까지 음악, 보내기, 받기, 변환, 연결, 테마 순서입니다. 표지를 한 번 누르면 미리 보고 두 번 누르면 저장합니다. **Ctrl+M**으로 미니 플레이어를 켰다가 같은 크기로 돌아올 수 있습니다.
+| F1 · PC 음악 | 미니 모드 |
+| :---: | :---: |
+| ![F1 · PC 음악](docs/preview/pc-player.png) | ![미니 모드](docs/preview/pc-mini.png) |
 
-| 하고 싶은 일 | 시작하는 곳 |
-|---|---|
-| 음악·사진·책 주고받기, 본체 재생 조작, 테마 보내기 | [Wi-Fi 연결](docs/DSi-Music/WiFi.md)에서 처음 한 번 카드를 등록한 뒤 PC에서 대기 시작, 본체에서 **X → Y → A** |
-| DSi 소리를 PC에서 듣거나 PC 소리를 DSi에서 듣기 | [DSpico USB 오디오](docs/DSi-Music/USB.md) 시작 화면에서 방향 선택. USB-C 이어폰은 PC에 연결 |
-| 동영상이나 스캔한 PDF 준비하기 | [Windows 앱](docs/DSi-Music/Desktop.md)의 **변환(F4)** 탭에서 파일 추가 |
+| F2 · 본체에 보내기 | F3 · PC로 받기 |
+| :---: | :---: |
+| ![F2 · 본체에 보내기](docs/preview/pc-send.png) | ![F3 · PC로 받기](docs/preview/wifi-pc.png) |
 
-Wi-Fi는 본체 고급 설정 4~6에 저장한 2.4 GHz WPA2-PSK(AES) 환경을 사용합니다. WPS는 공유기 등록 방법입니다. WEP 및 개방망은 제외합니다. USB 오디오와 Wi-Fi는 따로 사용합니다.
+| F4 · 파일 변환 | F5 · 장치 연결 |
+| :---: | :---: |
+| ![F4 · 파일 변환](docs/preview/pc-convert.png) | ![F5 · 장치 연결](docs/preview/pc-link.png) |
 
-## 한번 둘러보세요
+| USB 오디오 | F6 · 14가지 테마 |
+| :---: | :---: |
+| ![USB 오디오](docs/preview/pc-usb.png) | ![F6 · 14가지 테마](docs/preview/pc-themes.png) |
 
-`Theme-Gallery.html`을 내려받아 PC에서 열면 한국어와 영어로 화면을 비교하고 테마별 효과음을 들어볼 수 있습니다. `DSi-Music-0.53.0-dev-Samples.zip`은 선택 사항입니다. **03 여름의 기록.pdf**와 **04 여름의 지면.dspg**를 번갈아 열면 본문 읽기와 원래 지면 보기의 차이를 알 수 있습니다. 시험 영상은 음량을 먼저 낮춰 주세요.
+**F4 변환만** Windows용 Python 3.12 x64가 필요합니다. 쓰기 가능한 폴더에 `PC/` 전체를 두고 인터넷에 연결한 상태에서 `PC/Install-Converter.cmd`를 한 번 실행하세요. F6에서는 미리 본 테마를 PC와 연결된 본체에 각각 적용할 수 있습니다.
 
-## 확인한 범위와 도움말
+본체 사진은 melonDS에서, PC 화면은 Windows 앱에서 시험용 파일로 캡처했습니다. 일부 독서·영상·연결 장면은 0.53 개발 과정에서 찍어 현재 문구와 다를 수 있습니다.
 
-본체 화면은 melonDS에서, PC 화면은 Windows 앱에서 캡처했습니다. 가상 SD와 슬롯, Windows 재생·변환 및 모의 연결 시험을 거쳤습니다. 실제 본체의 부팅·무선 접속·USB 오디오·배터리 사용 시간과 3DS 동작은 확인이 필요합니다.
+## 구현 언어와 자료
 
-오류를 알릴 때는 버전, 실행 환경, 파일 형식과 재현 순서를 적어 주세요. Wi-Fi 등록 파일, 개인 음악, 메모리 덤프, 펌웨어는 첨부하지 마세요.
+- 본체는 C와 ARM 어셈블리로 화면·오디오를 처리하고 Rust로 재생 상태·목록·파싱을 관리합니다.
+- Windows 앱은 C#과 .NET 10 WinForms로 만들었습니다. Python은 테마 제작과 변환, C++은 에뮬레이터 시험, Shell·PowerShell·Make는 빌드와 검증에 씁니다.
 
-[빌드와 시험 방법](BUILD.md) · [제작에 도움을 준 분들과 고지](distribution/CREDITS.md) · [이 버전의 변경점](CHANGELOG.md)
+[본체 설명서](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.53.0-dev.2/docs/DSi-Music/Guide.md) · [테마](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.53.0-dev.2/docs/DSi-Music/Themes.md) · [미디어](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.53.0-dev.2/docs/DSi-Music/Media.md) · [Windows](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.53.0-dev.2/docs/DSi-Music/Desktop.md) · [무선](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.53.0-dev.2/docs/DSi-Music/WiFi.md) · [USB](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.53.0-dev.2/docs/DSi-Music/USB.md)
 
-Nintendo와 별개로 개발하는 홈브루 프로젝트입니다. 시스템 파일, 게임 및 상용 음악은 포함하지 않습니다.
+독립 홈브루 프로젝트입니다. 본체 자체 코드는 RPSL 1.0으로 제공합니다. 수정한 Helix와 빌드 방법은 같은 릴리스의 **Source.zip**에 있습니다. PC 앱·글꼴·외부 구성 요소에는 각 고지가 적용됩니다.
+
+[Build](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.53.0-dev.2/BUILD.md) · [Credits](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.53.0-dev.2/distribution/CREDITS.md) · [Notices](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.53.0-dev.2/NOTICE.txt) · [RPSL 1.0](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.53.0-dev.2/LICENSE)
+
+Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.
