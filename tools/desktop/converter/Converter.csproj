@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Lazy managed resource. Browsing, playing or using USB never has to load FFmpeg. -->
+  <!-- Optional converter is installed separately on this PC. -->
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <AssemblyName>DSiMusic.Converter</AssemblyName>
@@ -13,7 +13,5 @@
   <ItemGroup>
     <InternalsVisibleTo Include="DSi-Music" />
     <InternalsVisibleTo Include="DesktopTests" />
-    <EmbeddedResource Include="$(MusicRoot)\engine\DSi-Media.exe" LogicalName="DSiMusic.Engine" />
-    <EmbeddedResource Include="$(MusicRoot)\engine\DSi-Media.exe.sha256" LogicalName="DSiMusic.Checksum" />
   </ItemGroup>
 </Project>

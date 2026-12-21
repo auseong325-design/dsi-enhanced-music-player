@@ -18,6 +18,10 @@
 #include "skin.h"
 #include "utext.h"
 #include "test_sink.h"
+#ifdef MUSIC_WIFI
+#include "pc_link.h"
+#include "link.h"
+#endif
 
 // Keep the bitmap comparisons deterministic across minute boundaries.
 static int rtc_error;
@@ -40,7 +44,8 @@ uint16_t *bgGetGfxPtr(int screen) { return bitmap[screen]; }
 void swiWaitForVBlank(void) {}
 void uit_init(void) { utext_init(0,1); }
 void uit_clear(int s) { utext_clear(s); }
-void uit_repaint(void) {}
+static bool kept_bottom;
+void uit_repaint(bool keep_bottom) { kept_bottom = keep_bottom; }
 void uit_draw_top(const app_model_t *model) {}
 void audio_set_gain(uint16_t g) {}
 int audio_get_backend(void) { return AUDIO_BACKEND_SPU; }
@@ -66,10 +71,80 @@ void ui_test_effect(const uint8_t *data, unsigned words, unsigned volume)
     test_volume=volume;
 }
 
+// ---------------------------------------------------------------------------
+// Composed bottom screen (gfx.h). Outside the reader, the movie view and the
+// screen saver every page must reach the LCD bitmap in one copy per frame.
+// Drawn in place, the clear before each redraw is on the LCD whenever the
+// frame is late: the fast blink while touching a busy screen (Wi-Fi panel).
+static uint16_t lcd_before[256*192];
+static bool watching, direct_mode, deny_buffer;
+static unsigned torn, presents, primitives, frame_presents;
+static unsigned frames_drawn, frames_torn;
+static FILE *frame_log;
+
+// A "direct" run gets no back buffer in ui_init() and draws in place, as
+// every release before 0.54 did.
+void *__real_aligned_alloc(size_t align, size_t size);
+void *__wrap_aligned_alloc(size_t align, size_t size)
+{
+    return deny_buffer ? NULL : __real_aligned_alloc(align, size);
+}
+
+void ui_test_draw(int s)
+{
+    (void)s;
+    if (!watching) return;
+    primitives++;
+    torn += memcmp(lcd_before, bitmap[1], sizeof(lcd_before)) != 0;
+}
+
+void ui_test_present(int s, const uint16_t *px, int x0, int y0, int x1, int y1)
+{
+    assert(s==1 && !direct_mode && x0>=0 && y0>=0 && x0<x1 && y0<y1 && x1<=256 && y1<=192);
+    presents++;
+    // Nothing was drawn on the LCD bitmap before this copy, and everything
+    // drawn off screen lies inside the rectangle about to be copied.
+    if (watching) assert(!memcmp(lcd_before, bitmap[1], sizeof(lcd_before)));
+    for (int y=0;y<192;y++)
+    {
+        const uint16_t *a=px+y*256, *b=bitmap[1]+y*256;
+        if (y<y0 || y>=y1) assert(!memcmp(a,b,512));
+        else assert(!memcmp(a,b,x0*2) && !memcmp(a+x1,b+x1,(256-x1)*2));
+    }
+}
+
+static unsigned watch_shown;
+static void watch_begin(bool page)
+{
+    watch_shown=presents;
+    memcpy(lcd_before,bitmap[1],sizeof(lcd_before));
+    torn=0;
+    watching=page;
+}
+
+static void watch_end(void)
+{
+    bool drawn=watching && memcmp(lcd_before,bitmap[1],sizeof(lcd_before));
+    watching=false;
+    frame_presents=presents-watch_shown;
+    frames_drawn+=drawn;
+    frames_torn+=torn!=0;
+    // One complete frame, never a state in between.
+    if (!direct_mode) assert(!torn && frame_presents<=1 && (!drawn || frame_presents==1));
+    if (frame_log)
+    {
+        uint32_t h=2166136261u;
+        for (int i=0;i<256*192;i++) h=(h^bitmap[1][i])*16777619u;
+        fprintf(frame_log,"%08lx\n",(unsigned long)h);
+    }
+}
+
 static void frame(void)
 {
     app_model(&m,true);
+    watch_begin(m.screens_visible && !m.saver && m.mode!=MODE_READER && m.mode!=MODE_MOVIE);
     ui_draw(&m);
+    watch_end();
 }
 
 static void input(unsigned down, unsigned held, unsigned up)
@@ -472,6 +547,8 @@ static void preferences(void)
     assert(m.saver==SAVER_TRACK && test_power==6);
     static uint16_t saved_bottom[256*192];
     memcpy(saved_bottom,bitmap[1],sizeof(saved_bottom));
+    // Blank behind the dark backlight, as before the screen was composed.
+    for (int i=0;i<256*192;i++) assert(!saved_bottom[i]);
     seconds(3);
     assert(!memcmp(saved_bottom,bitmap[1],sizeof(saved_bottom)));
     press(KEY_A);
@@ -590,47 +667,335 @@ static void covers(void)
 
 #include "test_view.inc"
 
+// Hold the stylus or a key for n more frames. Input arrives on each of
+// them; a held key repeats as with keysSetRepeat(20,5). The motion clock
+// runs, so the short tab and button animations end as on the console.
+void ui_test_time(uint32_t ticks);
+static uint32_t tour_ticks;
+static void hold(unsigned key, int n)
+{
+    for (int i=0;i<n;i++)
+    {
+        ui_test_time(tour_ticks+=BUS_CLOCK/60);
+        app_activity();
+        app_model(&m,false);
+        app_controls(&m,0,key,0,i>=20 && i%5==0 ? key : 0);
+        player_tick();
+        frame();
+    }
+}
+
+// The stylus at rest changes nothing, so nothing may be redrawn.
+static unsigned rested;
+static void rest(int x, int y)
+{
+    test_touch=(touchPosition){x,y};
+    input(KEY_TOUCH,KEY_TOUCH,0);
+    hold(KEY_TOUCH,30);
+    unsigned shown=presents, drawn=frames_drawn;
+    hold(KEY_TOUCH,40);
+    assert(presents==shown && frames_drawn==drawn);
+    rested+=40;
+    input(0,0,KEY_TOUCH);
+}
+
+static void drag(int x0, int y0, int x1, int y1, int steps)
+{
+    test_touch=(touchPosition){x0,y0};
+    input(KEY_TOUCH,KEY_TOUCH,0);
+    for (int i=1;i<=steps;i++)
+    {
+        test_touch=(touchPosition){x0+(x1-x0)*i/steps,y0+(y1-y0)*i/steps};
+        hold(KEY_TOUCH,1);
+    }
+    input(0,0,KEY_TOUCH);
+}
+
+static void tour_end(const char *name)
+{
+    assert(frame_log && !fclose(frame_log));
+    frame_log=NULL;
+    assert(frames_drawn>=60 && primitives>1000);
+    if (direct_mode)
+    {
+        // The defect: with one bitmap per LCD nearly every redraw passes
+        // through cleared and half-drawn states that the LCD can scan out.
+        assert(!presents && frames_torn*10>=frames_drawn*8);
+        printf("%s reproduced in place: %u frames drawn through visible half-drawn states, %u changed the screen\n",
+               name,frames_torn,frames_drawn);
+    }
+    else
+    {
+        assert(!frames_torn && presents>=frames_drawn);
+        printf("%s PASS: %u redrawn frames, each shown in one copy; %u resting frames without a redraw\n",
+               name,frames_drawn,rested);
+    }
+}
+
+// Every kind of bottom page while the stylus and keys are in use. Run once
+// composed and once in place: test_ui.sh compares the two frame logs.
+static void compose_tour(void)
+{
+    assert((frame_log=fopen("frames.txt","w")));
+    assert(m.mode==MODE_BROWSER && m.list_flow && m.br->count==2);
+    press(KEY_RIGHT);
+    press(KEY_LEFT);
+    press(KEY_Y);
+    assert(!m.list_flow);
+    rest(120,150);
+    input(KEY_DOWN,KEY_DOWN,0);
+    hold(KEY_DOWN,46);
+    input(0,0,KEY_DOWN);
+    drag(100,40,100,150,24);
+    // Read test: each progress call replaces the whole page.
+    for (int pass=0;pass<4;pass++)
+        for (int i=1;i<=12;i++)
+        {
+            watch_begin(true);
+            ui_read_progress("01.mp3",pass,i*100,1200);
+            watch_end();
+            assert(direct_mode || frame_presents==1);
+        }
+    read_report_t report={.ok=true,.reference=0xa72f57be};
+    for (int i=0;i<4;i++) report.rows[i]=(read_result_t){.state=READ_OK,.kib_s=823,.p95_ms=3,.max_us=3900,.crc=report.reference};
+    watch_begin(true);
+    ui_read_result("01.mp3",&report);
+    watch_end();
+    static uint16_t page[256*192];
+    memcpy(page,bitmap[1],sizeof(page));
+    ui_repaint();
+    // The redraw replaces the page in one copy; no blank frame before it.
+    assert(kept_bottom==!direct_mode && !memcmp(page,bitmap[1],sizeof(page)));
+    frame();
+    assert(memcmp(page,bitmap[1],sizeof(page)));
+    // Player: progress while playing, then a seek drag on a paused track.
+    app_do(ACT_LIST_SELECT,0);
+    frame();
+    press(KEY_A);
+    assert(m.mode==MODE_PLAYER && m.np.valid);
+    seconds(3);
+    for (int i=0;i<30;i++) { fill(); app_stats(BUS_CLOCK/10,0); hold(0,1); }
+    if (m.np.state==PS_PLAYING) app_do(ACT_PLAY_PAUSE,0);
+    frame(); frame();
+    assert(m.np.state==PS_PAUSED);
+    drag(30,46,220,46,30);
+    press(KEY_X);
+    assert(m.menu_count);
+    for (int i=0;i<m.menu_count;i++) press(KEY_RIGHT);
+    press(KEY_B);
+    app_do(ACT_SHOW_QUEUE,0);
+    frame();
+    assert(m.mode==MODE_QUEUE);
+    input(KEY_DOWN,KEY_DOWN,0);
+    hold(KEY_DOWN,30);
+    input(0,0,KEY_DOWN);
+    press(KEY_B);
+    press(KEY_START);
+    assert(m.mode==MODE_SETTINGS);
+    for (int p=0;p<PAGE_COUNT;p++)
+    {
+        tap(p*64+32,34);
+        assert(m.settings_page==p);
+        rest(p*64+32,34);
+    }
+    tap(32,34);
+    tap(116,178);
+    assert(m.eq_page);
+    drag(60,150,60,60,20);
+    drag(180,60,180,150,20);
+    press(KEY_B);
+    press(KEY_X);
+    tap(94,35);
+    press(KEY_A);
+    assert(m.theme_cursor>=0 && skin_count()>9);
+    for (int i=0;i<skin_count()+3;i++)
+    {
+        for (int j=0;j<11;j++) frame();
+        press(KEY_RIGHT);
+    }
+    // Another pack: new fonts and chrome, the whole screen in one copy.
+    press(KEY_A);
+    for (int j=0;j<3;j++) frame();
+    assert(m.theme_cursor<0);
+    app_do(ACT_LANGUAGE,!language_en);
+    assert(kept_bottom==!direct_mode);
+    frame();
+    press(KEY_B);
+    press(KEY_B);
+    tour_end("Bottom screen");
+}
+
+#ifdef MUSIC_WIFI
+// The Wi-Fi panel with a scripted link state: no radio, sockets or TLS.
+// pc_link.twl.c itself is built for the console only.
+static pc_view link_view = {.result=-1};
+static bool link_panel;
+static unsigned link_inputs;
+const pc_view *pc_status(void) { return &link_view; }
+bool pc_visible(void) { return link_panel; }
+bool pc_waiting(void) { return false; }
+bool pc_transferring(void) { return link_view.transfer; }
+void pc_tick(void) {}
+void pc_shutdown(void) {}
+void pc_open(void)
+{
+    link_panel=true;
+    link_view.phase=PC_READY;
+    link_view.revision++;
+    ui_repaint();
+}
+void pc_input(uint32_t down, uint32_t repeat)
+{
+    (void)repeat;
+    link_inputs++;
+    if (down&KEY_B) { link_panel=false; ui_repaint(); }
+}
+
+static void panel_tour(void)
+{
+    static const pc_phase phases[]={PC_READY,PC_STARTING,PC_SEARCH,PC_SELECT,PC_JOIN,PC_DHCP,PC_DISCOVER,PC_MANUAL,
+                                    PC_CALL,PC_TLS,PC_SIGNIN,PC_LIVE,PC_NO_AP,PC_NO_SERVER,PC_CLOSED,PC_IDLE};
+    assert((frame_log=fopen("frames.txt","w")));
+    press(KEY_Y);
+    app_do(ACT_WIFI,0);
+    assert(pc_visible() && kept_bottom==!direct_mode);
+    frame();
+    strcpy(link_view.ssid,"Home 2.4G");
+    link_view.choices=3;
+    link_view.ip=0xC0A80017;
+    link_view.peer=0xC0A80002;
+    for (unsigned i=0;i<sizeof(phases)/sizeof(*phases);i++)
+    {
+        link_view.phase=phases[i];
+        link_view.revision++;
+        frame();
+        assert(direct_mode || frame_presents==1);
+        // Input reaches the panel on every frame of contact. Above the
+        // button row it changes nothing, so nothing may be redrawn.
+        unsigned calls=link_inputs;
+        rest(128,100);
+        assert(link_inputs>=calls+44);
+        char name[32];
+        snprintf(name,sizeof(name),"panel-%u",(unsigned)phases[i]);
+        snapshot(name);
+    }
+    // Stylus and keys on the two pages that take input.
+    link_view.phase=PC_SELECT;
+    for (int i=0;i<12;i++)
+    {
+        link_view.choice=(link_view.choice+1)%link_view.choices;
+        link_view.revision++;
+        hold(KEY_TOUCH,3);
+    }
+    link_view.phase=PC_MANUAL;
+    for (int i=0;i<24;i++)
+    {
+        link_view.octet=i&3;
+        link_view.peer+=1u<<(8*(i&3));
+        link_view.invalid_ip=i%7==6;
+        link_view.revision++;
+        hold(KEY_TOUCH,2);
+    }
+    // A revision on every frame while the stylus is down: what the input
+    // handler counted up to 0.53, and what transfer progress still does.
+    link_view.phase=PC_LIVE;
+    link_view.transfer=link_view.receiving=true;
+    link_view.size=6u<<20;
+    strcpy(link_view.filename,"Albums/Night Drive/01 Opening.flac");
+    test_touch=(touchPosition){128,100};
+    input(KEY_TOUCH,KEY_TOUCH,0);
+    unsigned torn0=frames_torn, drawn0=frames_drawn;
+    for (int i=1;i<=90;i++)
+    {
+        link_view.done=(uint32_t)((uint64_t)link_view.size*i/90);
+        link_view.rate=700u<<10;
+        link_view.revision++;
+        hold(KEY_TOUCH,1);
+        assert(direct_mode || frame_presents==1);
+    }
+    input(0,0,KEY_TOUCH);
+    assert(frames_drawn-drawn0==90 && frames_torn-torn0==(direct_mode ? 90u : 0u));
+    snapshot("panel-transfer");
+    link_view.transfer=false;
+    link_view.result=LINK_OK;
+    link_view.revision++;
+    frame();
+    press(KEY_B);
+    assert(!pc_visible() && m.mode==MODE_BROWSER);
+    tour_end("Wi-Fi panel");
+}
+#endif
+
 int main(int argc, char **argv)
 {
+    if (argc > 1 && !strcmp(argv[argc-1], "direct")) { direct_mode = deny_buffer = true; argc--; }
     ui_init();
+    deny_buffer = false;
     player_init();
     assert(app_init(true));
     app_restore();
     app_model(&m,false);
     ui_startup(&m);
     ui_repaint();
+    assert(kept_bottom == !direct_mode);
     frame();
+    if (argc > 1 && !strcmp(argv[1], "compose")) { compose_tour(); return 0; }
+#ifdef MUSIC_WIFI
+    if (argc > 1 && !strcmp(argv[1], "panel")) { panel_tour(); return 0; }
+#endif
     if (argc > 1 && !strcmp(argv[1], "matrix")) { viewer_matrix(false); return 0; }
     if (argc > 1 && !strcmp(argv[1], "extras")) { viewer_matrix(true); return 0; }
     if (argc > 1 && !strcmp(argv[1], "view")) { viewer_test(); return 0; }
     if (argc > 1 && !strcmp(argv[1], "many"))
     {
-        int tape = skin_find("tape");
-        assert(skin_count() == 16 && tape == 14 && m.theme == tape && skin_current() == tape);
+        // Every standard pack (tools/themes.txt), a user pack and a corrupt
+        // one that sorts last. The expected cells follow from the count, so
+        // a longer theme list needs no new numbers here.
+        int n = skin_count(), tape = skin_find("tape"), bad = skin_find("zzbad");
+        int pages = (n + 8) / 9;
+        assert(n > 9 && n <= 32 && bad == n - 1 && skin_find("extra1") >= 0);
+        if (argc > 2) assert(n == atoi(argv[2]));
+        assert(tape >= 0 && m.theme == tape && skin_current() == tape);
         press(KEY_START);
         press(KEY_X);
         press(KEY_A);
         assert(m.theme_cursor == tape);
         for (int i = 0; i < 10; i++) frame();
         snapshot("themes-many");
+        int column = tape % 3, rows = (n + 2 - column) / 3;
         press(KEY_DOWN);
-        assert(m.theme_cursor == 2);
+        assert(m.theme_cursor == column + (tape / 3 + 1) % rows * 3);
         press(KEY_UP);
-        assert(m.theme_cursor == 14);
+        assert(m.theme_cursor == tape);
+        int back = (tape / 9 + pages - 1) % pages * 9 + tape % 9;
+        if (back >= n) back = n - 1;
         tap(200, 175);
-        assert(m.theme_cursor == 5);
+        assert(m.theme_cursor == back);
+        int forth = (back / 9 + 1) % pages * 9 + back % 9;
+        if (forth >= n) forth = n - 1;
         tap(229, 175);
-        assert(m.theme_cursor == 14);
-        tap(131, 139); // empty slot
-        assert(m.theme_cursor == 14);
-        press(KEY_RIGHT);
-        assert(m.theme_cursor == 15);
+        assert(m.theme_cursor == forth);
+        // Every page, with its header count, then the corrupt pack on the last.
+        for (int i = 0; i < n; i++)
+        {
+            press(KEY_RIGHT);
+            assert(m.theme_cursor == (forth + 1 + i) % n);
+        }
+        while (m.theme_cursor != bad) press(KEY_RIGHT);
+        for (int i = 0; i < 10; i++) frame();
+        snapshot("themes-last");
+        int cells = n - bad / 9 * 9;
+        if (cells < 9)
+        {
+            tap(3 + cells % 3 * 84 + 41, 25 + cells / 3 * 46 + 21); // empty cell
+            assert(m.theme_cursor == bad);
+        }
         press(KEY_A);
-        assert(m.theme_cursor == 15 && skin_current() == tape && m.theme == tape && m.notice);
+        assert(m.theme_cursor == bad && skin_current() == tape && m.theme == tape && m.notice);
         press(KEY_RIGHT);
         press(KEY_A);
         assert(skin_current() == 0 && m.theme_cursor == -1);
-        puts("Chooser PASS: restore by ID, two pages, empty cell, corrupt pack and recovery");
+        printf("Chooser PASS: %d packs on %d pages, restore by ID, empty cell, corrupt pack and recovery\n", n, pages);
         return 0;
     }
     if (argc > 1 && !strcmp(argv[1], "flat"))
@@ -928,6 +1293,10 @@ int main(int argc, char **argv)
     app_save(true);
     library_free();
     puts("Motion PASS: 28 frames per skin, dirty bounds, fresh draw, stop and economy");
+    printf("Menu PASS: %d themes and English, every cursor pixel-identical to a complete redraw\n",skin_count());
+    assert(!frames_torn && presents>=frames_drawn);
+    printf("Bottom LCD PASS: %d themes, %u redrawn frames in %u copies, none drawn in place\n",
+           skin_count(),frames_drawn,presents);
     printf("Meter PASS: %d themes x 160 updates, pixel-identical to a complete redraw\n",skin_count());
     puts("UI integration PASS: real controls, touch, bitmaps, scan, search, favorite, EQ, A-B, lock, lid, idle");
     return 0;

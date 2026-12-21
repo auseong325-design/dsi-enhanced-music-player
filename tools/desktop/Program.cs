@@ -8,6 +8,9 @@ internal enum Sheet { Music, Send, Receive, Convert, Devices, Themes }
 internal enum Source { Local, Wifi, Usb }
 internal sealed class Preferences
 {
+    // 0 or missing: 0.53 and earlier. 2: one-step skins, scale, layout and library.
+    internal const int Current = 2;
+    public int Version { get; set; }
     public string Theme { get; set; } = "crystal";
     public bool Sound { get; set; } = true;
     public bool Motion { get; set; } = true;
@@ -21,6 +24,11 @@ internal sealed class Preferences
     public int Minutes { get; set; } = 20;
     public int Width { get; set; }
     public int Height { get; set; }
+    public int Scale { get; set; }              // 0 = Auto
+    public bool Library { get; set; }           // false = the DS deck layout
+    public string LastFolder { get; set; } = "";
+    public int Sort { get; set; }               // 0 library order, 1 title, 2 artist, 3 album
+    public bool Descending { get; set; }
 
     public static Preferences Read(string? path)
     {
@@ -34,6 +42,8 @@ internal sealed class Preferences
             p.Inbox ??= "";
             p.Export ??= "";
             p.Preset ??= "balanced";
+            p.LastFolder ??= "";
+            p.Migrate();
             if (!Enum.IsDefined(p.LastPage)) p.LastPage = Sheet.Themes;
             p.Minutes = Math.Clamp(p.Minutes, 1, 20);
             p.Volume = Math.Clamp(p.Volume, 0, 100);
@@ -41,6 +51,24 @@ internal sealed class Preferences
             return p;
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return new(); }
+    }
+
+    // Older files keep every value they had. Out-of-range new values reset alone.
+    internal void Migrate()
+    {
+        if (Version < 2)
+        {
+            // 0.53 saved only the applied skin, never a preview, so the theme
+            // carries over. Its window size was in 96-DPI units, as now.
+            Scale = 0;
+            Library = false;
+        }
+        if (Scale != 0 && Array.IndexOf(StudioForm.ScaleSteps, Scale) < 0) Scale = 0;
+        if (Sort is < 0 or > 3) Sort = 0;
+        if (Width is < 0 or > 10000) Width = 0;
+        if (Height is < 0 or > 10000) Height = 0;
+        if (Theme.Length == 0 || Theme.Length > 31) Theme = "crystal";
+        Version = Current;
     }
 
     public bool Write(string? path)
@@ -85,7 +113,8 @@ internal static class Program
             {
                 ApplicationConfiguration.Initialize();
                 using var bank = new ThemeBank();
-                if (bank.Skins.Length != 14) return 7;
+                // 14 original skins in 0.53; the 0.54 packs add more. Each must be unique.
+                if (bank.Skins.Length < 14 || bank.Skins.Select(s => s.Id).Distinct().Count() != bank.Skins.Length) return 7;
                 foreach (var skin in bank.Skins)
                 {
                     bank.Set(skin.Id);
@@ -98,8 +127,7 @@ internal static class Program
                 using var test = new StudioForm(scratch, null, true);
                 using var capture = new Bitmap(test.Width, test.Height);
                 test.DrawToBitmap(capture, test.ClientRectangle);
-                using var converter = new Engine();
-                return File.Exists(converter.FileName) ? 0 : 7;
+                return 0;
             }
             if (command) return 2;
             ApplicationConfiguration.Initialize();

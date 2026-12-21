@@ -114,6 +114,7 @@ void ui_read_progress(const char *name, int pass, uint32_t done, uint32_t total)
     if (pass<0 || pass>=4 || !total || done>total) return;
     char tmp[48];
     snprintf(tmp,sizeof(tmp),"%d / 4",pass+1);
+    bottom_begin();
     read_header(name,tmp);
     snprintf(tmp,sizeof(tmp),"%u KiB   ·   %u%%",16u<<pass,(unsigned)((uint64_t)done*100/total));
     text_center(BOT,FONT_16,8,65,240,tmp,meter_ink);
@@ -126,10 +127,12 @@ void ui_read_progress(const char *name, int pass, uint32_t done, uint32_t total)
     }
     text_center(BOT,FONT_12,8,111,240,TX("파일을 네 번 읽고 CRC를 비교합니다","Read four times and compare CRCs."),meter_dim);
     text_center(BOT,FONT_12,8,166,240,TX("B 검사 중단","B Cancel"),meter_ink);
+    bottom_end();
 }
 
 void ui_read_result(const char *name, const read_report_t *report)
 {
+    bottom_begin();
     read_header(name,report->cancelled?TX("중단","Canceled"):report->ok?TX("완료","Done"):TX("확인 필요","Check"));
     char tmp[56];
     rect(BOT,8,45,240,1,meter_grid);
@@ -170,4 +173,5 @@ void ui_read_result(const char *name, const read_report_t *report)
     rrect(BOT,132,158,116,30,meter_grid);
     text_center(BOT,FONT_12,8,167,116,TX("X 결과 저장","X Save"),meter_accent());
     text_center(BOT,FONT_12,132,167,116,TX("A / B 닫기","A / B Close"),meter_ink);
+    bottom_end();
 }

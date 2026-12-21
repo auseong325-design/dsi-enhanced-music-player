@@ -1,34 +1,13 @@
-using System.Security.Cryptography;
-
 namespace DsiMusic.Desktop;
 
+// The public preview has no bundled Python interpreter or codec binaries.
 internal sealed class Engine : IDisposable
 {
-    public string FileName { get; }
-    private readonly string folder;
-
+    public string FileName { get; } = Path.Combine(AppContext.BaseDirectory, "Converter", ".venv", "Scripts", "python.exe");
     internal Engine()
     {
-        var assembly = typeof(Engine).Assembly;
-        using var input = assembly.GetManifestResourceStream("DSiMusic.Engine")!;
-        using var expected = new StreamReader(assembly.GetManifestResourceStream("DSiMusic.Checksum")!);
-        folder = Directory.CreateTempSubdirectory("DSiMusic-").FullName;
-        FileName = Path.Combine(folder, "DSi-Media.exe");
-        try
-        {
-            using var exe = new FileStream(FileName, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
-            input.CopyTo(exe);
-            exe.Position = 0;
-            var actual = Convert.ToHexStringLower(SHA256.HashData(exe));
-            if (!expected.ReadToEnd().StartsWith(actual + "  DSi-Media.exe", StringComparison.Ordinal))
-                throw new InvalidDataException("미디어 변환 엔진이 손상되었습니다.");
-        }
-        catch { Dispose(); throw; }
+        if (!File.Exists(FileName) || !File.Exists(Path.Combine(AppContext.BaseDirectory, "Converter", "prepare_media.py")))
+            throw new FileNotFoundException("변환 기능은 PC 폴더의 Install-Converter.cmd를 실행한 뒤 사용하세요. Run Install-Converter.cmd first.");
     }
-
-    public void Dispose()
-    {
-        try { File.Delete(FileName); Directory.Delete(folder); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-    }
+    public void Dispose() { }
 }

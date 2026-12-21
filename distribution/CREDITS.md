@@ -1,8 +1,14 @@
+> **0.54.0-alpha.1 · 개발 중인 알파판 / Alpha build**
+> Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.
+>
+> 본체 소스와 수정 내역은 같은 릴리스의 `Source.zip`에 있습니다.
+> Handheld source and modifications are in `Source.zip` under RPSL 1.0. See `NOTICE.txt` and the license text.
+
 # DSi Music · 제작에 도움을 준 프로젝트와 사람들
 
-음악을 고르는 두 화면부터 Windows의 미니 플레이어까지, DSi Music은 14개 테마의 그림과 효과음을 두 기기에서 함께 씁니다. 그 작업의 바탕이 된 홈브루 도구, 코덱, 글꼴과 장치 연구를 나눠 주신 분들께 감사드립니다.
+음악을 고르는 두 화면부터 Windows의 미니 플레이어까지, DSi Music은 17개 테마의 그림과 효과음을 두 기기에서 함께 씁니다. 그 작업의 바탕이 된 홈브루 도구, 코덱, 글꼴과 장치 연구를 나눠 주신 분들께 감사드립니다.
 
-DSi Music uses the same original artwork and sound cues for its 14 skins on the handheld and the Windows companion. Thanks to the authors and maintainers who made the homebrew tools, decoders, typefaces and hardware documentation available.
+DSi Music uses the same original artwork and sound cues for its 17 skins on the handheld and the Windows companion. Thanks to the authors and maintainers who made the homebrew tools, decoders, typefaces and hardware documentation available.
 
 ## 본체와 연결 · Handheld and connectivity
 
@@ -20,12 +26,12 @@ DSi Music uses the same original artwork and sound cues for its 14 skins on the 
 - David Reid and the [dr_libs contributors](https://github.com/mackron/dr_libs) for dr_flac.
 - ChaN for TJpgDec. The [Wuffs project](https://github.com/google/wuffs) provides other still-image decoders.
 - [PL_MPEG](https://github.com/phoboslab/pl_mpeg) by Dominic Szablewski and kjmp2 by Martin J. Fiedler for MPEG-1 and MP2.
-- [Xvid](https://www.xvid.com/) for MPEG-4 Part 2, [h264bsd](https://github.com/oneam/h264bsd) for AVC and the WebM project’s [libvpx](https://github.com/webmproject/libvpx) for VP8.
+- [h264bsd](https://github.com/oneam/h264bsd) for AVC and the WebM project’s [libvpx](https://github.com/webmproject/libvpx) for VP8.
 - [Xiph.Org](https://xiph.org/) and contributors for libopus, Tremor and libogg.
 
 ## Windows 앱 · Windows companion
 
-The full ZIP includes the Microsoft [.NET](https://github.com/dotnet/runtime) and [Windows Desktop](https://github.com/dotnet/wpf) runtimes with [Windows Forms](https://github.com/dotnet/winforms). The conversion helper uses CPython, Tcl/Tk, Pillow, pillow-heif, pypdfium2 and PDFium, defusedxml, imageio-ffmpeg, FFmpeg and PyInstaller. The stand-alone FFmpeg process identifies its build, options and version in `licenses/Media-NOTICES.txt`.
+The full ZIP includes the Microsoft [.NET](https://github.com/dotnet/runtime) and [Windows Desktop](https://github.com/dotnet/wpf) runtimes with [Windows Forms](https://github.com/dotnet/winforms). Optional conversion uses separately installed CPython, Pillow, pillow-heif, pypdfium2, defusedxml and imageio-ffmpeg. Their binaries are downloaded on the PC by the optional installer. The public archives contain no FFmpeg, HEIF or PDFium binaries.
 
 ## 고지문 찾기 · Where to find the notices
 

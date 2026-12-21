@@ -207,7 +207,7 @@ static void draw_movie(const app_model_t *m)
         rect(BOT,0,0,256,48,T->panel);
         text(BOT,FONT_16,8,6,240,view_title(m),T->text);
         snprintf(info,sizeof(info),"%s   %ux%u   %u.%u fps   %s",
-                 v->vp8 ? "VP8" : v->y4m ? "YUV" : v->raw ? "RGB" : v->mpeg2 ? "MPEG-2" : v->mpeg1 ? "MPEG-1" : v->avc ? "H.264" : v->m4v ? "MPEG-4" : "MJPEG",
+                 v->vp8 ? "VP8" : v->y4m ? "YUV" : v->raw ? "RGB" : v->mpeg2 ? "MPEG-2" : v->mpeg1 ? "MPEG-1" : v->avc ? "H.264" : "MJPEG",
                  v->image.w,v->image.h,(unsigned)(v->rate/v->scale),(unsigned)((v->rate*10/v->scale)%10),
                  v->vorbis ? "Vorbis" : v->opus ? "Opus" : v->mp2 ? "MP2" : v->aac ? "AAC" : v->mp3 ? "MP3" : v->sound ? "PCM" : TX("무음","Silent"));
         text(BOT,FONT_12,8,29,240,info,T->sub);

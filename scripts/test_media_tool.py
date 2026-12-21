@@ -96,7 +96,7 @@ def frame_hashes(src):
 
 
 def check_keep(cmd, root):
-    names = ["Movie.m4v", "VP8.webm", "Xvid.avi", "Camera.mov", "무음.mp4"]
+    names = ["Movie.m4v", "VP8.webm", "Camera.mov", "무음.mp4"]
     out = root / "keep"
     invocation = [*cmd, "--no-pause", "--preset", "keep", "-o", out]
     subprocess.run([*invocation, *(root / f for f in names)], check=True)
@@ -105,10 +105,10 @@ def check_keep(cmd, root):
         frames = frame_hashes(root / name)
         assert len(frames) == 30 and frame_hashes(target) == frames, name
         assert (b"A_AAC" in target.read_bytes()[:4096]) == (name != "무음.mp4")
-    for name in ["HEVC.mkv", "H264.mp4", "VP9.webm"]:
+    for name in ["HEVC.mkv", "H264.mp4", "VP9.webm", "Xvid.avi"]:
         assert subprocess.run([*invocation, root / name]).returncode != 0
         assert not (out / (Path(name).stem + ".mkv")).exists()
-    print("Keep PASS: 150 compressed frames identical, 4 audio tracks and 1 silent, 3 rejected")
+    print("Keep PASS: 120 compressed frames identical, 3 audio tracks and 1 silent, 4 rejected")
 
 
 def test(cmd, root):
@@ -126,7 +126,7 @@ def test(cmd, root):
     check_keep(cmd, root)
     assert before == [hashlib.sha256(f.read_bytes()).digest() for f in sources]
     # Test long-GOP outputs with out-of-band codec headers.
-    for preset, suffix, tags in (("pocket", "avi", [b"vidsXVID", b"idx1"]),
+    for preset, suffix, tags in (("pocket", "mp4", [b"avc1", b"avcC", b"mp4a"]),
                                   ("mp4", "mp4", [b"avc1", b"avcC", b"mp4a"])):
         out = root / preset
         subprocess.run([*cmd, "--no-pause", "--preset", preset, "-o", out, sources[0]], check=True)

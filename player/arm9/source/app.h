@@ -17,7 +17,7 @@
 #include "profile.h"
 #include "library.h"
 
-#define APP_VERSION "0.53.0-dev"
+#define APP_VERSION "0.54.0-alpha.1"
 
 typedef enum { MODE_BROWSER, MODE_PLAYER, MODE_SETTINGS, MODE_QUEUE, MODE_LIBRARY, MODE_READER, MODE_MOVIE } app_mode_t;
 
@@ -148,6 +148,9 @@ typedef struct {
 
 // After storage and audio are up: opens the file browser. Returns false if
 // no storage is usable.
+// "sd:/" or "fat:/" as reported by the launcher, set before app_init().
+// NULL keeps the cartridge first.
+extern const char *app_launch_drive;
 bool app_init(bool fat_ok);
 // After app_init: saved settings and the last track (paused where it was).
 void app_restore(void);

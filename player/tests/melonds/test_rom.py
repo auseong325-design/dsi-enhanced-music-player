@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the built homebrew in melonDS, with disposable synthetic media."""
 import hashlib
+import math
 import shutil
 import subprocess
 import sys
@@ -23,6 +24,7 @@ OUTPUT = HERE / "results"
 OUTPUT.mkdir(exist_ok=True)
 ROM = HERE / "dsi_music.nds"
 THEMES = sorted((Path(__file__).resolve().parents[2] / "tools/themes.txt").read_text().splitlines())
+STRESS_SECONDS = 112
 
 
 def make_song(name, hz, duration, left, right, title):
@@ -35,13 +37,17 @@ def make_song(name, hz, duration, left, right, title):
                    check=True)
 
 
-def fixtures():
-    make_song("A.mp3", 44100, 14, "0.45*sin(2*PI*997*t)", "0.32*sin(2*PI*1499*t)", "첫 곡 MP3")
-    make_song("B.flac", 96000, 14, "0.36*sin(2*PI*601*t)", "0.24*sin(2*PI*1103*t)", "두 번째 FLAC")
-    make_song("stress.flac", 96000, 112,
+def make_stress(name, duration):
+    make_song(name, 96000, duration,
               "0.36*sin(2*PI*601*t)+0.07*sin(2*PI*6971*t)+0.04*sin(2*PI*14767*t)",
               "0.24*sin(2*PI*1103*t)+0.13*sin(2*PI*3397*t)+0.05*sin(2*PI*11291*t)",
               "FLAC 24/96 EQ")
+
+
+def fixtures():
+    make_song("A.mp3", 44100, 14, "0.45*sin(2*PI*997*t)", "0.32*sin(2*PI*1499*t)", "첫 곡 MP3")
+    make_song("B.flac", 96000, 14, "0.36*sin(2*PI*601*t)", "0.24*sin(2*PI*1103*t)", "두 번째 FLAC")
+    make_stress("stress.flac", STRESS_SECONDS)
 
 
 class Sequence:
@@ -507,11 +513,11 @@ def check_theme_frames(path, ids):
     for i, name in enumerate(ids):
         slot = i % 9
         if not slot:
-            both = np.asarray(Image.open(path / ("grid2.png" if i else "grid.png"))) >> 3
+            both = np.asarray(Image.open(path / (f"grid{i//9+1}.png" if i else "grid.png"))) >> 3
             grid = both[192:]
-            # D-pad focus starts on Crystal. Going from the last tile on
-            # page one to the shorter page two clamps to the last theme.
-            selected = len(ids) - 1 if i else ids.index("crystal")
+            # D-pad focus starts on Crystal. Going from the last tile of a
+            # page to a shorter next page clamps to the last theme.
+            selected = min(i + 8, len(ids) - 1) if i else ids.index("crystal")
             tile = selected % 9
             tx, ty = 6 + tile % 3 * 84, 30 + tile // 3 * 46
             preview = grid[ty:ty+32, tx:tx+32].repeat(2, axis=0).repeat(2, axis=1)
@@ -566,21 +572,33 @@ def themes(mode, english=False):
     scenario = "english" if english else "themes"
     card = Card(mode, scenario, song="stress.flac")
     ids = THEMES
-    assert 9 < len(ids) <= 14  # two pages, 112 s synthetic audio
+    assert 9 < len(ids) <= 32  # more than one chooser page, at most MAX_SKINS (skin.c)
+    shift = 150 if english else 0
+    stride = 440 if TEST_MODE == "spu" else 424
+    turns = (len(ids) - 1) // 9  # chooser pages turned with the stylus
+    end = 240 + shift + stride*len(ids) + 60*turns
     # Use the same long, synthesized stereo test signal. Supply original
     # Korean metadata and LRC to check real text, including narrow panels.
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-nostdin", "-y", "-i", "stress.flac",
+    # The track starts near frame 150 and must outlast the tour: 112 s cover
+    # 14 themes, a longer list gets a longer render of the same signal.
+    seconds = math.ceil((end + 370 - 150 - shift) / 59.8261)
+    source = "stress.flac"
+    if seconds > STRESS_SECONDS:
+        seconds += 2
+        source = f"stress-{seconds}.flac"
+        if not Path(source).exists():
+            make_stress(source, seconds)
+    else:
+        seconds = STRESS_SECONDS
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-nostdin", "-y", "-i", source,
                     "-c:a", "copy", "-metadata", "title=여름의 주파수", "-metadata", "album=Summer Mix 2007",
                     str(card.root / "A.flac")], check=True)
     lines = ["창가에 걸린 파란 하늘", "가방 속의 작은 라디오", "두 정거장만 더 가면",
              "반짝이는 바다를 만나", "이어폰 한 쪽을 건네면", "같은 노래를 따라 불러",
              "너와 나의 여름 주파수", "이 순간을 간직할래"]
     (card.root / "A.lrc").write_text("".join(
-        f"[{t//60:02}:{t%60:02}.00]{lines[t//2%len(lines)]}\n" for t in range(0, 112, 2)),
+        f"[{t//60:02}:{t%60:02}.00]{lines[t//2%len(lines)]}\n" for t in range(0, seconds, 2)),
         encoding="utf8")
-    shift = 150 if english else 0
-    stride = 440 if TEST_MODE == "spu" else 424
-    end = 240 + shift + stride*len(ids) + 60
     s = Sequence(end+370)
     if english:
         # Use the actual Korean-to-English shortcut. Keep the same tagged
@@ -591,16 +609,18 @@ def themes(mode, english=False):
     s.press(150+shift, A)
     shots = {}
     for i, name in enumerate(ids):
-        start = 240 + shift + stride*i + (60 if i > 9 else 0)
+        start = 240 + shift + stride*i + 60*((i - 1)//9 if i else 0)
         s.press(start, START)
         s.press(start + 26, X)
         s.press(start + 50, A)
         if not i:
             shots[start + 83] = "grid"
-        if i == 9:
+        elif i % 9 == 0:
+            # The chooser opens on the page of the theme in use, the last
+            # tile of the previous page.
             s.touch(start+92, 232, 175)
             start += 60
-            shots[start+72] = "grid2"
+            shots[start+72] = f"grid{i//9+1}"
         s.touch(start + 92, 43 + 84 * (i % 3), 45 + 46 * (i % 9 // 3))
         shots[start + 128] = name + "-settings"
         s.touch(start + 146, 32, 34)  # sound tab
@@ -689,7 +709,7 @@ def tour_chimes(s, first):
 def sound_test(mode):
     from chimes import bank
     sounds = bank()
-    assert 0 < len(THEMES) <= 14
+    assert 0 < len(THEMES) <= 32
     card = Card(mode, "chimes")
     s = Sequence(224+144*len(THEMES)+72)
     s.press(120, START)
@@ -724,6 +744,18 @@ def sound_test(mode):
     print(f"{mode} chimes PASS: {len(scores)} ROM clips, min correlation {min(scores):.4f}, equal L/R")
 
 
+def check_mix_clock(a, b):
+    # ReadOutput drains after a VBlank. As in display_load(), a sample can
+    # land on either side of the frame boundary. Only a single-sample
+    # displacement that disappears on the next frame is allowed. No PCM is
+    # removed or time-shifted and the final sample counts must be identical.
+    assert a.shape == b.shape and len(a) and a[-1] == b[-1], "mix length"
+    delta = np.abs(a - b)
+    assert delta.max() <= 1, ("mix boundary", delta.max())
+    assert not np.any(delta[1:] & delta[:-1]), "persistent sample offset"
+    return int(np.count_nonzero(delta))
+
+
 def mix_test(mode):
     # The ARM9 clipping counter only sees music. Check the final SPU mix
     # against a matching run whose effects are silent during playback.
@@ -750,10 +782,23 @@ def mix_test(mode):
             "1", "0", THEMES[-1], level), cfg
         cards.append(card)
     active, quiet = cards
-    assert np.array_equal(active.frames, quiet.frames)
+    boundaries = check_mix_clock(active.frames, quiet.frames)
+    assert active.pcm.shape == quiet.pcm.shape
     frames = active.frames
     # Promote before subtracting so a clipped endpoint cannot wrap.
     residual = active.pcm.astype(np.int32) - quiet.pcm
+    # All non-cue intervals have to match exactly throughout the tour, not
+    # just at the end. Applying a pack can defer the chime while it loads.
+    outside = np.ones(len(residual), dtype=bool)
+    for f in (311, 345, 380, end+12, end+320, end+348, *(end+44+i*6 for i in range(42))):
+        outside[frames[f-1]:frames[f+21]] = False
+    for i in range(len(THEMES)):
+        for offset in (0, 31, 53, 75, 117):
+            f = first + 144*i + offset
+            outside[frames[f-1]:frames[f + (28 if offset == 0 else 21)]] = False
+    assert not np.any(residual[outside]), (mode, "PCM changed outside effect windows")
+    print(f"{mode} mix clock: {boundaries} single-sample boundaries, "
+          f"{outside.sum()} identical stereo samples outside cue windows")
     peak, mixed = [abs(c.pcm[frames[260]:].astype(np.int32)).max() for c in (quiet, active)]
     assert 28000 < peak < mixed < 32767, (peak, mixed)
     sounds = bank()

@@ -28,6 +28,9 @@ GUIDE = (
     ("menu", "메뉴", "재생 화면에서 오른쪽 위 메뉴를 누르세요. X를 다른 기능에 지정해도 쓸 수 있습니다."),
 )
 DESIGNS = {
+    "folder": "은빛 폴더폰을 열면 보랏빛 밤하늘이 펼쳐집니다. 안테나가 한 칸씩 차오르고 작은 별이 반짝입니다.",
+    "soda": "여름 해변의 작은 라디오를 민트색 창과 주황색 다이얼로 꾸몄습니다. 거품이 떠오르듯 점들이 반짝입니다.",
+    "orbit": "검은 유리 위 레코드 둘레를 붉은빛이 돕니다. 금속 키와 짧은 전자음을 맞췄습니다.",
     "stride": "선명한 적색과 청록색을 큼직하게 나눴습니다. 작은 색 블록이 차례로 솟고 현을 튕긴 듯한 짧은 소리가 납니다.",
     "ion": "짙은 청색 위에 파형과 동심원을 그렸습니다. 전자음 끝에 얇은 금속성 배음이 남습니다.",
     "pop": "둥근 헤드폰과 사탕색 버튼, 튀어 오르는 점에 탄력 있는 전자음을 맞췄습니다.",
@@ -44,6 +47,9 @@ DESIGNS = {
     "tape": "크림색 카세트테이프와 주황색 줄무늬를 조합했습니다.",
 }
 DESIGNS_EN = {
+    "folder": "A silver flip phone opens under a lilac night sky. A signal meter fills bar by bar and tiny stars twinkle.",
+    "soda": "A beach radio with a mint display and a warm orange dial. Small bubbles catch the light as they rise.",
+    "orbit": "Ruby lights circle a record behind dark glass. A short electronic tone accompanies the metal keys.",
     "stride": "A vermilion record and teal keys. Small blocks rise in sequence to a short plucked note.",
     "ion": "Fine blue lines pulse around a waveform. The electronic tone ends with a metallic overtone.",
     "pop": "Rounded headphones, candy colors and bouncing dots go with an elastic pitch drop.",

@@ -81,6 +81,20 @@ internal static partial class TestLink
             await Until(link,v => v.PositionMs==i*1000,$"command {i}");
         }
         Check(link.View.Artist=="DSi 테스트" && link.View.DurationMs==123456,"metadata");
+        // Absolute position and volume (controls 11 and 12). The client reports
+        // the seek, or 12000 + |dB| after a volume, as the position.
+        link.Seek(42000);
+        await Until(link,v => v.PositionMs==42000 && v.Direct==true,"absolute seek");
+        link.SetVolume(-12);
+        await Until(link,v => v.Volume==-12 && v.PositionMs==12012,"absolute volume");
+        link.SetVolume(-99);
+        await Until(link,v => v.Volume==LinkView.Mute && v.PositionMs==12041,"absolute mute");
+        link.SetVolume(0);
+        await Until(link,v => v.Volume==0 && v.PositionMs==12000,"absolute loudest");
+        // The view shows a seek at once; two status polls later it must still hold.
+        link.Seek(uint.MaxValue);
+        await Task.Delay(1700);
+        Check(link.View.PositionMs==123455,$"seek clamped to the song {link.View.PositionMs}");
         string[] names=["별빛 01.mp3","page.txt","image.jpg","zero.bin","book.epub","film.mp4"];
         int[] lengths=[1048713,1,15872,0,15873,2*15872];
         string[] folders=["music","documents","photo","inbox","books","video"];
@@ -140,7 +154,75 @@ internal static partial class TestLink
               !Directory.EnumerateFiles("card","*.part",SearchOption.AllDirectories).Any(),"cancel cleanup");
         link.Control(Transport.Next);
         await Until(link,v=>v.PositionMs==3000,"still connected after cancel");
+        // A slider moved on one song must not seek the next one. The seek is
+        // made while "Next" is on its way, before any status shows the new song.
+        link.Control(Transport.Toggle);
+        await Until(link,v=>v.PositionMs==1000 && v.Track=="바다의 노래","first song again");
+        bool queued=false, late=false;
+        void SeekLate(LinkView v)
+        {
+            // Pending drops to 0 when the session takes "Next" from the queue.
+            if (v.Pending>0) queued=true;
+            else if (queued && !late) { late=true; link.Seek(50000); }
+        }
+        link.Changed+=SeekLate;
+        link.Control(Transport.Next);
+        await Until(link,v=>late && v.Track=="다음 노래" && v.PositionMs==3000,"next song");
+        link.Changed-=SeekLate;
+        await Task.Delay(1700);
+        Check(link.View.Track=="다음 노래" && link.View.PositionMs==3000,
+              $"a seek for the previous song reached the next one: {link.View.Track} {link.View.PositionMs}");
+        Console.WriteLine("PASS stale seek dropped after a song change");
         Console.WriteLine($"PASS 10 controls, {names.Length} bidirectional files, {lengths.Sum()} bytes each way, duplicates, cancel");
+    }
+
+    // A 0.53.0-dev.2 player, built from that release's link sources. It answers
+    // controls 11 and 12 with "invalid" on the same session; the PC then steps
+    // with the relative commands. The poll text ("-20 dB") comes from the
+    // player alone, unlike the position and volume a slider shows at once.
+    private static async Task Legacy(DeviceLink link)
+    {
+        await Until(link,v => v.PositionMs==7000 && v.Volume==-3 && v.Direct==null,"legacy status");
+        link.Seek(65000);
+        await Until(link,v => v.Direct==false && v.PositionMs==67000,"relative seek forward");
+        Check(link.View.Connected && link.View.LastResult=="","refused command must stay silent "+link.View.LastResult);
+        link.Seek(20000);
+        await Until(link,v => v.PositionMs==17000,"relative seek back");
+        // The old player ends the song when a 10 s step passes the last frame.
+        link.Seek(uint.MaxValue);
+        await Until(link,v => v.PositionMs==117000,"seek to the end stops before the last step");
+        link.Seek(uint.MaxValue);
+        await Task.Delay(1700);
+        Check(link.View.PositionMs==117000 && link.View.PlayState==1,
+              $"seek to the end skipped the song {link.View.PositionMs} state {link.View.PlayState}");
+        link.SetVolume(-20);
+        await Until(link,v => v.Playback.Contains("-20 dB"),"relative volume down");
+        link.SetVolume(-99);
+        await Until(link,v => v.Playback.Contains("음소거") && v.Volume==LinkView.Mute,"mute by toggle");
+        link.SetVolume(-10);
+        await Until(link,v => v.Playback.Contains("-10 dB"),"unmute, then step up");
+        // Only the newest slider value counts.
+        link.SetVolume(-30);
+        link.SetVolume(-36);
+        link.SetVolume(0);
+        await Until(link,v => v.Playback.Contains(" 0 dB") && v.Volume==0,"latest volume wins");
+        Check(link.View.Direct==false && link.View.Connected && link.View.LastResult=="","legacy session "+link.View.LastResult);
+        // The refusals left the session usable: transport, files and listing.
+        link.Control(Transport.Back10);
+        await Until(link,v => v.PositionMs==107000,"relative control after refusals");
+        string file=Path.Combine("send","legacy.mp3");
+        File.WriteAllBytes(file,RandomNumberGenerator.GetBytes(3*15872+5));
+        link.Send([file],"music");
+        await Until(link,v => !v.Busy && v.Pending==0 && v.Entries.Any(e => e.Name=="music"),"upload to a legacy player");
+        Check(File.ReadAllBytes(file).SequenceEqual(File.ReadAllBytes("card/music/legacy.mp3")),"legacy upload mismatch");
+        link.Browse("music");
+        await Until(link,v => v.Folder=="music" && v.Entries.Count==1,"legacy listing");
+        link.Receive([link.View.Entries[0]]);
+        await Until(link,v => !v.Busy && v.Pending==0 && File.Exists("inbox/legacy.mp3"),"download from a legacy player");
+        Check(File.ReadAllBytes(file).SequenceEqual(File.ReadAllBytes("inbox/legacy.mp3")),"legacy download mismatch");
+        link.Seek(30000);
+        await Until(link,v => v.PositionMs==27000,"relative seek after a transfer");
+        Console.WriteLine("PASS 0.53.0-dev.2 player: absolute commands refused in-band, relative seek and volume, mute, end of song, files");
     }
 
     [STAThread]
@@ -167,9 +249,23 @@ internal static partial class TestLink
             await VirtualDsi(args[0],args[1],args[2]=="--manual");
             return;
         }
-        Check(args.Length==2 && Path.GetFileName(args[0]).StartsWith("test-"),"test directory");
+        bool legacy=args.Length==3 && args[2]=="--legacy";
+        Check((args.Length==2 || legacy) && Path.GetFileName(args[0]).StartsWith("test-"),"test directory");
         Directory.SetCurrentDirectory(args[0]);
         Check(!Directory.EnumerateFileSystemEntries(".").Any(),"only empty test roots");
+        if (legacy)
+        {
+            Directory.CreateDirectory("send");
+            Directory.CreateDirectory("inbox");
+            Card("card");
+            using var paired=Identity.Pair(Path.GetFullPath("key/pc.dat"),"card",true);
+            using var old=new DeviceLink(Path.GetFullPath("key/pc.dat"),Path.GetFullPath("inbox"));
+            old.ListenForTest();
+            File.WriteAllBytes("beacon.bin",paired.Beacon(IPAddress.Parse("192.168.137.1")));
+            await Run(args[1],"card",old,()=>Legacy(old),5);
+            await old.Service!;
+            return;
+        }
         foreach(var bad in new[]{"_pico","music/../secret","music/a\\b","books/D:evil","music/AUX.dat","music/.hidden","photo/a. "})
             Check(!TransferPaths.Valid(bad),"path "+bad);
         var nic=new Adapter("LAN", IPAddress.Parse("192.168.137.1"),IPAddress.Parse("255.255.255.0"));

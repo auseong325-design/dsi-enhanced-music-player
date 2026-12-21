@@ -183,7 +183,7 @@ static void update_preview(const app_model_t *m, bool hold)
                            view==FILE_BOOK || view==FILE_COMIC ? TX("START 독서 설정","START Reading tools") :
                            view == FILE_DOCUMENT ? TX("PC 변환 · MD","PC to MD") : view == FILE_PDF ? TX("본문 · 스캔 · DSPG","Text / Scan / DSPG") :
                            view == FILE_VIDEO ? TX("PC 변환 필요","Convert on PC") :
-                           dpg ? "MPEG-1 / MP2" : view == FILE_MOVIE ? "H.264 / MPEG-4" : view == FILE_AVI ? "MJPEG / Xvid" : TX("읽기 전용","Read only");
+                           dpg ? "MPEG-1 / MP2" : view == FILE_MOVIE ? "H.264 / VP8" : view == FILE_AVI ? "MJPEG / RGB" : TX("읽기 전용","Read only");
         snprintf(media_pv_info.tags.artist,sizeof(media_pv_info.tags.artist),"%s",type);
         snprintf(media_pv_info.tags.album,sizeof(media_pv_info.tags.album),"%s",hint);
         return;

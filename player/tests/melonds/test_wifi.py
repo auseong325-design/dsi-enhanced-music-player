@@ -16,19 +16,29 @@ def run(mode):
     for f,key in [(120,A),(212,X),(262,Y),(315,A),(400,B),(460,X),(584,Y),(668,B)]:
         seq.press(f,key)
     seq.touch(507,145,12)
-    seq.touch(627,122,174)
+    # The virtual SD and generic Slot-1 driver have no DSpico signature.
+    # Press Y and repeatedly touch where a USB soft key would have been.
+    for f in (615, 627, 639):
+        seq.touch(f,122,174)
+    seq.touch(563,108,83,18)
     card.run("connection",seq,{185:"player",244:"menu",291:"panel",367:"missing",
-                               436:"back",548:"touch",610:"usb-guide",652:"wifi-again",693:"return"})
+                               436:"back",548:"touch",610:"no-usb",652:"wifi-again",693:"return"},
+             capture=range(550,653))
     check_menu("crystal",lower(card,"menu")>>3)
     card.signal(168,660,[601,1103])
     assert np.array_equal(lower(card,"panel"),lower(card,"touch"))
-    assert np.count_nonzero(lower(card,"panel")!=lower(card,"usb-guide"))>1500
+    assert np.array_equal(lower(card,"panel"),lower(card,"no-usb"))
+    reference=(card.path/"shot-548.raw").read_bytes()[256*192*4:]
+    assert len(reference)==256*192*4
+    for f in range(550,653):
+        raw=(card.path/f"shot-{f}.raw").read_bytes()[256*192*4:]
+        assert raw==reference,(mode,"bottom panel changed under stationary touch or Y",f)
     assert np.array_equal(lower(card,"panel"),lower(card,"wifi-again"))
     assert np.count_nonzero(lower(card,"panel")!=lower(card,"missing"))>1500
     assert np.count_nonzero(lower(card,"back")!=lower(card,"missing"))>12000
     assert np.count_nonzero(lower(card,"return")!=lower(card,"panel"))>12000
     assert bad.read_bytes()==b"incomplete pairing" and not (bad.parent/"random.dat").exists()
-    print(mode,"PASS Wi-Fi menu + A/B, Y/touch, corrupt pairing refused, FLAC stereo continuity")
+    print(mode,"PASS Wi-Fi menu + A/B, USB hidden, 103 stable touch frames, corrupt pairing refused, FLAC stereo continuity")
 
 
 def english():

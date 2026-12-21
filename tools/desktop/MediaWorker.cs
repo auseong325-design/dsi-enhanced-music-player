@@ -71,6 +71,15 @@ internal static class MediaWorker
             StandardErrorEncoding = Utf8,
             WorkingDirectory = Path.GetDirectoryName(engine)!,
         };
+        if (Path.GetFileName(engine).Equals("python.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            info.ArgumentList.Add("-s");
+            info.ArgumentList.Add("-X");
+            info.ArgumentList.Add("utf8");
+            info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Converter", "prepare_media.py"));
+            info.Environment.Remove("PYTHONPATH");
+            info.Environment.Remove("PYTHONHOME");
+        }
         foreach (string arg in new[] { "--no-pause", "--preset", preset, "--minutes",
                      minutes.ToString(System.Globalization.CultureInfo.InvariantCulture), "-o", output,
                      "--desktop-batch",scratch })

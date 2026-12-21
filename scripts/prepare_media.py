@@ -26,9 +26,9 @@ COMIC = ["cbz", "zip", "cbt", "tar", "cbr", "rar", "cb7", "7z"]
 PAGE_W, PAGE_H = 1024, 1536        # Largest 1x layer, same bounds as PDF pages.
 MAX_PIXELS = 100_000_000           # Refuse decoding bigger pictures.
 MAX_MEMBER = 256 << 20             # Largest CBZ image read into memory.
-PRESETS = {"balanced": (256, 192, 15, 5), "light": (192, 144, 12, 6),
+PRESETS = {"balanced": (256, 192, 15, 25), "light": (192, 144, 12, 6),
            "compact": (208, 156, 15, 6), "smooth": (192, 144, 24, 5), "detail": (256, 192, 18, 3),
-           "pocket": (256, 192, 15, 5), "mp4": (224, 168, 15, 24)}
+           "pocket": (256, 192, 15, 25), "mp4": (224, 168, 15, 24)}
 
 
 def ffmpeg_path():
@@ -412,7 +412,7 @@ def copy_video(src, work, segment):
     codec = re.search(rb"(?m)^#codec_id 0:\s*(\w+)", probe.stdout)
     description = profile[1] if profile else ""
     allowed = {b"h264": ("h264 (Baseline)", "h264 (Constrained Baseline)"),
-               b"mpeg4": ("mpeg4 (Simple Profile)",), b"vp8": ("vp8,",),
+               b"vp8": ("vp8,",),
                b"mjpeg": ("mjpeg (Baseline)",)}
     if (not size or not codec or not description.startswith(allowed.get(codec[1], ())) or
             not re.search(r"\byuvj?420p\b", description) or
@@ -447,23 +447,20 @@ def encode_video(src, work, preset, segment=1200):
     # Respect display aspect ratio, including anamorphic material and rotation.
     scale = (f"scale='if(gt(dar,4/3),{w},max(2,trunc({h}*dar/2)*2))':"
              f"'if(gt(dar,4/3),max(2,trunc({w}/dar/2)*2),{h})':flags=lanczos")
-    audio = (["-c:a", "libmp3lame", "-b:a", "192k", "-ar", "44100"] if preset in ("compact", "pocket")
+    audio = (["-c:a", "libmp3lame", "-b:a", "192k", "-ar", "44100"] if preset == "compact"
              else ["-c:a", "pcm_s16le", "-ar", "47605"])
     # One packet per progressive I/P picture and an I picture every second
     # keep decoding and seeking on ARM9 independent of the original codec.
-    pocket = preset == "pocket"
-    container = "mp4" if preset == "mp4" else "avi"
-    if preset == "mp4":
+    mp4_output = preset in ("pocket", "mp4")
+    container = "mp4" if mp4_output else "avi"
+    if mp4_output:
         audio = ["-c:a", "aac", "-profile:a", "aac_low", "-b:a", "160k", "-ar", "44100"]
         video = ["-pix_fmt", "yuv420p", "-c:v", "libx264", "-profile:v", "baseline",
                  "-crf", str(q), "-refs", "2", "-threads:v", "1"]
-    elif pocket:
-        video = ["-pix_fmt", "yuv420p", "-c:v", "mpeg4", "-vtag", "XVID",
-                 "-q:v", str(q), "-threads:v", "1"]
     else:
         video = ["-pix_fmt", "yuvj420p", "-c:v", "mjpeg", "-huffman", "default",
                  "-q:v", str(q), "-threads:v", "2"]
-    if pocket or preset == "mp4":
+    if mp4_output:
         video += ["-g", str(fps), "-bf", "0", "-force_key_frames", f"expr:gte(t,n_forced*{segment})"]
     args = [ffmpeg_path(), "-nostdin", "-hide_banner", "-loglevel", "error", "-stats",
             *video_input(src, work), "-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn",
@@ -478,13 +475,13 @@ def encode_video(src, work, preset, segment=1200):
     for part in parts:
         with part.open("rb") as f:
             head = f.read(65536)
-        if preset == "mp4":
+        if mp4_output:
             if head[4:8] != b"ftyp" or part.stat().st_size > 0x7fff_ffff:
                 raise ValueError("Invalid or oversized MP4 segment.")
             continue
         if (head[:4] != b"RIFF" or head[8:12] != b"AVI "
-                or (b"XVID" if pocket else b"MJPG") not in head
-                or (not pocket and b"\xff\xd8" not in head) or struct.unpack_from("<I", head, 4)[0]+8 != part.stat().st_size):
+                or b"MJPG" not in head
+                or b"\xff\xd8" not in head or struct.unpack_from("<I", head, 4)[0]+8 != part.stat().st_size):
             raise ValueError("Incomplete or extended AVI. Use a shorter segment.")
     return parts
 
@@ -498,7 +495,7 @@ def prepare(src, out=None, preset="balanced", segment=1200, *, scratch=None):
     ext = src.suffix.lower()[1:]
     stem = src.name[:-8] if src.name.lower().endswith(".fb2.zip") else src.stem
     suffix = (".md" if is_document(src) else ".dspg" if ext in ("pdf", *PHOTO, *COMIC)
-              else {"mp4": ".mp4", "keep": ".mkv"}.get(preset, ".avi"))
+              else {"pocket": ".mp4", "mp4": ".mp4", "keep": ".mkv"}.get(preset, ".avi"))
     if (folder / (stem + suffix)).exists():
         raise FileExistsError(folder / (stem + suffix))
     with tempfile.TemporaryDirectory(prefix=".prepare-", dir=scratch or folder) as temp:
@@ -567,7 +564,7 @@ def main():
     parser.add_argument("files", type=Path, nargs="*")
     parser.add_argument("-o", "--out", type=Path, help="Default: DSi Media beside the source")
     parser.add_argument("--preset", choices=[*PRESETS, "keep"], default="balanced",
-                        help="balanced 256/15 PCM, light 192/12 PCM, compact 208/15 MP3, smooth 192/24 PCM, detail 256/18 PCM, pocket MPEG-4 256/15 MP3, mp4 H.264 224/15 AAC, keep original compatible video + AAC in MKV")
+                        help="balanced 256/15 PCM, light 192/12 PCM, compact 208/15 MP3, smooth 192/24 PCM, detail 256/18 PCM, pocket H.264 256/15 AAC, mp4 H.264 224/15 AAC, keep original compatible video + AAC in MKV")
     parser.add_argument("--minutes", type=int, choices=range(1, 21), default=20, metavar="1..20")
     parser.add_argument("--no-pause", action="store_true")
     parser.add_argument("--desktop-batch", type=Path, help=argparse.SUPPRESS)
@@ -590,7 +587,7 @@ def main():
             and "--preset" not in sys.argv and any(f.suffix.lower()[1:] in VIDEO for f in args.files)):
         print("영상 변환 설정   |   Enter 키로 기본값 선택")
         print("1 기본 256px 15fps PCM    2 용량 절약 208px 15fps MP3    3 저부하 192px 12fps PCM")
-        print("4 부드럽게 192px 24fps PCM    5 고화질 256px 18fps PCM    6 장편 MPEG-4 256px 15fps MP3")
+        print("4 부드럽게 192px 24fps PCM    5 고화질 256px 18fps PCM    6 장편 H.264 256px 15fps AAC")
         print("7 소형 MP4 224px 15fps H.264 + AAC    8 원본 영상 유지, 소리만 AAC로 (MKV)")
         args.preset = {"2": "compact", "3": "light", "4": "smooth", "5": "detail",
                        "6": "pocket", "7": "mp4", "8": "keep"}.get(input("1 ~ 8   ").strip(), "balanced")

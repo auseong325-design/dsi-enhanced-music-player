@@ -12,3 +12,6 @@ ion
 pop
 studio
 prism
+folder
+soda
+orbit

@@ -15,13 +15,33 @@ typedef struct {
     bool suspended, pending, speaker;
     uint32_t early;
     bool buffered;
+    // A SETUP that still has newer events queued behind it waits here.
+    bool deferred;
+    uint8_t waited;
+    uint32_t held[2];
+    uint16_t quiet;        // VBlanks without control traffic, unconfigured
+    // These survive a bus reset.
+    bool inited;           // INIT was sent: the D+ pull-up may be on
+    uint8_t host;          // bus resets since the last attach
+    uint8_t replugs;       // automatic detach and attach cycles
+    uint16_t detached;     // VBlanks left with the pull-up off
 } uac_t;
+
+enum { UAC_STUCK=120, UAC_REPLUGS=3, UAC_DETACH=30 };
 
 bool uac_start(uac_t *device, bool speaker);
 bool uac_event(uac_t *device, bool *more);
 bool uac_rearm(uac_t *device, bool *more);
+// True while the card IRQ may answer for the main loop: a full ISO packet
+// or the status stage of SET_ADDRESS.
+bool uac_urgent(const uac_t *device);
+// Once per VBlank while unconfigured. False on a cartridge fault.
+bool uac_watch(uac_t *device);
+// A harmless command that only succeeds on a responsive cartridge.
+bool uac_probe(void);
 void pico_irq_budget(bool enable);
-void uac_stop(uac_t *device);
+// False when the cartridge did not confirm the detach.
+bool uac_stop(uac_t *device);
 
 // Platform calls, supplied by Slot-1 on the ARM7 or by the protocol tests.
 // Each nonempty payload is backed by a complete, initialized 512-byte block.

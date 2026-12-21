@@ -6,9 +6,9 @@ cd "$(dirname "$0")/.."
 kind=${1:-}
 case "$kind" in
     teak) option=MUSIC_TEAK=1 ;;
-    usb) option=MUSIC_USB=1 ;;
+    usb) echo "USB is a page of the PC panel in the standard build: use scripts/build_player.sh" >&2; exit 2 ;;
     wifi) option=MUSIC_WIFI=1 ;;
-    *) echo "usage: $0 teak|usb|wifi" >&2; exit 2 ;;
+    *) echo "usage: $0 teak|wifi" >&2; exit 2 ;;
 esac
 root=$PWD
 out="$root/artifacts/music/experiments/$kind"

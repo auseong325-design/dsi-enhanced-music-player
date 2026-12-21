@@ -518,20 +518,33 @@ static void failure_test(void)
     bool more=false;
     read_pos=0; available=1; events[0]=0xc0000000u;
     assert(!uac_event(&d,&more));
-    // Stop and start with failures keep the speaker profile.
+    // A failed step never keeps the detach, the close or the deinit from
+    // being sent, and the profile survives.
     for (unsigned i=1;i<=4;i++)
     {
+        failure=0; count=0;
+        assert(uac_start(&d,true));
         count=0; operations=0; failure=i;
-        uac_stop(&d);
-        assert(d.speaker && !d.cfg && count==i);
-        failure=0;
+        assert(!uac_stop(&d));
+        assert(d.speaker && !d.cfg && !d.inited && count==4);
+        assert(command[0]==0xe8120000u && command[1]==0xe8050000u &&
+               command[2]==0xe8080000u && command[3]==0xe80f0000u);
+        failure=0; count=0;
+        // No USB register command without an INIT in this session.
+        assert(uac_stop(&d) && count==0);
     }
     for (unsigned i=1;i<=3;i++)
     {
         count=0; operations=0; failure=i;
         assert(!uac_start(&d,true) && d.speaker && count==i);
-        failure=0;
+        failure=0; count=0;
+        // INIT may have reached the cartridge even when it timed out: the
+        // pull-up is dropped again. A failed queue clear sent no INIT.
+        assert(uac_stop(&d) && count==(i>=2?4u:0u));
+        if (i>=2) assert(command[1]==0xe8050000u);
     }
+    count=0;
+    assert(uac_start(&d,true));
 }
 
 static void fuzz_test(void)

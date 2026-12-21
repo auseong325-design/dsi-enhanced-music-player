@@ -1,12 +1,14 @@
 """2000s pocket-player pack. This module runs at build time only."""
 
-from . import era
+from . import era, handset
 from .covers import STAR, bubble, cover
 from .keys import STYLES, glyph, key, play, skip, tab
 from .paint import alpha, blend, pixels
 
 
 def wallpaper(c, t, player):
+    if t.phone:
+        return handset.wallpaper(c, t, player)
     if t.early:
         return era.wallpaper(c, t, player)
     if t.id == "lagoon":
@@ -81,6 +83,8 @@ def wallpaper(c, t, player):
 
 
 def panel(c, t, x, y, w, h, *, art=False):
+    if t.phone:
+        return handset.panel(c, t, x, y, w, h, art)
     if t.early:
         return era.panel(c, t, x, y, w, h, art)
     r = {"matrix": 2, "lagoon": 7, "arcade": 3, "berry": 9, "metro": 4}[t.id]
@@ -103,6 +107,8 @@ def panel(c, t, x, y, w, h, *, art=False):
 
 
 def groove(c, t, x, y, w, h):
+    if t.phone:
+        return handset.groove(c, t, x, y, w, h)
     if t.early:
         return era.groove(c, t, x, y, w, h)
     r = 1 if t.id in ("arcade", "matrix", "metro") else 3
@@ -126,7 +132,9 @@ def chrome(t, part, down=False):
             panel(c, t, 5, 21, 102, 102, art=True)
             panel(c, t, 110, 21, 142, 100)
             # Keep the first 80 px clear for wrapped titles and ID3.
-            if t.early:
+            if t.phone:
+                handset.trim(c, t)
+            elif t.early:
                 era.trim(c, t)
             elif t.id == "lagoon":
                 c.oval(183, 114, 54, 2, alpha("5dd9cd", 68))
@@ -213,7 +221,9 @@ def pack(t, pak, buttons, save_chrome):
         add(name, glyph(t, name == "icon_pause"), 116, 94)
     for name, w, h in (("prog_fill", 240, 6), ("seek_fill", 232, 8)):
         c = t.sheet(w, h)
-        if t.early:
+        if t.phone:
+            handset.progress(c, t, w, h)
+        elif t.early:
             era.progress(c, t, w, h)
         elif t.id in ("arcade", "metro", "matrix"):
             tone = {"arcade": "ffd327", "matrix": "284528", "metro": "ff9726"}[t.id]
@@ -225,7 +235,9 @@ def pack(t, pak, buttons, save_chrome):
         add(name, c)
     c = t.sheet(13, 18)
     handle = "ff6f14" if t.id == "matrix" else t.play
-    if t.early:
+    if t.phone:
+        handset.handle(c, t)
+    elif t.early:
         era.handle(c, t)
     elif t.id in ("lagoon", "berry"):
         c.circle(6.5, 9, 6.5, t.edge)
@@ -248,7 +260,8 @@ def pack(t, pak, buttons, save_chrome):
     add("art_gloss", c, 8, 24)
     for name, side in (("art", 96), ("cover", 64)):
         for kind in ("note", "folder"):
-            img = (era.cover(t, kind == "folder", side) if t.early else
+            img = (handset.cover(t, kind == "folder", side) if t.phone else
+                   era.cover(t, kind == "folder", side) if t.early else
                    cover(t.id, kind == "folder", side))
             pak.add(f"{name}_{kind}", 0, 0, pixels(img), keep_alpha=False)
     for h in (14, 20):

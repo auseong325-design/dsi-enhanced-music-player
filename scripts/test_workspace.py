@@ -47,7 +47,7 @@ class LocalArtifacts(unittest.TestCase):
             self.assertCountEqual([file for file in z.namelist() if file.startswith(("roms/", "_dsimusic/"))], expect)
             self.assertTrue({"START.txt", "QuickStart.ko.md", "QuickStart.en.md", "CREDITS.md",
                              "licenses/fonts/Galmuri-OFL.txt", "licenses/fonts/Noto-OFL.txt",
-                             "licenses/codecs/helix/RPSL.txt", "licenses/codecs/xvid/LICENSE.txt",
+                             "licenses/codecs/helix/RPSL.txt", "NOTICE.txt", "LICENSE.txt",
                              "licenses/toolchain/blocksds-libnds-LICENSE.txt"} <= set(z.namelist()))
             self.assertFalse(any(n.startswith("PC/") or n.endswith(".exe") for n in z.namelist()))
             for dest, source in expect.items():
@@ -66,7 +66,7 @@ class LocalArtifacts(unittest.TestCase):
     def test_desktop_layout(self):
         app = Path("PC") / ws.PC_NAME
         for item in (app, app.with_suffix(".exe.sha256"), app.with_suffix(".exe.inputs"),
-                     *ws.LINK_NOTICES, *(Path("PC") / n for n in ws.PC_NOTICES), "engine/Media-NOTICES.txt"):
+                     *ws.LINK_NOTICES, *(Path("PC") / n for n in ws.PC_NOTICES)):
             dest = self.root / item
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(self.build / item, dest)
@@ -79,11 +79,11 @@ class LocalArtifacts(unittest.TestCase):
         archive = self.root / f"DSi-Music-{self.version}.zip"
         known = ws.digest_file(archive)
         with zipfile.ZipFile(archive) as z:
-            self.assertEqual([n for n in z.namelist() if n.startswith("PC/")], [app.as_posix()])
+            self.assertEqual([n for n in z.namelist() if n.startswith("PC/") and n.endswith(".exe")], [app.as_posix()])
             self.assertTrue(set(ws.player_documents(self.root)) <= set(z.namelist()))
-            notices = z.read("licenses/Media-NOTICES.txt")
-            for component in (b"defusedxml", b"FFmpeg (bundled", b"Tcl/Tk", b"pillow_heif"):
-                self.assertIn(component, notices)
+            self.assertIn("PC/Install-Converter.cmd", z.namelist())
+            self.assertIn("PC/Converter/prepare_media.py", z.namelist())
+            self.assertFalse(any("xvid/" in n or "ffmpeg" in n.lower() or ".venv" in n for n in z.namelist()))
             self.assertEqual([n for n in z.namelist() if n.endswith(".nds")], ["SD/roms/dsi_music.nds"])
             self.assertCountEqual([n for n in z.namelist() if n.startswith("SD/")],
                                   ["SD/" + name for name in ws.sd_entries(self.digests)])
@@ -116,7 +116,8 @@ class LocalArtifacts(unittest.TestCase):
         self.assertFalse(gallery.desktop_views(self.root, installed))
         shutil.copytree(self.build / "desktop-captures", folder)
         shots = gallery.desktop_views(self.root, installed)
-        self.assertEqual(len(shots), 28)
+        # Korean and English for every installed theme (tools/themes.txt).
+        self.assertEqual(len(shots), 2 * len(installed))
         for name, encoded in shots.items():
             self.assertEqual(base64.b64decode(encoded.split(",")[1]), (folder / (name + ".png")).read_bytes())
         (folder / "prism-en.png").write_bytes(b"broken")

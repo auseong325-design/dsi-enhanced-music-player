@@ -42,26 +42,9 @@ def copy_sources(src, compare):
         dest.write_bytes(data.replace(b"\r\n", b"\n"))
 
 
-def check_engine(src):
-    # Reproducibility here uses the exact previously built Python/FFmpeg input.
-    engine = MUSIC / "engine/DSi-Media.exe"
-    if not engine.is_file():
-        raise SystemExit("Build the converter first with scripts/build_media_tool.ps1")
-    stamp = engine.with_suffix(".exe.source").read_text("ascii").strip()
-    if stamp.splitlines() != [digest(src / "scripts" / name) + "  " + name
-                             for name in ("prepare_media.py", "prepare_documents.py")]:
-        raise SystemExit("Converter source changed. Rebuild with scripts/build_media_tool.ps1")
-    fingerprint = digest(engine)
-    if engine.with_suffix(".exe.sha256").read_text("ascii").strip() != f"{fingerprint}  {engine.name}":
-        raise SystemExit("Invalid converter checksum")
-    print("Embedded conversion engine", fingerprint, flush=True)
-    return fingerprint
-
-
 def build(work, compare):
     src, dst = work / "src", work / "out"
     copy_sources(src, compare)
-    engine = check_engine(src)
     project = src / "tools/desktop"
     subprocess.run(["dotnet", "publish", "DSi-Music.csproj", "-c", "Release", "-r", "win-x64",
                     "--self-contained", "true", "-p:PublishSingleFile=true", "-p:EnableCompressionInSingleFile=true",
@@ -74,17 +57,6 @@ def build(work, compare):
         rc = subprocess.run([binary, option], cwd=dst, timeout=90).returncode
         if rc not in expected:
             raise SystemExit(f"{APP} {option} failed ({rc})")
-    # Verify the converter from the real single-file build in a disposable directory.
-    probe = work / "여름 기록.html"
-    probe.write_text("<html><body><p>음악 일기 2008</p></body></html>", encoding="utf8")
-    for expected in (0, 1):
-        result = subprocess.run([binary, "--convert", "-o", work / "notes", "--", probe], cwd=dst,
-                                capture_output=True, timeout=90)
-        note = work / "notes" / "여름 기록.md"
-        if (result.returncode != expected or not note.exists()
-                or "음악 일기 2008" not in note.read_text("utf8")):
-            raise SystemExit(f"Embedded HTML conversion or duplicate protection failed: {result}")
-    print("Published converter PASS: UTF-8 input, Markdown output, duplicate protected")
     deps = json.loads(next((project / "obj/Release").rglob("DSi-Music.deps.json")).read_bytes())
     assets = json.loads((project / "obj/project.assets.json").read_bytes())
     for name, notices in PACKS.items():
@@ -95,7 +67,7 @@ def build(work, compare):
     value = digest(binary)
     (dst / (APP + ".sha256")).write_bytes(f"{value}  {APP}\n".encode("ascii"))
     (dst / (APP + ".inputs")).write_bytes(
-        f"{digest(MUSIC/'player-files.sha256')}  player-files.sha256\n{engine}  engine/DSi-Media.exe\n".encode("ascii"))
+        f"{digest(MUSIC/'player-files.sha256')}  player-files.sha256\nexternal-converter\n".encode("ascii"))
     for f in sorted(dst.iterdir()):
         final = PC / f.name
         if compare:
@@ -103,12 +75,25 @@ def build(work, compare):
                 raise SystemExit(f"Committed build differs: {f.name}")
         else:
             os.replace(f, final)
+    for name, target in (("Install-Converter.cmd", "Install-Converter.cmd"),
+                         ("requirements-media.txt", "Converter/requirements.txt"),
+                         ("prepare_media.py", "Converter/prepare_media.py"),
+                         ("prepare_documents.py", "Converter/prepare_documents.py")):
+        path = "scripts/" + name
+        final = PC / target
+        if compare:
+            data = subprocess.check_output(["git", "show", "HEAD:" + path], cwd=ROOT)
+            if final.read_bytes().replace(b"\r\n", b"\n") != data.replace(b"\r\n", b"\n"):
+                raise SystemExit(f"Committed converter differs: {name}")
+        else:
+            final.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / path, final)
     print("Windows x64", "reproduced" if compare else "built", APP, value)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--compare", action="store_true", help="Rebuild HEAD with the same engine, compare only")
+    parser.add_argument("--compare", action="store_true", help="Rebuild HEAD with external conversion, compare only")
     if os.name != "nt":
         raise SystemExit("Use Windows Python with the .NET 10 SDK")
     PC.mkdir(parents=True, exist_ok=True)

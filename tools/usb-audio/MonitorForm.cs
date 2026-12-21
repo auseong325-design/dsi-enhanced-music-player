@@ -412,10 +412,10 @@ namespace DSiMusic
             startButton.Text = T("시작", "Start");
             stopButton.Text = T("정지", "Stop");
             guideTitle.Text = T("연결 방법", "HOW TO CONNECT");
-            guideOut.Text = T("이어폰은 PC에 연결하세요. 본체 SD는 A+X, 카트리지 한 곡은 A+R입니다.",
-                              "Plug USB-C earphones into the PC. Hold A+X for internal SD or A+R for one cart track, then choose an output and start.");
-            guideIn.Text = T("PC → DSi는 A+Y로 열고 Windows에서 ‘DSi Music Speaker’를 고르세요.",
-                             "PC → DSi   Hold A+Y and select “DSi Music Speaker” as your Windows output. The monitor can be closed.");
+            guideOut.Text = T("이어폰은 PC에 꽂고 DSi 파일 목록에서 X → Y → Y로 USB를 여세요.",
+                              "Plug headphones into the PC. In the DSi file list, press X → Y → Y. Choose Send DSi sound to the PC and press A.");
+            guideIn.Text = T("PC 소리를 DSi로 듣기 모드는 Windows에서 ‘DSi Music Speaker’를 고르세요.",
+                             "For PC to DSi, select Play PC sound on the DSi and choose “DSi Music Speaker” as your Windows output.");
             volumeValue.Text = volumeBar.Value + "%";
             UpdateSpeaker();
             UpdateTip(inputBox);
@@ -737,8 +737,8 @@ namespace DSiMusic
                 {
                     head = wantedInput != null ? T("DSi가 분리되었습니다", "The DSi was disconnected")
                                                : T("DSi를 기다리는 중", "Waiting for the DSi");
-                    detail = T("USB판에서 A+X 또는 A+R을 길게 누른 뒤 DSpico와 PC를 연결하세요.",
-                               "Hold A+X or A+R in DSi Music USB. Connect DSpico to the PC with a USB data cable.");
+                    detail = T("DSi에서 USB 오디오를 시작하고 안내가 뜨면 DSpico와 PC를 연결하세요.",
+                               "Start USB audio on your DSi and connect DSpico to the PC with a USB data cable when prompted.");
                 }
                 else
                 {

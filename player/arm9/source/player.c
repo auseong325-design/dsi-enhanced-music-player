@@ -1212,6 +1212,33 @@ bool player_set_backend(int backend)
     return ok;
 }
 
+#ifdef MUSIC_USB
+// The storage behind the audible track changed (cartridge file <-> a copy
+// in memory), or the SPU channels have to start again for the USB mirror.
+// Open the track afresh where it was: never reuse the old handle.
+bool player_reopen(bool restart_output)
+{
+    segment_t *s;
+    uint64_t f;
+    bool resume = state != PS_STOPPED && current(&s, &f);
+    int idx = resume ? s->index : 0;
+    bool paused = state == PS_PAUSED;
+    bool ok = !restart_output || audio_restart();
+    if (!resume)
+        return ok;
+    audio_flush();
+    close_decoder();
+    dec_index = -1;
+    start_at(idx, f, paused);
+    if (dec)
+        return ok;
+    segments_clear();
+    state = PS_STOPPED;
+    if (!last_error) last_error = "Cannot reopen track";
+    return false;
+}
+#endif
+
 void player_take_times(uint32_t *dec_ticks, uint32_t *src_ticks)
 {
     *dec_ticks = time_dec;

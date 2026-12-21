@@ -133,16 +133,99 @@ internal sealed class Canvas
                     string? tip = null, float size = 13)
     {
         var s = Skin;
-        bool lit = enabled && (on || Held(key));
-        string name = (r.Height >= 35 ? "btn4" : "seg82") + (lit ? "_on" : "_off");
-        Patch(name, r);
-        if (enabled && Over(key) && !Held(key))
-            Grad(In(r, 3), A(Color.White, s.Dark ? 36 : 86), A(s.Glow, 34));
-        var t = R(r.X + 3, r.Y + (Held(key) ? 1 : 0), r.Width - 6, r.Height - 1);
-        Mid(title, t, lit ? s.Pressed : s.Button, size, lit);
-        if (!enabled) Fill(In(r, 1), A(s.Panel, 145));
-        else Hit(key, tip ?? title, r, action);
+        bool held = enabled && Held(key), hot = enabled && Over(key);
+        bool selected = enabled && on;
+        // Small PC controls use the theme's colour ramp with a one-pixel
+        // rocker lip. Extending a DS tab across a whole row distorts its ends.
+        var edge = Mix(s.Panel, s.Ink, enabled ? .45 : .22);
+        Color paper = Mix(s.Panel, s.Background, .43);
+        if (hot) paper = Mix(paper, s.Accent, .13);
+        bool flat = s.Id is "stride" or "pop" or "arcade";
+        var cap = Mix(paper, Color.White, s.Dark ? .11 : .65);
+        var shadow = Mix(paper, s.Ink, s.Dark ? .01 : .13);
+        if (selected)
+        {
+            cap = Mix(s.Accent, s.Panel, .25);
+            shadow = s.Accent;
+            edge = Mix(s.Accent, s.Ink, .4);
+        }
+        if (!enabled) cap = shadow = Mix(s.Panel, s.Background, .6);
+        if (held) (cap, shadow) = (shadow, cap);
+        Bevel(r, cap, flat ? cap : shadow, edge, held, flat);
+        var ink = !enabled ? Mix(s.Ink, s.Panel, .44) :
+                  selected ? Legible(Mix(cap, shadow, .5)) : s.Ink;
+        var t = R(r.X + 3, r.Y + (held ? 1 : 0), r.Width - 6, r.Height - 1);
+        Mid(title, t, ink, size, selected);
+        if (enabled) Hit(key, tip ?? title, r, action);
     }
+
+    public static Color Legible(Color color)
+    {
+        static double Channel(byte b) => b < 11 ? b / 3294.6 : Math.Pow((b/255.0 + .055) / 1.055, 2.4);
+        double y = .2126*Channel(color.R) + .7152*Channel(color.G) + .0722*Channel(color.B);
+        return y > .18 ? Color.FromArgb(13, 16, 23) : Color.White;
+    }
+
+    // The two clipped corner pixels echo injection-moulded, low-profile keys.
+    public void Bevel(RectangleF r, Color top, Color bottom, Color edge, bool down = false, bool square = false)
+    {
+        var box = In(r, .5f);
+        float x = box.X, y = box.Y, w = box.Width, h = box.Height;
+        float cut = square ? 0 : 2.5f;
+        PointF[] poly = [new(x+cut,y), new(x+w-cut,y), new(x+w,y+cut), new(x+w,y+h-cut),
+                         new(x+w-cut,y+h), new(x+cut,y+h), new(x,y+h-cut), new(x,y+cut)];
+        using var bg = new LinearGradientBrush(r, top, bottom, 90f);
+        using var pen = new Pen(edge, 1/scale);
+        G.FillPolygon(bg, poly);
+        G.DrawPolygon(pen, poly);
+        Line(x+cut+.5f, y+1, x+w-cut-.5f, y+1, down ? A(Color.Black, 65) : A(Color.White, Skin.Dark ? 48 : 155));
+        Line(x+cut, y+h-1, x+w-cut, y+h-1, down ? A(Color.White, 50) : A(Color.Black, 28));
+    }
+
+    public void Combo(string key, string value, RectangleF r, Action open, bool enabled = true, float size = 13)
+    {
+        var s = Skin;
+        float w = Math.Clamp(r.Height - 2, 18, 27);
+        bool over = enabled && Over(key);
+        var border = over ? s.Accent : Mix(s.Panel, s.Ink, .49);
+        var well = enabled ? Mix(s.Panel, s.Dark ? Color.Black : Color.White, .55) : Mix(s.Panel, s.Background, .65);
+        Fill(r, well);
+        Frame(r, border);
+        Fill(R(r.X+1, r.Y+1, r.Width-2, 1), A(Color.Black, 22));
+        var ink = enabled ? s.Ink : Mix(s.Ink, s.Panel, .34);
+        Text(value, R(r.X+8, r.Y, r.Width-w-13, r.Height), ink, size);
+        var arrow = R(r.Right-w-1, r.Y+1, w, r.Height-2);
+        Bevel(arrow, Mix(s.Background, s.Panel, .86), Mix(s.Background, over ? s.Accent : s.Edge, .2),
+              Mix(border, s.Panel, .38), Held(key), true);
+        float ax = arrow.X + arrow.Width/2, ay = arrow.Y + arrow.Height/2 + (Held(key) ? 1 : 0);
+        using var pen = new Pen(ink, 1.5f);
+        G.DrawLines(pen, new PointF[] { new(ax-4, ay-2), new(ax, ay+2), new(ax+4, ay-2) });
+        if (enabled) Hit(key, value, r, open);
+    }
+
+    public void Slider(string key, string label, RectangleF hit, double fraction, Action<double> move,
+                       bool enabled = true, bool compact = false)
+    {
+        var s = Skin;
+        float y = hit.Top+hit.Height/2, x=hit.Left+hit.Width*(float)Math.Clamp(fraction,0,1);
+        bool hot = enabled && (Over(key) || Held(key));
+        var edge = Mix(s.Ink, s.Panel, .46);
+        float h = compact ? 4 : 6, handle = compact ? 9 : 11;
+        var groove = R(hit.X, y-h/2, hit.Width, h);
+        Fill(groove, Mix(s.Panel, edge, .32));
+        Frame(groove, edge);
+        Fill(R(hit.Left+1, groove.Bottom, hit.Width-2, 1), A(Color.White, s.Dark ? 38 : 208));
+        if (enabled)
+        {
+            Grad(R(hit.X+1, groove.Y+.7f, x-hit.X, h-1.4f), Mix(s.Accent, s.Panel, .29), s.Accent);
+            var thumb = R(x-handle/2, y-handle*.72f, handle, handle*1.44f);
+            Bevel(thumb, Mix(s.Panel,Color.White,s.Dark ? .3 : .86), Mix(s.Background,s.Edge,.24),
+                  hot ? s.Accent : Mix(s.Ink,s.Edge,.32), Held(key));
+            Fill(R(x-1, y-handle*.39f, 2, handle*.78f), s.Accent);
+            Hit(key, label, hit, () => {}, move);
+        }
+    }
+
     public void Lamp(float x, float y, Color c, float d = 8)
     {
         Dot(R(x - 1, y - 1, d + 2, d + 2), A(Color.Black, 150));

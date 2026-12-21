@@ -65,7 +65,8 @@ def check_standard(outputs):
     rom = outputs / "dsi_music.nds"
     standalone = {"dsi_music.nds"}
     theme_ids = (ROOT / "player/tools/themes.txt").read_text("ascii").splitlines()
-    if (not 1 <= len(theme_ids) <= 16 or len(set(theme_ids)) != len(theme_ids) or
+    # The player lists up to 32 installed packs (MAX_SKINS in skin.c).
+    if (not 1 <= len(theme_ids) <= 32 or len(set(theme_ids)) != len(theme_ids) or
             any(not re.fullmatch("[a-z][a-z0-9_]{0,30}", name) for name in theme_ids)):
         raise SystemExit("Invalid theme list")
     themes = {f"themes/{theme}/theme.{ext}" for theme in theme_ids
@@ -84,6 +85,10 @@ def check_standard(outputs):
         table = (ROOT / f"player/arm9/data/font{height}.bin").read_bytes()
         if binary.count(table) != 1:
             raise SystemExit(f"Missing or duplicated {height}px screen font in the integrated player")
+    if b"Helix DNA Client technology included." not in binary or b"RPSL 1.0 source:" not in binary:
+        raise SystemExit("Missing embedded RPSL notice")
+    if (ROOT / "player/codecs/xvid").exists() or b"Xvid Core" in binary:
+        raise SystemExit("Unexpected Xvid implementation")
     banner = int.from_bytes(binary[0x68:0x6c], "little")
     if binary[banner:banner + 2] != b"\x03\x01" or banner + 0x23c0 > len(binary):
         raise SystemExit("Expected DSi banner with Korean and English titles")
@@ -160,6 +165,8 @@ def add_text(entries, dest, path, base=ROOT):
 
 def player_documents(outputs):
     entries = {}
+    add_text(entries, "LICENSE.txt", ROOT / "LICENSE")
+    add_text(entries, "NOTICE.txt", ROOT / "NOTICE.txt")
     for name in ("QuickStart.ko.md", "QuickStart.en.md", "CREDITS.md"):
         add_text(entries, name, DIST / name)
     for dest, path in [("USB-NOTICE.txt", "usb/NOTICE"), ("LICENSE.dspico.txt", "usb/LICENSE.dspico.txt"),
@@ -203,7 +210,7 @@ def desktop_inventory(outputs, digests):
             raise SystemExit("Expected the integrated desktop application")
     inputs = (pc / (PC_NAME + ".inputs")).read_text("ascii").splitlines()
     if (len(inputs) != 2 or inputs[0] != digest_file(outputs / "player-files.sha256") + "  player-files.sha256"
-            or not re.fullmatch(r"[0-9a-f]{64}  engine/DSi-Media\.exe", inputs[1])):
+            or inputs[1] != "external-converter"):
         raise SystemExit("Rebuild desktop with the current player and theme packs")
     entries = {"SD/" + dest: item for dest, item in sd_inventory(outputs, digests).items()}
     entries["PC/" + PC_NAME] = (exe, value)
@@ -214,9 +221,13 @@ def desktop_inventory(outputs, digests):
         ("Desktop.md", VAULT / "Desktop.md"),
         ("Media.ko.txt", ROOT / "scripts/media-guide.ko.txt"),
         *((f"images/{name}.png", VAULT / f"images/{name}.png") for name in
-          ("pc-themes", "pc-mini", "pc-player", "pc-link", "pc-usb", "wifi-menu", "wifi-panel", "usb-start")),
+          ("pc-themes", "pc-mini", "pc-player", "pc-library", "pc-search", "pc-link", "pc-usb",
+           "wifi-menu", "wifi-panel", "usb-start")),
         *(("licenses/" + name, pc / name) for name in PC_NOTICES),
-        ("licenses/Media-NOTICES.txt", outputs / "engine/Media-NOTICES.txt"),
+        ("PC/Install-Converter.cmd", ROOT / "scripts/Install-Converter.cmd"),
+        ("PC/Converter/requirements.txt", ROOT / "scripts/requirements-media.txt"),
+        ("PC/Converter/prepare_media.py", ROOT / "scripts/prepare_media.py"),
+        ("PC/Converter/prepare_documents.py", ROOT / "scripts/prepare_documents.py"),
     ]:
         add_text(entries, dest, path, outputs if path.is_relative_to(outputs) else ROOT)
     return entries

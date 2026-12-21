@@ -18,18 +18,22 @@ internal sealed partial class StudioForm
         bool has = wifi ? remote.Track.Length != 0 : usb ? USB : currentSong != null;
         double time = wifi ? remote.PositionMs / 1000d : usb ? 0 : player?.Position.TotalSeconds ?? 0;
         double total = wifi ? remote.DurationMs / 1000d : usb ? 0 : length.TotalSeconds;
-        double progress = total > 0 ? Math.Clamp(time / total, 0, 1) : 0;
+        double progress = DisplayProgress;
+        if (total > 0) time = total * progress;
         string target = wifi ? "DSi   /   Wi-Fi" : usb ? "DSpico   /   USB" : "PC   /   LOCAL";
         string song = wifi ? remote.Track : usb ? T("USB 오디오", "USB Audio") : localTitle;
         string by = wifi ? remote.Artist : usb ? "DSpico" : localArtist;
         string album = wifi ? T("DSi 원격 재생", "Playing on DSi") : usb ? "48 kHz   /   16 bit" : localAlbum;
-        string level = wifi ? remote.Volume <= -41 ? T("음소거", "Mute") : $"{remote.Volume} dB" :
-            usb ? (usbMuted ? T("음소거", "Mute") : $"{prefs.UsbVolume}%") : (muted ? T("음소거", "Mute") : $"{prefs.Volume}%");
+        // Use the same live value as the thumb, including while a Wi-Fi
+        // acknowledgement is on the way.
+        bool quiet = wifi ? RemoteDecibels(DisplayVolume) <= LinkView.Mute : DisplayMuted;
+        string level = quiet ? T("음소거", "Mute") : wifi ? $"{RemoteDecibels(DisplayVolume)} dB" :
+            $"{Math.Round(DisplayVolume * 100)}%";
         int loop = wifi ? remote.Repeat : repeat;
         bool random = wifi ? remote.Shuffle : shuffle;
         string title = has ? song : s.Name;
         string caption = has ? by : wifi ? T("본체에서 곡 선택", "Choose a DSi song") : "DSi Music";
-        string sub = has ? album : Preview ? T("테마 미리보기", "Skin preview") : T("재생 대기", "Ready");
+        string sub = has ? album : T("재생 대기", "Ready");
         string format = wifi ? "DSi   /   WPA2   /   TLS 1.2" : usb ? "PCM     48 kHz     16 bit     Stereo" :
             has ? Path.GetExtension(currentSong)!.TrimStart('.').ToUpperInvariant() + "     /     " + T("내 PC에서 재생", "PC playback") :
             T("MP3   +   FLAC     /     내 PC", "MP3   +   FLAC     /     My PC");
@@ -37,6 +41,11 @@ internal sealed partial class StudioForm
             wifi ? T("받기에서 곡을 선택하세요.", "Select a track under Receive.") :
             T("음악을 끌어 놓거나 ▶를 누르세요.", "Drop music or press play.");
 
+        if (LibraryLayout)
+        {
+            DrawLibraryPlayer(c, title, caption, sub, level, quiet, running, has, time, total, loop, random);
+            return;
+        }
         c.Fill(In(deck, -5), Mix(s.Edge, Color.Black, .40));
         c.Frame(In(deck, -5), s.Edge);
         c.Frame(In(deck, -4), A(Color.White, s.Dark ? 60 : 110));
@@ -65,6 +74,12 @@ internal sealed partial class StudioForm
         Animate(c, Decoration);
         var full = (int)(240 * progress);
         if (full > 0) c.Sprite("prog_fill", Top(8, 128, full, 6), R(0, 0, full, 6));
+        if (CanSeek)
+        {
+            c.Hit("seek.top", T("재생 위치", "Seek"), Top(8, 122, 240, 15), () => {}, SliderSeek);
+            if (c.Over("seek.top") || c.Held("seek.top"))
+                c.Sprite("seek_knob", Top(2 + full, 123, 12, 16));
+        }
         c.Text(usb ? "L  /  R" : Duration(time), Top(7, 136, 80, 16), s.Subtle, 11.2f * k, false, StringAlignment.Near, "Tahoma");
         c.Right(usb ? "LIVE" : Duration(total), Top(159, 136, 90, 16), s.Subtle, 11.2f * k, false, "Tahoma");
         c.Text(format, Top(12, 156, 232, 15), s.Ink, 10.8f * k, true);
@@ -94,28 +109,27 @@ internal sealed partial class StudioForm
         c.Text(usb ? "USB  /  WASAPI" : has ? title : T("재생할 곡 선택", "Choose a song"), Low(8, 23, 183, 17), s.Ink, 11.1f * k);
         c.Sprite("pill48_off", Low(202, 24, 48, 14));
         c.Mid(usb ? T("설정", "Setup") : T("목록", "List"), Low(202, 23, 48, 15), s.Button, 10 * k);
-        c.Hit("go.list", T("음악 목록", "Tracks"), Low(199, 22, 55, 18), () =>
+        c.Hit("go.list", T("음악 목록", "Tracks"), Low(199, 22, 55, 17), () =>
         {
             if (usb) DevicePage(true);
             else Go(wifi ? Sheet.Receive : Sheet.Music);
         });
-        double ratio = usb ? prefs.UsbVolume / 100d : progress;
+        double ratio = usb ? DisplayVolume : progress;
         int filled = (int)(232 * ratio);
         if (filled > 0) c.Sprite("seek_fill", Low(12, 44, filled, 8), R(0, 0, filled, 8));
         c.Sprite("seek_knob", Low(6 + filled, 39, 13, 18));
-        if (usb) c.Hit("seek", "USB " + T("음량", "Volume"), Low(12, 40, 232, 17), () => { }, v => UsbLevel((int)Math.Round(100 * v)));
-        else if (!wifi && has) c.Hit("seek", T("재생 위치", "Seek"), Low(12, 40, 232, 17), () => { }, SeekLocal);
+        if (usb && CanVolume) c.Hit("seek", "USB " + T("음량", "Volume"), Low(12, 39, 232, 17), () => { }, SliderVolume);
+        else if (CanSeek) c.Hit("seek", T("재생 위치", "Seek"), Low(12, 39, 232, 17), () => { }, SliderSeek);
         if (!usb)
         {
             c.Text("−10 s", Low(13, 56, 53, 16), s.Ink, 11 * k, true, StringAlignment.Near, "Tahoma");
             c.Right("+10 s", Low(190, 56, 53, 16), s.Ink, 11 * k, true, "Tahoma");
-            c.Hit("skip.back", "−10 s", Low(8, 55, 65, 18), () => TransportKey(Transport.Back10));
-            c.Hit("skip.next", "+10 s", Low(183, 55, 65, 18), () => TransportKey(Transport.Ahead10));
+            c.Hit("skip.back", "−10 s", Low(8, 56, 65, 17), () => TransportKey(Transport.Back10));
+            c.Hit("skip.next", "+10 s", Low(183, 56, 65, 17), () => TransportKey(Transport.Ahead10));
         }
-        bool quiet = usb ? usbMuted : wifi ? remote.Volume <= -41 : muted;
         c.Sprite(quiet ? "pill76_on" : "pill76_off", Low(90, 57, 76, 14));
         c.Mid(quiet ? T("소리 켜기", "Unmute") : T("음소거", "Mute"), Low(90, 56, 76, 16), quiet ? s.Pressed : s.Button, 10 * k);
-        c.Hit("mute", T("음소거 전환", "Toggle mute"), Low(89, 55, 78, 18), () => TransportKey(Transport.Mute));
+        c.Hit("mute", T("음소거 전환", "Toggle mute"), Low(89, 56, 78, 17), () => TransportKey(Transport.Mute));
 
         string[] controls = [T("이전 곡", "Previous"), running ? T("일시 정지", "Pause") : T("재생", "Play"), T("다음 곡", "Next")];
         for (int i = 0; i < 3; i++)
@@ -128,7 +142,10 @@ internal sealed partial class StudioForm
             var action = i == 0 ? Transport.Previous : i == 1 ? Transport.Toggle : Transport.Next;
             c.Hit(id, usb ? T("USB 음소거", "Mute USB") : controls[i], r, () => TransportKey(action));
         }
-        c.Mid(T("음량  ", "Volume  ") + level, Low(3, 137, 250, 16), s.Ink, 10.5f * k);
+        c.Text(T("음량", "Vol"), Low(11, 137, 31, 16), s.Ink, 10.4f * k);
+        c.Slider("volume", T("음량 조절", "Volume"), Low(43, 137, 148, 16), DisplayVolume,
+                 SliderVolume, CanVolume, compact: true);
+        c.Right(level, Low(196, 137, 51, 16), s.Ink, 10.1f * k, true);
         string[] titles = usb ? [T("설정", "Setup"), T("중지", "Stop"), T("음량 −", "Vol −"), T("음량 +", "Vol +")] :
             [loop==1?T("전체 반복","All"):loop==2?T("한 곡","One"):T("반복 끔","Repeat"),
              random?T("셔플 켬","Mix on"):T("셔플 끔","Shuffle"),T("음량 −","Vol −"),T("음량 +","Vol +")];

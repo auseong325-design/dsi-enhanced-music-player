@@ -29,6 +29,9 @@ VOICES = {
     "pop": (523.25, "rubber", 1.33333, .91),
     "studio": (329.63, "switch", 1.20, .82),
     "prism": (880., "air", 1.50, 1.10),
+    "folder": (739.99, "poly", 1.4983, 1.02),
+    "soda": (987.77, "droplet", 1.3348, .93),
+    "orbit": (415.30, "touch", 1.1892, .81),
 }
 STEP = (
     7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37,
@@ -75,6 +78,13 @@ def tone(timbre, hz, t, u):
         return s(p*(1.13-.16*u))*math.exp(-3*u) + (.7*s(p*5.4)+.6*s(p*7.3))*math.exp(-9*u)
     if timbre == "air":
         return (s(p) + .47*s(p*1.003) + .33*s(1.998*p)+.17*s(p*2.41))*math.sin(math.pi*u)**.6
+    if timbre == "poly":
+        # Two FM operators and a faint fifth, like a tiny polyphonic ringer.
+        return s(p + 1.1*s(2*p)*math.exp(-5*u)) + .29*s(1.5*p) + .12*s(3.012*p)
+    if timbre == "droplet":
+        return s(p*(.81+.38*u)) + .4*s(2.0*p*(.81+.38*u))*math.exp(-4*u)
+    if timbre == "touch":
+        return s(p) * math.exp(-1.9*u) + .33*s(3.12*p)*math.exp(-7*u) + .24*s(5.21*p)*math.exp(-10*u)
     raise ValueError(timbre)
 
 

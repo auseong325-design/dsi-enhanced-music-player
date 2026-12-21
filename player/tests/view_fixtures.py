@@ -68,8 +68,8 @@ def fixtures(folder):
            "-c:v", "libx264", "-profile:v", "baseline", "-pix_fmt", "yuv420p", "-g", "15",
            "-bf", "0", "-threads:v", "1", "-crf", "24", "-c:a", "aac", "-b:a", "160k",
            folder / "native.mp4")
-    ffmpeg("-i", folder / "native.mp4", "-t", "3", "-c:v", "mpeg4", "-g", "15",
-           "-bf", "0", "-threads:v", "1", "-q:v", "5", "-c:a", "copy", folder / "native.3gp")
+    ffmpeg("-i", folder / "native.mp4", "-t", "3", "-c:v", "libx264", "-profile:v", "baseline", "-refs", "2", "-g", "15",
+           "-bf", "0", "-threads:v", "1", "-crf", "24", "-c:a", "copy", folder / "native.3gp")
     ffmpeg("-i", folder / "clip.avi", "-c:v", "copy", "-c:a", "pcm_s16be",
            "-ar", "44100", folder / "camera.mov")
     ffmpeg("-i", folder / "native.3gp", "-c:v", "copy", "-c:a", "libmp3lame",
@@ -104,7 +104,7 @@ def fixtures(folder):
            "-c:v", "libx264", "-profile:v", "baseline", "-refs", "2", "-g", "10", "-crf", "26",
            folder / "qvga.mp4")
     ffmpeg("-f", "lavfi", "-i", "testsrc2=s=240x320:r=10:d=4", "-threads:v", "1",
-           "-c:v", "mpeg4", "-bf", "0", "-g", "10", "-q:v", "5", folder / "portrait.3gp")
+           "-c:v", "libx264", "-profile:v", "baseline", "-refs", "2", "-bf", "0", "-g", "10", "-crf", "24", folder / "portrait.3gp")
     ffmpeg("-f", "lavfi", "-i", "testsrc2=s=352x288:r=10:d=4", "-threads:v", "1",
            "-c:v", "mpeg4", "-vtag", "XVID", "-bf", "0", "-g", "10", "-q:v", "5", folder / "cif.avi")
     ffmpeg("-f", "lavfi", "-i", "testsrc2=s=640x480:r=10:d=0.5", "-threads:v", "1",

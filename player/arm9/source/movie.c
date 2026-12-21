@@ -10,7 +10,6 @@
 #include "../../codecs/kjmp2/mp2.h"
 #include "movie_avc.h"
 #include "../../codecs/helix_aac/aacdec.h"
-#include "../../codecs/xvid/m4v.h"
 #include "audio_out.h"
 #include "player.h"
 #include "player_buffers.h"
@@ -34,7 +33,7 @@ static struct {
     uint32_t fraction;
     checkpoint_t *points;
     uint8_t *line, *packet_buf, *vop;
-    void *m4v, *vp8;
+    void *vp8;
     avc_reader_t *avc;
     uint32_t extra, extra_bytes;
     bool reset;
@@ -312,7 +311,7 @@ static void restart_cursor(bool video, unsigned frame, uint32_t sample)
     {
         if (video)
         {
-            while (frame && (film.m4v || film.avc || film.vp8) && !(film.iso.video[frame].size & 0x80000000)) --frame;
+            while (frame && (film.ui.m4v || film.avc || film.vp8) && !(film.iso.video[frame].size & 0x80000000)) --frame;
             film.video_at=film.next_frame=frame;
             film.reset=true;
         }
@@ -443,26 +442,6 @@ static bool picture(uint32_t frame)
             film.reset=false;
             if (show) return true;
             continue;
-        }
-        if (film.m4v)
-        {
-            if (n)
-            {
-                uint32_t prefix=film.next_frame==1 ? film.extra_bytes : 0;
-                if (n>MAX_PACKET-prefix ||
-                    (prefix && !view_read(&film.video,film.extra,film.vop,prefix)) ||
-                    !view_read(&film.video,pos,film.vop+prefix,n)) return false;
-                memset(film.vop+n+prefix,0,16);
-                if (!m4v_decode(film.m4v,film.vop,n+prefix,film.reset)) return false;
-                film.reset=false;
-            }
-            if (!show) continue;
-            if (film.reset) return false;
-            const uint8_t *planes[3];
-            unsigned stride;
-            m4v_planes(film.m4v,planes,&stride);
-            movie_yuv(film.ui.image.px,planes,film.w,film.h,stride);
-            return true;
         }
         // An empty AVI packet repeats the preceding picture, including
         // one passed over while catching up or seeking from a checkpoint.
@@ -822,7 +801,6 @@ void movie_close(void)
     free(film.source);
     free(film.packet_buf);
     free(film.vop);
-    m4v_close(film.m4v);
     movie_vp8_close(film.vp8);
     avc_close(film.avc);
     iso_movie_free(&film.iso);
@@ -870,6 +848,8 @@ static const char *try_movie(const char *path, void (*pump)(void), bool force, b
         if (!mpeg_headers(tag)) goto fail;
     }
     else if (!packet_headers(tag)) goto fail;
+    // MPEG-4 Part 2 has no decoder in the public build, even in force mode.
+    if (film.ui.m4v) goto fail;
     if (film.ui.sound && !view_open(&film.audio,path,NULL)) goto fail;
     view_image_t *im=&film.ui.image;
     im->w=film.w>>film.shift;
@@ -888,7 +868,6 @@ static const char *try_movie(const char *path, void (*pump)(void), bool force, b
         if (!film.vop) goto fail;
         if (film.ui.avc) { if (!begin_avc()) goto fail; }
         else if (film.ui.vp8) { if (!(film.vp8=movie_vp8_open(film.w,film.h))) goto fail; }
-        else if (film.ui.m4v && !(film.m4v=m4v_open(film.w,film.h))) goto fail;
     }
     film.out=malloc(PCM_CHUNK*4);
     film.source=malloc(1152*4);

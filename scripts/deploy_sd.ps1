@@ -29,7 +29,8 @@ function Get-PlayerDigest([string]$Path) {
 $files = [ordered]@{}
 $manifestName = 'player-files.sha256'
 $themes = @(Get-Content -LiteralPath (Join-Path $project 'player\tools\themes.txt'))
-if (!$themes.Count -or $themes.Count -gt 16) { throw 'Invalid theme count' }
+# The player lists up to 32 installed packs (MAX_SKINS in skin.c).
+if (!$themes.Count -or $themes.Count -gt 32) { throw 'Invalid theme count' }
 foreach ($theme in $themes) {
     if ($theme -cnotmatch '^[a-z][a-z0-9_]{0,30}$' -or $files.Contains("themes\$theme\theme.ini")) {
         throw 'Invalid or duplicate theme name'

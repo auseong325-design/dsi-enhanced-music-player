@@ -5,7 +5,7 @@ namespace DsiMusic.Desktop;
 
 internal sealed partial class StudioForm
 {
-    private RectangleF Body => R(work.X + 2, work.Y + 41, work.Width - 4, work.Height - 43);
+    private RectangleF Body => LibraryLayout ? In(work, 2) : R(work.X + 2, work.Y + 41, work.Width - 4, work.Height - 43);
 
     private void DrawFrame(Canvas c)
     {
@@ -30,12 +30,12 @@ internal sealed partial class StudioForm
         c.Frame(R(9, 5, bar - 8, bar - 8), A(Color.White, 150));
         c.Text("DSi Music", R(bar + 6, 2, 115, bar), A(Color.Black, 120), 18, true, StringAlignment.Near, "Tahoma");
         c.Text("DSi Music", R(bar + 6, 1, 115, bar), s.Bar, 18, true, StringAlignment.Near, "Tahoma");
-        if (!mini)
+        if (!mini && width >= 976)
         {
             float x = bar + 123;
             c.Fill(R(x, 9, 1, bar - 16), A(s.Bar, 95));
-            c.Text(s.Name, R(x + 14, 1, 148, bar), s.Bar, 14, true, StringAlignment.Near, "Tahoma");
-            c.Hit("go.themes", T("테마 보관함", "Skins"), R(x + 5, 6, 145, bar - 10), () => Go(Sheet.Themes));
+            c.Text(s.Name, R(x + 14, 1, Math.Min(148, width - 824), bar), s.Bar, 14, true, StringAlignment.Near, "Tahoma");
+            c.Hit("go.themes", T("테마 보관함", "Skins"), R(x + 5, 6, Math.Min(145, width - 824), bar - 10), () => Go(Sheet.Themes));
         }
         DrawTitleTools(c, bar);
         if (!mini)
@@ -47,6 +47,7 @@ internal sealed partial class StudioForm
 
     private void DrawTabs(Canvas c)
     {
+        if (LibraryLayout) { DrawSidebar(c); return; }
         string[] labels = prefs.English ? ["PC Music", "Send", "Receive", "Convert", "Connect", "Skins"]
                                      : ["PC 음악", "보내기", "받기", "변환", "연결", "테마"];
         for (int i = 0; i < labels.Length; i++)
@@ -75,6 +76,7 @@ internal sealed partial class StudioForm
         c.Lamp(13, y + 9, active ? Skin.Hex("f5ab24") : remote.Connected || USB ? Skin.Hex("4cb44f") : s.Glow);
         string info = active ? TransferLabel() : messageUntil > 0 ? status :
             converting != null ? conversionText :
+            page == Sheet.Music && TagsPending ? T("곡 정보 읽는 중…", "Reading track details…") :
             remote.Connected ? T("DSi 연결됨", "Connected") + "   " + remote.Peer :
             remote.Listening ? T("DSi 연결 대기 중", "Waiting for DSi") :
             USB ? UsbStatus() : remote.Paired ? T("PC 모드   ·   연결에서 Wi-Fi 대기를 시작하거나 USB 입력을 선택하세요.",
@@ -94,7 +96,7 @@ internal sealed partial class StudioForm
                     R(width - 217, y + 1, 100, 25), s.Ink, 12, true);
             c.Hit("go.pair", T("연결 설정", "Connection setup"), R(width - 217, y + 1, 100, 25), () => DevicePage(false));
         }
-        c.Right("v0.53   /   TWL", R(width - 111, y + 1, 91, 25), s.Subtle, 11, true, "Tahoma");
+        c.Right("0.54 α1", R(width - 111, y + 1, 91, 25), s.Subtle, 11, true, "Tahoma");
         for (int i = 0; i < 3; i++) c.Line(width - 6 - i * 4, height - 4, width - 4, height - 6 - i * 4, s.Edge);
     }
 }

@@ -42,12 +42,16 @@ uint16_t *utext_fb(int screen);
 // Draws a screen's text into another 256x192 buffer instead (an off-screen
 // surface, gfx.h); NULL: the screen's own bitmap again.
 void utext_redirect(int screen, uint16_t *buf);
+// The screen's own LCD bitmap, whatever utext_fb() is redirected to.
+uint16_t *utext_own(int screen);
 
 // Text on the screens is clipped to x0 <= x < x1, y0 <= y < y1.
 void utext_clip(int x0, int y0, int x1, int y1);
 
 // Clears a screen's bitmap layer (transparent) and forgets its slots.
 void utext_clear(int screen);
+// Forgets the slots only: the caller repaints every pixel itself.
+void utext_forget(int screen);
 
 // Shows UTF-8 text at (x, y), clipped to width w (an ellipsis marks cut
 // text). An empty string clears the slot.
@@ -62,6 +66,8 @@ int utext_width(const char *s);
 int utext_width_font(int font, const char *s);
 // Line height of a font in pixels.
 int utext_height(int font);
+// Rows the glyph cells of the font start above the y passed to utext_draw.
+int utext_rise(int font);
 // Byte length of the longest prefix of s that fits in w pixels.
 int utext_fit(int font, const char *s, int w);
 

@@ -49,7 +49,7 @@ if [ -n "$bad" ]; then
 fi
 echo "DSP control-block addressing: ok"
 
-if grep -E 'arm9/source/(xp/|vista/|shell/|net\.c|sfx\.c)|experiments/teak/|scope_display' player/build/arm{7,9}.map; then
+if grep -E 'codecs/xvid/|m4v_decode|arm9/source/(xp/|vista/|shell/|net\.c|sfx\.c)|experiments/teak/|scope_display' player/build/arm{7,9}.map; then
     echo "FAIL: excluded desktop, legacy network or Teak lab linked"
     exit 1
 fi
@@ -57,7 +57,7 @@ for symbol in mq_build mq_order music_collect music_queue_edit music_sort_entrie
         music_limit music_read_tag music_playlist_line music_lrc_decode music_lrc_parse music_settings \
         music_index_valid music_snapshot_valid music_query music_match music_png analyze_pcm mp3_capture mp3_restore \
         music_document music_view_kind music_pdf music_tiff_strip music_palm_read music_zip_read music_ebook_text \
-        music_mp4 music_packets music_transport avc_picture h264bsdDecode m4v_decode AACDecode mpeg1_decode mp2_decode \
+        music_mp4 music_packets music_transport avc_picture h264bsdDecode AACDecode mpeg1_decode mp2_decode \
         movie_vp8_decode movie_opus_frame movie_vorbis_frame; do
     grep -Eq "[[:space:]]$symbol$" player/build/arm9.map || { echo "Missing $symbol"; exit 1; }
 done
@@ -91,7 +91,7 @@ if [ "${SKIP_TESTS:-0}" != 1 ]; then
     echo layout=xp >sd/_dsimusic/themes/legacy/theme.ini
     echo old >sd/_dsiplayer.cfg
     echo xp >sd/_dsiplayer/theme.txt
-    (cd sd && ../test_music && grep -qx old _dsiplayer.cfg && grep -qx xp _dsiplayer/theme.txt)
+    (cd sd && ../test_music "$(grep -c . ../player/tools/themes.txt)" && grep -qx old _dsiplayer.cfg && grep -qx xp _dsiplayer/theme.txt)
     make -C player/tests stream | tail -2
     make -C player/tests all > /dev/null
     player/tests/build/test_dsp | tail -1

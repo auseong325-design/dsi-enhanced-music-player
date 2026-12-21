@@ -95,7 +95,6 @@ integration: $(BUILD)/test_player
 	cp $(BUILD)/album/2.mp3 $(BUILD)/sd:/b.mp3
 	$(BUILD)/test_player
 
-XVID := $(wildcard ../codecs/xvid/*.c ../codecs/xvid/*/*.c)
 AAC := $(wildcard ../codecs/helix_aac/*.c)
 AVC := $(wildcard ../codecs/h264bsd/*.c)
 MPEG := $(wildcard ../codecs/kjmp2/*.c ../codecs/plmpeg/*.c)
@@ -121,7 +120,7 @@ reading: $(BUILD)/test_books $(BUILD)/test_pictures
 VPX_DIRS := . vp8 vp8/common vp8/common/generic vp8/decoder vpx/src vpx_dsp vpx_mem vpx_scale vpx_scale/generic
 VPX := $(foreach d,$(VPX_DIRS),$(wildcard ../codecs/vpx/$(d)/*.c))
 OPUS := $(foreach d,. celt silk silk/fixed src,$(wildcard ../codecs/opus/$(d)/*.c))
-UI := $(BOOK) $(VPX) $(OPUS) $(wildcard ../codecs/tremor/*.c) $(APP)/shelf.c $(MPEG) $(XVID) $(AAC) $(AVC) cover_gl.c $(APP)/flow.c ../engine/analyzer.c $(addprefix $(APP)/,ui_gui.c app.c controls.c reader.c movie.c movie_annex.c movie_vp8.c movie_avc.c movie_iso.c movie_dpg.c view_stream.c effects.c diagnostics.c skin.c gfx.c media.c cover_cache.c utext.c readcheck.c)
+UI := $(BOOK) $(VPX) $(OPUS) $(wildcard ../codecs/tremor/*.c) $(APP)/shelf.c $(MPEG) $(AAC) $(AVC) cover_gl.c $(APP)/flow.c ../engine/analyzer.c $(addprefix $(APP)/,ui_gui.c app.c controls.c reader.c movie.c movie_annex.c movie_vp8.c movie_avc.c movie_iso.c movie_dpg.c view_stream.c effects.c diagnostics.c skin.c gfx.c media.c cover_cache.c utext.c readcheck.c)
 $(BUILD)/chimes.h: ../tools/chimes.py ../tools/themes.txt | $(BUILD)
 	python3 $< $@
 
@@ -140,10 +139,24 @@ $(BUILD)/ui/%.o: ../%.c Makefile | $(BUILD)/chimes.h
 -include $(UI_OBJ:.o=.d)
 
 $(BUILD)/test_ui: $(UI_OBJ) fixture_fonts.S $(BUILD)/picture.o $(QUEUE)
-	$(CC) $(UI_FLAGS) -Wl,--wrap=localtime,--gc-sections,--wrap=calloc -o $@ $^ -lm
+	$(CC) $(UI_FLAGS) -Wl,--wrap=localtime,--gc-sections,--wrap=calloc,--wrap=aligned_alloc -o $@ $^ -lm
+
+# The same UI with the Wi-Fi panel and a scripted link state (test_ui.c):
+# no radio, sockets or TLS. Only the sources that depend on MUSIC_WIFI are
+# compiled again.
+PANEL_SRC := ../tests/test_ui.c $(addprefix $(APP)/,ui_gui.c app.c controls.c)
+PANEL_OBJ := $(patsubst ../%.c,$(BUILD)/panel/%.o,$(PANEL_SRC))
+$(BUILD)/panel/%.o: ../%.c Makefile | $(BUILD)/chimes.h
+	@mkdir -p $(@D)
+	$(CC) $(UI_FLAGS) -DMUSIC_WIFI -I../experiments/wifi -Ipanel_mock -MMD -MP -c $< -o $@
+
+-include $(PANEL_OBJ:.o=.d)
+
+$(BUILD)/test_panel: $(PANEL_OBJ) $(filter-out $(patsubst ../%.c,$(BUILD)/ui/%.o,$(PANEL_SRC)),$(UI_OBJ)) fixture_fonts.S $(BUILD)/picture.o $(QUEUE)
+	$(CC) $(UI_FLAGS) -Wl,--wrap=localtime,--gc-sections,--wrap=calloc,--wrap=aligned_alloc -o $@ $^ -lm
 
 .PHONY: ui
-ui: $(BUILD)/test_ui
+ui: $(BUILD)/test_ui $(BUILD)/test_panel
 	python3 ../tools/chimes.py --test
 	bash test_ui.sh
 

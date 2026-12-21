@@ -11,7 +11,9 @@
 
 void uit_init(void);
 void uit_boot(const char *text);
-void uit_repaint(void);
+// keep_bottom: leave the bottom bitmap's pixels (the caller repaints them
+// all); its console and text slots are still reset.
+void uit_repaint(bool keep_bottom);
 __attribute__((noreturn)) void uit_fatal(const char *msg);
 bool uit_busy(void);
 int uit_list_page(void);

@@ -18,12 +18,21 @@ internal sealed class DeviceLink : IDeviceLink
         internal int Done, Failed;
         internal string FirstError="";
     }
+    // A seek belongs to the song the PC showed when the slider moved.
+    private sealed record Target(uint Ms, string Track, string Artist);
     private sealed record Job(Op Op, string Path, string File = "", long Size = 0,
-                              Transport Control = default, Batch? Batch = null);
+                              Transport Control = default, Batch? Batch = null,
+                              int Value = 0, Absolute? Kind = null, Target? Seek = null);
     private CancellationTokenSource? source;
     private Task? service;
     private long generation, cancelled;
     private LinkView view;
+    // Slider targets. Only the newest value is sent; one request is in flight.
+    private Target? seekTo;
+    private const uint MaxSeek = 24u * 3600 * 1000; // LINK_SEEK_MAX
+    // Relative steps for an older player: 10 s each, at most two hours.
+    private const int StepMs = 10000, MaxSteps = 720, EndMargin = 4000;
+    private int? volumeTo;
     internal DeviceLink(string? store = null, string? inbox = null)
     {
         keyPath = store ?? Identity.DefaultStore;
@@ -195,11 +204,14 @@ internal sealed class DeviceLink : IDeviceLink
     private void Reset(bool listening, string msg)
     {
         queue.Clear();
+        seekTo = null;
+        volumeTo = null;
         cancelled++;
         Publish(view with { Listening=listening, Connected=false, State=listening?"DSi 연결 대기":"대기 중지",
             Peer="", Track="", Artist="", Playback="", PositionMs=0,DurationMs=0, Folder="",
             Entries=Array.Empty<RemoteEntry>(), Transfer="", Completed=0, Total=0, BytesPerSecond=0,
-            LastResult=msg, Busy=false, Listing=false, ThemeId=null, PlayState=0, Repeat=0, Shuffle=false, Volume=0 });
+            LastResult=msg, Busy=false, Listing=false, ThemeId=null, PlayState=0, Repeat=0, Shuffle=false, Volume=0,
+            Direct=null });
     }
 
     public void Stop()
@@ -247,6 +259,90 @@ internal sealed class DeviceLink : IDeviceLink
             if (view.Busy || queue.Count > 4) throw new IOException("전송이 끝나면 조작할 수 있습니다.");
             Add([new(Op.Control,"",Control:command)]);
         }
+    }
+
+    public void Seek(uint milliseconds)
+    {
+        lock (gate)
+        {
+            if (!view.Connected) throw new IOException("DSi와 먼저 연결해 주세요.");
+            if (view.Busy) throw new IOException("전송이 끝나면 조작할 수 있습니다.");
+            if (view.DurationMs == 0) throw new IOException("DSi에서 재생 중인 곡이 없습니다.");
+            seekTo = new(Math.Min(milliseconds, Math.Min(view.DurationMs - 1, MaxSeek)), view.Track, view.Artist);
+            // Show the requested position until the next status poll.
+            Publish(view with { PositionMs = seekTo.Ms });
+        }
+    }
+
+    public void SetVolume(int decibels)
+    {
+        lock (gate)
+        {
+            if (!view.Connected) throw new IOException("DSi와 먼저 연결해 주세요.");
+            if (view.Busy) throw new IOException("전송이 끝나면 조작할 수 있습니다.");
+            volumeTo = Math.Clamp(decibels, LinkView.Mute, LinkView.Loudest);
+            Publish(view with { Volume = volumeTo.Value });
+        }
+    }
+
+    // Older players reject control 11/12. Step with the relative commands and
+    // stop early when the slider has moved on or another request is waiting.
+    private async Task Slide(Wire wire, Job job, long id)
+    {
+        var kind = job.Kind!.Value;
+        int target = job.Value;
+        Playback? now = null;
+        if (job.Seek is { } wanted)
+        {
+            // The player may have moved to the next song since the slider was
+            // drawn. A position on the old song must never reach the new one.
+            now = await wire.Info();
+            if (now.Duration == 0 || now.Title != wanted.Track || now.Artist != wanted.Artist) return;
+            target = (int)Math.Min(wanted.Ms, now.Duration - 1);
+        }
+        bool? direct;
+        lock (gate) direct = view.Direct;
+        if (direct != false)
+        {
+            try
+            {
+                await wire.Control(kind, target);
+                lock (gate) if (generation == id && view.Direct != true) Publish(view with { Direct = true });
+                return;
+            }
+            catch (DeviceError e) when (e.Invalid && direct == null)
+            {
+                lock (gate) if (generation == id) Publish(view with { Direct = false });
+            }
+        }
+        bool Newer()
+        {
+            lock (gate) return generation != id || queue.Count > 0 || (kind == Absolute.Seek ? seekTo != null : volumeTo != null);
+        }
+        now ??= await wire.Info();
+        if (kind == Absolute.Volume)
+        {
+            int current = now.Volume;
+            if ((target <= LinkView.Mute) != (current <= LinkView.Mute))
+            {
+                await wire.Control(Transport.Mute);
+                if (target <= LinkView.Mute) return;
+                current = (await wire.Info()).Volume;
+            }
+            for (int i = 0; i < 41 && current != target && !Newer(); i++)
+            {
+                await wire.Control(target > current ? Transport.Louder : Transport.Quieter);
+                current += target > current ? 1 : -1;
+            }
+            return;
+        }
+        long steps = (long)Math.Round((target - (long)now.Position) / (double)StepMs);
+        // These players end the song when a step passes its last frame, and
+        // the song keeps playing while the steps are sent: stay short of it.
+        if (steps > 0) steps = Math.Min(steps, Math.Max(0, ((long)now.Duration - now.Position - EndMargin) / StepMs));
+        steps = Math.Clamp(steps, -MaxSteps, MaxSteps);
+        for (long i = 0; i < Math.Abs(steps) && !Newer(); i++)
+            await wire.Control(steps > 0 ? Transport.Ahead10 : Transport.Back10);
     }
 
     public void ApplyTheme(string id)
@@ -323,7 +419,18 @@ internal sealed class DeviceLink : IDeviceLink
             {
                 if (generation != id) return;
                 ticket = cancelled;
-                queue.TryDequeue(out job);
+                job = null;
+                if (!view.Busy && volumeTo is int db)
+                {
+                    volumeTo = null;
+                    job = new Job(Op.Control, "", Value: db, Kind: Absolute.Volume);
+                }
+                else if (!view.Busy && seekTo is { } seek)
+                {
+                    seekTo = null;
+                    job = new Job(Op.Control, "", Value: (int)seek.Ms, Kind: Absolute.Seek, Seek: seek);
+                }
+                else queue.TryDequeue(out job);
                 if (job != null)
                 {
                     bool data = job.Op is Op.Get or Op.Put;
@@ -339,10 +446,16 @@ internal sealed class DeviceLink : IDeviceLink
                 string repeat = now.Repeat switch { 1=>" · 전체 반복", 2=>" · 한 곡 반복", _=>"" };
                 string volume = now.Volume <= -41 ? "음소거" : $"{now.Volume} dB";
                 lock (gate) if (generation == id)
+                {
+                    // A slider value that arrived during this poll is newer than its answer,
+                    // but only while the same song plays.
+                    if (seekTo != null && (now.Duration == 0 || now.Title != seekTo.Track || now.Artist != seekTo.Artist))
+                        seekTo = null;
                     Publish(view with { Track=now.Title, Artist=now.Artist,
                         Playback=$"{state} · {volume}{repeat}{(now.Shuffle?" · 셔플":"")}",
-                        PositionMs=now.Position, DurationMs=now.Duration, PlayState=now.State,
-                        Repeat=now.Repeat, Shuffle=now.Shuffle, Volume=now.Volume });
+                        PositionMs=seekTo?.Ms ?? now.Position, DurationMs=now.Duration, PlayState=now.State,
+                        Repeat=now.Repeat, Shuffle=now.Shuffle, Volume=volumeTo ?? now.Volume });
+                }
                 statusAt = clock.ElapsedMilliseconds+750;
                 continue;
             }
@@ -367,7 +480,10 @@ internal sealed class DeviceLink : IDeviceLink
                         lock (gate) if (generation == id)
                             Publish(view with {Folder=job.Path,Entries=entries});
                         break;
-                    case Op.Control: await wire.Control(job.Control); break;
+                    case Op.Control:
+                        if (job.Kind != null) await Slide(wire, job, id);
+                        else await wire.Control(job.Control);
+                        break;
                     case Op.Theme:
                         var applied = await wire.Theme(job.Path);
                         lock (gate) if (generation == id) Publish(view with { ThemeId=applied });

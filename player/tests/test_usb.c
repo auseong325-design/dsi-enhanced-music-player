@@ -5,7 +5,7 @@
 #include <string.h>
 
 static uac_t d;
-static uint32_t events[2], command[12], arg[12], count,length, read_pos, available;
+static uint32_t events[16], command[12], arg[12], count,length, read_pos, available;
 static unsigned failure, operations;
 static usb_block_t control,banks[2];
 static int busy, active_bank=-1, rendered, inflight;
@@ -203,8 +203,158 @@ static void service_test(void)
     assert(!d.cfg && !d.alt);
 }
 
+// Several queued events, in bus order, drained the way the main loop does.
+static void burst(const uint32_t *list,unsigned n)
+{
+    bool more=true;
+    assert(n && n<=16);
+    memcpy(events,list,n*sizeof(*list));
+    events[n-1]|=0x80000000;
+    available=n;
+    count=read_pos=0;
+    while (more) assert(uac_event(&d,&more));
+    assert(read_pos==available);
+}
+
+#define SETUP_WORDS(type,request,value,index,size) \
+    0x40000000u|(((type)&128u)<<22)|(((size)&8191u)<<16)|(index), \
+    (((type)&127u)<<24)|((request)<<16)|(value)
+enum { RESET=1, SUSPEND=3, EP0_DONE=0x30000080 };
+
+static bool irq(uint32_t word,bool *more)
+{
+    available=1;
+    events[0]=word;
+    count=read_pos=0;
+    return uac_rearm(&d,more);
+}
+
+static void watches(unsigned n)
+{
+    count=0;
+    while (n--) assert(uac_watch(&d));
+}
+
+// Early resets, abandoned transfers and a late address commit are what a
+// host reports as "device descriptor request failed".
+static void enumeration_test(void)
+{
+    bool more;
+    assert(uac_start(&d,false) && d.inited);
+    unsigned before=ctrls;
+    // Windows reads 64 descriptor bytes, resets again and assigns an
+    // address. All of that can be queued before the main loop gets to run.
+    burst((uint32_t[]){RESET,SETUP_WORDS(128,6,256,0,64),RESET,SETUP_WORDS(0,5,9,0,0)},6);
+    assert(ctrls==before && count==1 && command[0]==0xe8020000 && d.host==2 && d.address==9);
+    // The status packet is answered from the card IRQ, without the main loop.
+    assert(uac_urgent(&d));
+    more=true;
+    assert(irq(0x80000000u|EP0_DONE,&more) && !more && read_pos==1);
+    assert(count==1 && command[0]==0xe80c0900 && !d.buffered && !uac_urgent(&d));
+    // An abandoned request is replaced, never answered late.
+    burst((uint32_t[]){SETUP_WORDS(128,6,256,0,8),SETUP_WORDS(128,6,256,0,18)},4);
+    assert(ctrls==before+1 && count==1 && command[0]==0xe9008001 && length==18);
+    // Its completion arrives behind a newer request: stale, ignored.
+    burst((uint32_t[]){EP0_DONE|(18<<8),SETUP_WORDS(128,6,512,0,9)},3);
+    assert(count==2 && command[0]==0xe8100000 && command[1]==0xe9008001 && length==9);
+    burst((uint32_t[]){SETUP_WORDS(128,6,512,0,9),EP0_DONE|(9<<8),SETUP_WORDS(128,6,512,0,100)},5);
+    assert(count==1 && command[0]==0xe9008001 && length==100 && ctrls==before+3);
+    complete(128,100);
+    assert(count==1 && command[0]==0xe8100000);
+    complete(0,0);
+    // A reset behind a SETUP drops it, and nothing is armed afterwards.
+    burst((uint32_t[]){SETUP_WORDS(128,6,256,0,18),RESET},3);
+    assert(!count && !d.address && !d.deferred && d.host==3);
+    // Any other event in the IRQ path is kept for the main loop.
+    setup(0,5,37,0,0);
+    assert(uac_urgent(&d));
+    assert(irq(0x40000000u,&more) && more && d.buffered && !count && !uac_urgent(&d));
+    available=2; events[1]=0x80000000u|(6u<<16)|256; events[0]|=18u<<16|128u<<22;
+    d.early=events[0];
+    assert(uac_event(&d,&more) && !more && read_pos==2 && length==18);
+    // Without a pending status packet or a stream the IRQ path stays out.
+    event(RESET);
+    assert(!uac_urgent(&d) && irq(0x80000000u|EP0_DONE,&more) && !read_pos && !count);
+    // A bus failure in the IRQ path is reported, not swallowed.
+    setup(0,5,37,0,0);
+    operations=0; failure=2;
+    assert(!irq(0x80000000u|EP0_DONE,&more));
+    failure=0;
+    assert(uac_stop(&d));
+}
+
+// The host stopped talking to an attached device. Only a detach makes it
+// start again, and a cable that stays plugged in never produces one.
+static void attach_test(void)
+{
+    assert(uac_start(&d,false));
+    // No host yet: a charger, no cable, or a cable plugged in later. The bus
+    // idles into suspend. Never toggle the pull-up for that.
+    event(SUSPEND);
+    watches(5000);
+    assert(!count && !d.replugs && !d.detached && d.suspended);
+    // Late hotplug: the first reset ends the suspend.
+    event(RESET);
+    assert(!d.suspended && d.host==1);
+    get(128,6,256,0,64,18);
+    // Descriptor traffic restarts the timeout.
+    watches(UAC_STUCK-1);
+    get(128,6,256,0,18,18);
+    watches(UAC_STUCK-1);
+    assert(!count && !d.detached);
+    // The host gave up without an address: one more quiet tick detaches.
+    watches(1);
+    assert(count==1 && command[0]==0xe8050000 && d.replugs==1 && d.detached==UAC_DETACH && !uac_urgent(&d));
+    watches(UAC_DETACH-1);
+    assert(!count);
+    watches(1);
+    assert(count==2 && command[0]==0xe80e0000 && command[1]==0xe8040000 && !d.detached && !d.host);
+    // Each further attempt leaves the bus for longer. Three per session.
+    for (unsigned n=2;n<=UAC_REPLUGS;n++)
+    {
+        watches(5000);
+        assert(!count);                 // attached again, no host activity yet
+        event(RESET); event(SUSPEND);
+        watches(UAC_STUCK-1);
+        assert(!count);
+        watches(1);
+        assert(count==1 && command[0]==0xe8050000 && d.replugs==n && d.detached==UAC_DETACH<<(n-1));
+        watches(d.detached);
+        assert(count==2 && command[1]==0xe8040000);
+    }
+    event(RESET); event(SUSPEND);
+    watches(5000);
+    assert(!count && d.replugs==UAC_REPLUGS);
+    // An addressed, awake device waits for its driver for as long as it takes.
+    event(RESET);
+    setup(0,5,37,0,0); complete(128,0);
+    watches(5000);
+    assert(!count && d.address==37);
+    // A configuration proves the host is content: the allowance is restored.
+    setup(0,9,1,0,0); complete(128,0);
+    assert(d.cfg && !d.replugs);
+    watches(5000);
+    assert(!count);
+    // A cartridge fault while detaching is a session fault.
+    event(RESET); event(SUSPEND);
+    watches(UAC_STUCK-1);
+    operations=0; failure=1;
+    assert(!uac_watch(&d));
+    failure=0;
+    // A timed out INIT may still have attached the device.
+    assert(uac_stop(&d));
+    count=0; operations=0; failure=2;
+    assert(!uac_start(&d,false) && d.inited);
+    failure=0; count=0;
+    assert(uac_stop(&d) && count==4 && command[1]==0xe8050000 && command[3]==0xe80f0000);
+    count=0;
+    assert(uac_stop(&d) && !count && !uac_watch(&d)==false);
+}
+
 int main(void)
 {
+    enumeration_test();
+    attach_test();
     assert(uac_start(&d,false) && count==3);
     assert(command[0]==0xe80e0000 && command[1]==0xe8010000 && command[2]==0xe8110000);
     descriptor_test();
@@ -235,4 +385,5 @@ int main(void)
     assert(!d.cfg && count==4 && command[3]==0xe80f0000);
     printf("USB class PASS: %u control replies, %u paced uploads, 10000 rejected requests, 8 bus failures\n",
            ctrls,packets);
+    puts("USB attach PASS: early reset, abandoned SETUP, IRQ address commit, late hotplug, 3 re-attach cycles");
 }

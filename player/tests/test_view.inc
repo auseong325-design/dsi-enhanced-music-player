@@ -37,10 +37,10 @@ static void viewer_matrix(bool extras)
             assert(m.menu_count==6);
             app_do(ACT_MENU_GO,3);
             frame();
-            if (!strcmp(name,"hd_high.mp4"))
+            if (!strcmp(name,"hd_high.mp4") || !strcmp(name,"mp4v_mp3.avi"))
             {
                 assert(m.mode==MODE_BROWSER && m.notice);
-                puts("HD guard PASS");
+                puts(strstr(name,"mp4v") ? "Xvid guard PASS" : "HD guard PASS");
                 continue;
             }
             assert(v->forced && m.mode==MODE_MOVIE);
@@ -50,7 +50,7 @@ static void viewer_matrix(bool extras)
         {
             if (strstr(name,"ac3"))
                 assert(v->forced && v->silent_fallback && !v->sound);
-            if (strstr(name,"wide_aac") || strstr(name,"mp4v_mp3")) assert(v->forced && v->sound);
+            if (strstr(name,"wide_aac")) assert(v->forced && v->sound);
             if (strstr(name,"vp8")) assert(v->vp8);
             if (strstr(name,"vorb")) assert(v->vorbis && !v->forced && v->sound);
             if (strstr(name,"opus")) assert(v->opus && v->sound && !v->forced);
@@ -412,7 +412,7 @@ static void viewer_test(void)
     press(KEY_L);
     assert(!r->sheet && !r->error && !strcmp(r->rows[0].text,"한글문서"));
     press(KEY_B);
-    const char *bad[]={"loop.pdf","bad.mpg","large.mp4","bad.dpg","bad.flv","bad.mkv","short.avi","bad.mp4","invalid.txt","missing.mp4","bad.dspg","huge.txt","bad.avi"};
+    const char *bad[]={"classic.avi","cif.avi","loop.pdf","bad.mpg","large.mp4","bad.dpg","bad.flv","bad.mkv","short.avi","bad.mp4","invalid.txt","missing.mp4","bad.dspg","huge.txt","bad.avi"};
     for (unsigned i=0; i<sizeof(bad)/sizeof(*bad); i++)
     {
         choose_view(bad[i]);
@@ -484,19 +484,6 @@ static void viewer_test(void)
     assert(v->ms>=1900 && v->ms<=2200 && !v->error);
     press(KEY_B);
     assert(!running);
-    choose_view("classic.avi");
-    assert(m.mode==MODE_MOVIE && !v->error && v->m4v && v->mp3);
-    tap(210,78);
-    assert(!v->error && v->ms>2300 && v->shown>32);
-    uint32_t checksum=0;
-    for (unsigned i=0;i<v->image.w*v->image.h;i++) checksum=checksum*33+v->image.px[i];
-    press(KEY_X);
-    assert(!v->ms && !v->error);
-    tap(210,78);
-    uint32_t replay=0;
-    for (unsigned i=0;i<v->image.w*v->image.h;i++) replay=replay*33+v->image.px[i];
-    assert(replay==checksum && replay!=0 && !v->error);
-    press(KEY_B);
     choose_view("native.mp4");
     assert(m.mode==MODE_MOVIE && v->avc && v->aac && !v->error && v->duration==15000);
     uint16_t *first_avc=malloc(v->image.w*v->image.h*2);
@@ -517,7 +504,7 @@ static void viewer_test(void)
     {
         choose_view(iso[k]);
         assert(m.mode==MODE_MOVIE && v->sound && !v->error);
-        assert(v->aac==(k==0) && v->mp3==(k==1) && v->m4v==(k!=2));
+        assert(v->aac==(k==0) && v->mp3==(k==1) && v->avc==(k!=2));
         tap(178,78);
         assert(!v->error && v->ms>1900);
         press(KEY_B);
@@ -568,13 +555,13 @@ static void viewer_test(void)
         assert(!v->ms && !v->error && v->shown==1);
         press(KEY_B);
     }
-    const char *larger[]={"qvga.mp4","portrait.3gp","cif.avi"};
-    const unsigned width[]={256,144,234};
-    for (unsigned i=0;i<3;i++)
+    const char *larger[]={"qvga.mp4","portrait.3gp"};
+    const unsigned width[]={256,144};
+    for (unsigned i=0;i<2;i++)
     {
         choose_view(larger[i]);
         assert(m.mode==MODE_MOVIE && !v->error && !v->sound && v->duration==4000);
-        assert(v->image.w==width[i] && v->image.h==192 && v->avc==(i==0));
+        assert(v->image.w==width[i] && v->image.h==192 && v->avc);
         tap(142,78);
         assert(v->ms>=2100 && v->ms<=2400 && !v->error);
         press(KEY_B);
@@ -584,5 +571,5 @@ static void viewer_test(void)
     press(KEY_B);
     assert(m.mode==MODE_BROWSER && !running && m.np.state==PS_PAUSED);
     library_free();
-    puts("Viewer PASS: UTF-8 Markdown / UTF-16 / CP949 / PDF native + prepared / MJPEG+PCM / MPEG-4+MP3 / H.264+AAC / MOV / M4V / 3GP / MKV / FLV / DPG+MP2 / MPEG-PS / M1V / QVGA / portrait / CIF / RGB / seek / pause / damage / music restore");
+    puts("Viewer PASS: UTF-8 Markdown / UTF-16 / CP949 / PDF native + prepared / MJPEG+PCM / Xvid rejection / H.264+AAC / MOV / M4V / 3GP / MKV / FLV / DPG+MP2 / MPEG-PS / M1V / QVGA / portrait /  RGB / seek / pause / damage / music restore");
 }

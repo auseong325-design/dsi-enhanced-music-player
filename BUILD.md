@@ -2,9 +2,9 @@
 
 [한국어](README.md) · [English](README.en.md) · [구성 요소와 고지 / Credits](distribution/CREDITS.md)
 
-이미 빌드한 파일은 [릴리스](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.53.0-dev)에 있습니다. 사용자는 개발 도구를 설치하지 않아도 됩니다. 이 문서는 플레이어와 Windows 앱을 직접 만들 때 사용하세요.
+이미 빌드한 파일은 [릴리스](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.1)에 있습니다. 사용자는 개발 도구를 설치하지 않아도 됩니다. 이 문서는 플레이어와 Windows 앱을 직접 만들 때 사용하세요.
 
-The [release](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.53.0-dev) contains ready-to-run files. These steps are for building from source. Use a clean checkout in a short path without spaces, such as `C:\src\dsimusic`. Run PowerShell commands from its root.
+The [release](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.1) contains ready-to-run files. These steps are for building from source. Use a clean checkout in a short path without spaces, such as `C:\src\dsimusic`. Run PowerShell commands from its root.
 
 ## 구성 · Components
 
@@ -14,7 +14,7 @@ flowchart LR
   C["Audio and video decoders"] --> A
   A --> S["ARM7 · SPU"]
   A --> N["dsi_music.nds"]
-  T["Fourteen theme packs"] --> SD["SD package"]
+  T["Seventeen theme packs"] --> SD["SD package"]
   N --> SD
   T --> P["DSi-Music.exe"]
   E["Python conversion engine"] --> P
@@ -47,33 +47,32 @@ python -X utf8 scripts/workspace.py stage
 python -X utf8 scripts/workspace.py reproduce
 ```
 
-Windows uses `wsl.exe -d Ubuntu`. On Linux, run the same handheld commands with `python3`. `build` runs host tests and ROM checks. `stage` creates the card-only ZIP. `reproduce` uses a Git checkout and compares the ROM, 28 theme files and two manifests against a rebuild from HEAD. Optional stress fixtures come from `player/tools/make_listening_tests.sh` and `player/tools/make_perf_tests.sh`.
+Windows uses `wsl.exe -d Ubuntu`. On Linux, run the same handheld commands with `python3`. `build` runs host tests and ROM checks. `stage` creates the card-only ZIP. `reproduce` uses a Git checkout and compares the ROM, 34 theme files and two manifests against a rebuild from HEAD. Optional stress fixtures come from `player/tools/make_listening_tests.sh` and `player/tools/make_perf_tests.sh`.
 
 ## 2. Windows x64
 
 본체 빌드를 먼저 마치세요. Windows 앱은 본체와 같은 테마와 효과음을 사용합니다. Windows용 Python 3.12.10, .NET SDK 10.0.404에서 다음 명령을 검증했습니다.
 
-Build the handheld first. Use Windows x64, Python 3.12.10 and .NET SDK 10.0.404. The app embeds its conversion engine and can run without a separately installed Python or .NET runtime.
+Build the handheld first. Use Windows x64, Python 3.12.10 and .NET SDK 10.0.404. The application is self-contained. Only F4 conversion needs a separate Python environment.
+변환을 시험할 때만 Python 3.12 x64와 인터넷이 필요합니다. 설치 스크립트는 PC 폴더 안에 가상 환경을 만듭니다.
 
 ```powershell
-python -m venv .local/media-tools
-$py = (Resolve-Path .local/media-tools/Scripts/python.exe).Path
-& $py -m pip install -r scripts/requirements-media.txt
-& ./scripts/build_media_tool.ps1 -Python $py
-python -X utf8 scripts/workspace.py test-desktop
 python -X utf8 scripts/workspace.py desktop
-& $py -X utf8 scripts/test_media_tool.py --desktop artifacts/music/PC/DSi-Music.exe
+& ./artifacts/music/PC/Install-Converter.cmd --quiet
+python -X utf8 scripts/workspace.py test-desktop
 python -X utf8 scripts/workspace.py stage-desktop
 python -X utf8 scripts/workspace.py reproduce-desktop
 ```
 
-`reproduce-desktop` compares the .NET application with the **same existing converter binary**. Repackaging Python and FFmpeg can change its bytes. `stage-desktop` writes the combined ZIP, preserving the separate `PC/` and `SD/` folders. The license manifest is checked during packaging.
+Both reproduce commands require Git HEAD. If using Source.zip, initialize and commit the extracted tree first. The ZIP includes the converter scripts. It excludes locally installed Python packages and multimedia binaries.
 
 ## 3. 회귀 시험 · Regression tests
 
-가상 SD와 가상 슬롯을 사용합니다. 예제 15개도 시험하려면 릴리스의 `DSi-Music-0.53.0-dev-Samples.zip`과 같은 이름의 `.zip.sha256` 파일을 `artifacts/music/`에 내려받으세요. 개인 SD 카드나 본체 시스템 파일은 필요 없습니다.
+H.264 Baseline at 320×240 and 12 fps exceeded the 180 ms p95 frame age budget on the SD camera fixture (278 ms maximum). The 320×240 test at 10 fps passed. The regular camera profile uses 256×192 at 12 fps. To repeat the original stress probe in WSL, run `MUSIC_CAMERA_STRESS=1 bash scripts/test_melonds.sh video`. The timing limit is unchanged.
 
-The emulator harness builds the [pinned melonDS core](scripts/melonds_core.sh) and uses temporary SD and Slot-1 fixtures. Download the Samples ZIP and its `.zip.sha256` sidecar to `artifacts/music/` to include the 15 optional samples. `test-wifi` uses Windows .NET through WSL interop and a disposable loopback endpoint. Capture USB test audio before the desktop monitor tests.
+가상 SD와 가상 슬롯을 사용합니다. 실제 카드나 본체 시스템 파일은 필요 없습니다.
+
+The emulator harness builds the [pinned melonDS core](scripts/melonds_core.sh) and uses temporary SD and Slot-1 fixtures. `test-wifi` uses Windows .NET through WSL interop and a disposable loopback endpoint. Capture USB test audio before the desktop monitor tests.
 
 ```powershell
 python -X utf8 scripts/workspace.py emulate
@@ -90,7 +89,7 @@ pwsh -NoProfile -File scripts/test_deploy.ps1
 python -X utf8 scripts/workspace.py check
 ```
 
-The offline gallery uses the captures from `emulate` and `test-desktop`. For optional font regeneration, see [the font sources](player/fonts/README.md). The sample PDF and DSPG can be rebuilt with `scripts/sample_book.py`, ReportLab 5.1.3 and the pinned Galmuri archive. Pass the release Samples ZIP to `--base` to preserve the other examples.
+The offline gallery uses the captures from `emulate` and `test-desktop`. For optional font regeneration, see [the font sources](player/fonts/README.md).
 
 실기 확인은 [간편 안내의 점검표](distribution/QuickStart.ko.md)를 따릅니다. 에뮬레이터에서는 실제 무선 접속, 카트리지의 USB 오디오, 배터리 사용 시간이나 실기 음질을 입증할 수 없습니다.
 

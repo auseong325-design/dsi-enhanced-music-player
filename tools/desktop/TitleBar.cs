@@ -19,6 +19,17 @@ internal sealed partial class StudioForm
             c.G.FillPath(shade, dial);
             using var edge = new Pen(A(skin.Bar, 70), 1 / zoom);
             c.G.DrawPath(edge, dial);
+            // Keep a short drag region between the window title and view tools.
+            float swap = strip.X - 199;
+            var flip = R(swap, y - 13, 111, 26);
+            TitleTool(c, "layout", flip, LibraryLayout ? T("DS형 보기", "DS view") : T("실용형 보기", "Library"),
+                LibraryLayout ? T("DS 두 화면으로 전환   Ctrl+L", "Show the two DS screens   Ctrl+L") :
+                T("목록을 넓게 보는 실용형으로 전환   Ctrl+L", "Show the wide music library   Ctrl+L"), ToggleLayout);
+            Divider(c, swap + 112, y);
+            string scaleText = ScalePercent == 0 ? T("자동", "Auto") :
+                (ScaleLimited ? EffectiveScalePercent : ScalePercent) + "%";
+            TitleTool(c, "scale", R(swap + 116, y-13, 77, 26), scaleText,
+                T("화면 배율", "Interface scale") + $"   {EffectiveScalePercent}%   Ctrl + / − / 0", ChooseScale);
             HeaderLight(c, strip.X, 69, "Wi-Fi", remote.Connected, remote.Listening, () => DevicePage(false));
             c.Fill(R(strip.X + 68, y - 6, 1, 12), A(skin.Bar, 58));
             HeaderLight(c, strip.X + 69, 60, "USB", USB, false, () => DevicePage(true));
@@ -45,6 +56,13 @@ internal sealed partial class StudioForm
                 large ? T("이전 크기로 복원", "Restore") : T("최대화", "Maximize"), MaximizeRestore);
         }
         WindowKey(c, "x", R(start + (mini ? 29 : 58), y - 13, 34, 26), T("닫기", "Close"), Close);
+    }
+
+    private void ChooseScale()
+    {
+        int[] steps = [0, .. ScaleSteps];
+        string[] options = steps.Select(p => p == 0 ? T("자동", "Auto") : $"{p}%").ToArray();
+        Pick("scale", options, Array.IndexOf(steps, ScalePercent), i => SetScale(steps[i]));
     }
 
     private static GraphicsPath Rim(RectangleF r, float radius)
@@ -93,7 +111,29 @@ internal sealed partial class StudioForm
         var ink = c.Over(key) ? Color.White : Mix(skin.Bar, Color.White, .36);
         float x = r.X + (text.Length == 0 ? (r.Width - 14) / 2 : 7);
         float y = r.Y + 6 + (pressed ? 1 : 0);
-        if (key == "lang")
+        if (key == "scale")
+        {
+            using var pen = new Pen(ink, 1.5f);
+            c.G.DrawEllipse(pen, x+1, y, 9, 9);
+            c.Line(x+9, y+9, x+13, y+13, ink, 2);
+            c.Line(x+3.5f, y+4.5f, x+7.5f, y+4.5f, ink);
+            c.Line(x+5.5f, y+2.5f, x+5.5f, y+6.5f, ink);
+        }
+        else if (key == "layout")
+        {
+            if (LibraryLayout)
+            {
+                c.Frame(R(x+1, y, 12, 6), ink);
+                c.Frame(R(x+1, y+8, 12, 6), ink);
+            }
+            else
+            {
+                c.Frame(R(x, y+1, 15, 12), ink);
+                c.Fill(R(x+2, y+3, 3, 8), ink);
+                for (int row = 0; row < 3; row++) c.Fill(R(x+7, y+3+3*row, 6, 1), ink);
+            }
+        }
+        else if (key == "lang")
         {
             using var pen = new Pen(ink, 1.1f);
             c.G.DrawEllipse(pen, x + .5f, y + .5f, 13, 13);

@@ -1,54 +1,77 @@
-DSi Music 0.53.0-dev
+DSi Music 0.54.0-alpha.1  /  개발 중인 알파판  /  Public alpha
+Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.
+RPSL 1.0  /  Source.zip  /  LICENSE.txt  /  NOTICE.txt
 
-기존 0.52 설치를 갱신하는 경우
-  14개 기본 테마를 그대로 쓰고 있다면 카드의 roms/dsi_music.nds 하나를 백업한 뒤
-  SD/roms/dsi_music.nds로 교체합니다. 기존 설정, 음악과 _dsimusic/wifi/를 보존합니다.
-  예전 USB판과 Wi-Fi판은 보관해도 됩니다. 새 기본 ROM에서 모든 모드를 엽니다.
+변환(F4)을 쓸 때만 Windows용 Python 3.12 x64를 설치하고 인터넷에 연결한 뒤 `PC/Install-Converter.cmd`를 한 번 실행하세요. 쓰기 가능한 폴더에서 PC 폴더 전체를 유지하세요. 공개판 본체는 Xvid·DivX 등 MPEG-4 Part 2 영상을 강제 재생으로도 열지 않습니다. F4나 다른 변환 프로그램으로 H.264 또는 MJPEG로 바꿔 넣으세요.
+For conversion (F4) only, install Python 3.12 x64 and run `PC/Install-Converter.cmd` once while online. Keep the PC folder together in a writable location. The public player does not open Xvid, DivX or other MPEG-4 Part 2 video, even with Force play. Convert it to H.264 or MJPEG with F4 or another converter first.
+
+DSi Music 0.54.0-alpha.1
+
+0.53에서 갱신하는 경우
+  카드의 roms/dsi_music.nds를 백업한 뒤 SD/roms/dsi_music.nds로 교체합니다.
+  SD/_dsimusic/themes/의 새 폴더 folder, soda, orbit을 카드에 복사합니다.
+  기존 설정, 보관함 기록, 음악과 _dsimusic/wifi/를 보존합니다. 같은 Windows 계정이면 재등록이 필요 없습니다.
+  PC 앱도 함께 바꾸세요. 0.53 본체와도 연결되지만 재생바와 음량은 10초·한 단계씩 움직입니다.
 
 처음 설치하는 경우
-  SD 폴더 안의 roms와 _dsimusic을 카드 루트에 복사합니다. DSi TWL 모드로 실행합니다.
+  SD 폴더 안의 roms와 _dsimusic을 카드 루트에 복사합니다. 테마 폴더는 17개입니다.
+  DSpico나 TWiLight Menu++ 등에서 DSi(TWL) 모드로 실행합니다. DS·DS Lite와 DS 모드는 지원하지 않습니다.
   PC/DSi-Music.exe는 Windows x64 PC에서 사용합니다. 펌웨어를 쓸 필요가 없습니다.
-  RPI-RP2 드라이브에는 아무것도 복사하지 마세요.
+  RPI-RP2 드라이브는 DSpico의 부트로더입니다. 아무것도 복사하지 마세요.
 
 PC 도구
   F1 PC 음악  F2 보내기    F3 받기    F4 변환    F5 연결    F6 테마
-  Ctrl+M으로 미니 모드를 전환합니다. 표지 한 번은 미리보기, 두 번은 PC에 저장입니다.
-  Wi-Fi를 연결하면 본체에 따로 적용하거나 본체에서 테마를 가져올 수 있습니다.
+  Ctrl+L 실용형·DS형 전환    Ctrl+M 미니 모드    돋보기 메뉴에서 자동 또는 75~150% 배율
+  재생바와 음량은 누르거나 끌어서 조절합니다. USB 실시간 입력은 음량만 바꿉니다.
+  Ctrl+Shift+O 폴더 추가, Ctrl+F 검색, 열 제목으로 정렬, # 원래 순서, Ctrl+S M3U8 저장.
+  F6에서 표지를 한 번 누르면 PC 테마가 바로 바뀌고 저장됩니다.
+  Wi-Fi로 연결하면 DSi에 적용 또는 DSi에서 가져오기로 본체와 테마를 맞출 수 있습니다.
 
 Wi-Fi
   본체 고급 설정 4~6에서 WPS 버튼으로 2.4 GHz WPA2-AES 공유기를 등록합니다.
   처음 쓰는 카드는 PC 카드 리더에서 연결 → Wi-Fi 연결 → SD 등록 · 확인을 거칩니다.
   같은 PC 계정과 등록한 카드를 유지한 경우 다시 등록할 필요가 없습니다.
-  PC에서 대기 시작을 누르고 DSi에서 X → Y → A를 누릅니다. 종료는 B입니다.
+  PC에서 대기 시작을 누르고 DSi 파일 목록에서 X → Y → A를 누릅니다. 종료는 B입니다.
 
 DSpico USB
-  실행 직후 SELECT를 눌러 시간을 늘리고 키 조합이나 타일을 ¼초간 누릅니다.
-  B 또는 시간 만료는 일반 재생입니다. Wi-Fi와 USB 오디오는 따로 사용합니다.
-  A+X  본체 SD에서 PC로        A+R  카트리지 한 곡을 PC로 (10 MiB까지)
-  A+Y  PC에서 DSi로            Windows 출력에서 DSi Music Speaker를 고릅니다.
-  USB-C 이어폰은 PC에 연결합니다. 연결 → USB 오디오에서 출력과 음량을 확인합니다.
-  A+R은 곡 읽기가 끝난 뒤 USB 데이터 케이블을 연결합니다.
+  DSpico에서 실행했을 때만 보입니다. 시작할 때 묻는 화면이나 시간 제한은 없습니다.
+  보낼 곡을 먼저 재생하고 파일 목록에서 X → Y → Y를 누릅니다. ↑↓로 방향을 고르고 A를 누릅니다.
+  "PC 연결을 기다리는 중"이 뜨면 DSpico와 PC를 USB 데이터 케이블로 연결합니다.
+  DSi 소리를 PC로 보내기  본체 SD 곡은 재생 목록 그대로, 카트리지 곡은 한 곡을 메모리에 담아 반복 (10 MiB까지)
+  PC 소리를 DSi로 듣기    Windows 출력에서 DSi Music Speaker를 고릅니다. ↑↓ 음량, A 음소거
+  USB-C 이어폰은 PC에 연결하고 연결 → USB 오디오에서 출력을 골라 PC로 듣기를 누릅니다.
+  끝낼 때는 B를 누르고 "해제 완료"를 확인한 뒤 케이블을 뽑습니다. Wi-Fi와 USB는 따로 씁니다.
+  인식되지 않으면 자동으로 세 번까지 다시 연결합니다. 그래도 안 되면 다른 단자와 데이터 케이블을 씁니다.
+  카트리지에 이어폰을 직접 꽂는 기능과 USB 저장 장치 기능은 없습니다.
 
 상세 설명과 화면은 Desktop.md, 변환 형식은 Media.ko.txt에서 확인할 수 있습니다.
 자세한 설치와 조작은 QuickStart.ko.md, 구성 요소와 고지는 CREDITS.md를 읽어 주세요.
-이 시험판은 실제 DSi의 Wi-Fi 접속과 USB 청음 확인을 앞두고 있습니다.
+이 알파판은 PC와 에뮬레이터에서 시험했습니다. 실제 DSi의 Wi-Fi 접속, USB 인식과 청음,
+런처별 호환성은 아직 확인하지 않았습니다.
 
 English quick start
 
 Back up your card. Copy the contents of SD/ to the card root and keep PC/DSi-Music.exe
-on a Windows x64 PC. If you already use all 14 stock v0.52 themes, replace only
-roms/dsi_music.nds. Keep your existing settings and pairing. No firmware update is needed.
-Launch the player in DSi TWL mode. Choose B or let the DSpico prompt time out for normal play.
+on a Windows x64 PC. When updating from 0.53, replace roms/dsi_music.nds and add the folder,
+soda and orbit theme folders. Keep your settings, library data and pairing. No firmware update is needed.
+Launch the player in DSi (TWL) mode from a DSpico or a launcher such as TWiLight Menu++.
+DS, DS Lite and DS mode are unsupported. The file list opens right away.
 
 Open the PC program and click English. F1 through F6 open PC Music, Send, Receive,
-Convert, Connect and Skins. Double-click a cover to save it on the PC. Ctrl+M toggles the Mini player.
+Convert, Connect and Skins. Ctrl+L switches between the library and DS views. Ctrl+M toggles
+the Mini player. Pick Auto or 75-150% zoom from the magnifier. Drag the seek bar and volume.
+One click on a cover in Skins applies and saves it on the PC. Update the PC app together with
+the player for precise Wi-Fi seeking and volume. A 0.53 player still connects, with stepped control.
 
-Wi-Fi uses a 2.4 GHz WPA2-AES network registered by WPS in Advanced Setup slots 4–6.
+Wi-Fi uses a 2.4 GHz WPA2-AES network registered by WPS in Advanced Setup slots 4-6.
 Pair the card once in Connect, select the LAN address and start the listener.
-On DSi press X, Y, then A. B disconnects. Use Skins to copy the active look either way.
+On DSi press X, Y, then A from Files. B disconnects. Use Skins to copy the active look either way.
 
-For DSpico USB, hold SELECT at launch. Hold A+X for DSi SD to PC, A+R for one cartridge
-track up to 10 MiB, or A+Y for PC to DSi. Plug USB-C headphones into the PC. For A+R,
-wait until the track is loaded before connecting the USB cable. Do not write to RPI-RP2.
+DSpico USB appears only when launched from a DSpico. Start a track, then press X, Y, Y in Files.
+Choose a direction with Up/Down and press A. Attach the USB data cable when the DSi asks.
+Send DSi sound to the PC keeps an internal SD queue going, or buffers one cartridge track up to
+10 MiB and repeats it. Play PC sound on the DSi needs DSi Music Speaker as the Windows output.
+Plug USB-C headphones into the PC. Press B and wait for "Released. Safe to unplug." before
+unplugging. RPI-RP2 is the DSpico bootloader. Do not write to it.
 See QuickStart.en.md for controls and troubleshooting and CREDITS.md for acknowledgments.
-Real Wi-Fi association and USB audio still need hardware verification.
+Real Wi-Fi association, USB audio and launcher compatibility still need hardware verification.

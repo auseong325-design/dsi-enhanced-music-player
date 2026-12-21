@@ -112,24 +112,22 @@ void app_activity(void) { idle_elapsed = 0; }
 
 static const int32_t headroom_steps[] = { 32768, 29205, 23198 };  // 0, -1, -3 dB
 
+const char *app_launch_drive;
+
 bool app_init(bool fat_ok)
 {
     // Start from the brightness the system is set to.
     int bl = audio_backlight_level();
     if (bl >= 0)
         brightness = bl + 1 > 5 ? 5 : bl + 1;
-#ifdef MUSIC_USB
-    if (pico_usb_reserved())
-    {
-        if (!browser_open(&br, "sd:/")) return false;
-        config_set_root("sd:/");
-    }
-    else
-#endif
-    if (browser_open(&br, "fat:/"))
-        config_set_root("fat:/");
-    else if (browser_open(&br, "sd:/"))
-        config_set_root("sd:/");
+    // Settings and themes live on the drive the player was started from:
+    // the internal SD for a homebrew menu there, the cartridge otherwise.
+    bool internal = app_launch_drive && !strncmp(app_launch_drive, "sd:", 3);
+    const char *first = internal ? "sd:/" : "fat:/", *second = internal ? "fat:/" : "sd:/";
+    if (browser_open(&br, first))
+        config_set_root(first);
+    else if (browser_open(&br, second))
+        config_set_root(second);
     else if (!browser_open(&br, "") && !fat_ok)
         return false;
     char data_dir[48];
@@ -331,6 +329,11 @@ void app_restore(void)
 void app_save(bool force)
 {
     if (mode == MODE_MOVIE) return;
+#ifdef MUSIC_USB
+    // Slot-1 serves USB: nothing on the cartridge can be written until the
+    // session is released. Not a failure, so no retry and no notice.
+    if (pico_usb_reserved() && !strncmp(config_root(), "fat:", 4)) return;
+#endif
     if (!force && (!player_background_ready() || (retry_delay > 0 && --retry_delay > 0))) return;
     if (mode == MODE_READER) reader_checkpoint(force);
     if (force || collection_dirty || history_delay >= 15)

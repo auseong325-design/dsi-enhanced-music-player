@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from .paint import Sheet, alpha, blend
-from . import era
+from . import era, handset
 
 
 @dataclass(frozen=True)
@@ -31,7 +31,11 @@ class Style:
 
     @property
     def dark(self):
-        return self.id in ("metro", "ion", "studio")
+        return self.id in ("metro", "ion", "studio", "orbit")
+
+    @property
+    def phone(self):
+        return self.id in ("folder", "soda", "orbit")
 
     @property
     def early(self):
@@ -51,6 +55,9 @@ class Style:
             "ion": ("010916", "19cbff", "b7fbff"),
             "pop": ("132641", "55ecc3", "ff6181"),
             "prism": ("29234e", "87eaff", "ff97b4"),
+            "folder": ("282558", "b5c3ff", "ffd887"),
+            "soda": ("074e69", "4cf3de", "ffd653"),
+            "orbit": ("160b13", "fc3453", "ffd7ac"),
             "studio": ("2b190d", "ffb238", "ff5130"),
         }[self.id]
         return dict(bg=self.bg, panel=self.panel, button=self.key, text=self.ink,
@@ -64,6 +71,12 @@ class Style:
 
 
 STYLES = {t.id: t for t in (
+    Style("folder", "Folder Sky", "Folder", "e3e5ff", "f8f7ff", "24214f", "4a467a", "67658e",
+          "5746a3", "5041a5", "ffffff", "dfddf8", "c0bee2", "44387e", "9875f9", "ffffff"),
+    Style("soda", "Soda Beach", "Soda", "dcfff6", "f6fffa", "053c4e", "175a67", "258c95",
+          "006673", "006575", "ffffff", "a8f2e4", "a5dcd5", "026779", "ffac20", "572f06"),
+    Style("orbit", "Orbit Black", "Orbit", "161619", "222126", "fff9f5", "dfcbce", "08080b",
+          "ff7382", "b4092c", "ffffff", "29292e", "484044", "24181f", "f82548", "ff4965"),
     Style("lagoon", "Lagoon CD", "Lagoon", "c7f7fd", "edffff", "003456", "14576b", "248bad",
           "006a8d", "00769d", "ffffff", "bceef7", "a9dee7", "00658a", "98df07", "194d04"),
     Style("matrix", "Matrix MD", "Matrix", "d7dce0", "bfd78b", "122e20", "2f4a32", "435055",
@@ -88,6 +101,8 @@ STYLES = {t.id: t for t in (
 
 
 def key(t, w, h, on):
+    if t.phone:
+        return handset.key(t, w, h, on)
     if t.early:
         return era.key(t, w, h, on)
     c = t.sheet(w, h)
@@ -126,6 +141,8 @@ def key(t, w, h, on):
 
 
 def tab(c, t, x, on):
+    if t.phone:
+        return handset.tab(c, t, x, on)
     if t.early:
         return era.tab(c, t, x, on)
     col = t.active if on else t.key
@@ -160,6 +177,8 @@ def tab(c, t, x, on):
 
 
 def skip(c, t, x, direction, down):
+    if t.phone:
+        return handset.skip(c, t, x, direction, down)
     if t.early:
         return era.skip(c, t, x, direction, down)
     y = 106 + int(down)
@@ -210,6 +229,8 @@ def skip(c, t, x, direction, down):
 
 
 def play(c, t, down):
+    if t.phone:
+        return handset.play(c, t, down)
     if t.early:
         return era.play(c, t, down)
     x, y = 128, 106

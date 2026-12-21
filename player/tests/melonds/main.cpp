@@ -62,8 +62,11 @@ int main(int argc,char** argv)
     TestUsbCart *pico=nullptr;
     if (usb)
     {
-        auto test=std::make_unique<TestUsbCart>(*cart,speaker);
-        if (cache) test->attachSongCard();
+        // The cartridge the player was started from serves files outside a
+        // session. The monitor run plays from the internal SD instead, and
+        // its USB host abandons the first enumeration.
+        auto test=std::make_unique<TestUsbCart>(*cart,speaker,mode=="monitor");
+        if (cache || speaker) test->attachSongCard();
         pico=test.get();
         cart=std::move(test);
     }

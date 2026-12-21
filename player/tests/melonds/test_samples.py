@@ -2,12 +2,14 @@
 """Run the complete optional sample ZIP in the same stage as test_reading.py."""
 import hashlib
 import sys
+import tempfile
+from pathlib import Path
 from zipfile import ZipFile
 
 import numpy as np
 
 from test_reading import differ, frame, portrait
-from test_rom import A, B, DOWN, RIGHT, START, UP, X, Y, Card, Sequence, SOURCE, make_song
+from test_rom import A, B, DOWN, HERE, RIGHT, START, UP, X, Y, Card, Sequence, SOURCE, make_song
 
 VERSION = "0.53.0-dev"
 SONG = "samples.flac"
@@ -24,6 +26,52 @@ RESUME_SKIP = 3
 RESUME_SEARCH = 60
 RESUME_RUN = 3
 RESUME_WINDOW = (25, 60)
+# The public player has no Xvid decoder. An Xvid AVI in the sample ZIP is
+# converted once per run with the PC converter, as a user would, and only
+# the copy on the emulator card is replaced. The ZIP stays as it is.
+PRESET = "balanced"
+PREPARED = {}
+
+
+def video_tags(data):
+    """FourCCs of the first video stream of an AVI: stream handler and compression."""
+    if data[:4] != b"RIFF" or data[8:12] != b"AVI ":
+        return set()
+    head = data[:65536]
+    i = head.find(b"strh")
+    while i >= 0:
+        if head[i + 8:i + 12] == b"vids":
+            tags = {head[i + 12:i + 16].upper()}
+            j = head.find(b"strf", i)
+            if j >= 0:
+                tags.add(head[j + 24:j + 28].upper())    # BITMAPINFOHEADER.biCompression
+            return tags
+        i = head.find(b"strh", i + 4)
+    return set()
+
+
+def prepared(name, data):
+    """MJPEG AVI made from an Xvid sample by prepare_media, once per run.
+
+    Returns the converted file and its SHA-256. The file keeps the sample's
+    name, so the card lists it in the same place.
+    """
+    key = hashlib.sha256(data).digest()
+    if key not in PREPARED:
+        from prepare_media import prepare
+        work = Path(tempfile.mkdtemp(prefix="xvid-prepared-", dir=HERE))
+        original = work / "original" / Path(name).name
+        original.parent.mkdir()
+        original.write_bytes(data)
+        out, = prepare(original, work / "converted", PRESET)
+        converted = out.read_bytes()
+        assert out.name == original.name, (out.name, original.name)
+        assert b"MJPG" in video_tags(converted) and b"XVID" not in video_tags(converted), out
+        assert original.read_bytes() == data, "converter changed its source"
+        PREPARED[key] = (out, hashlib.sha256(converted).digest())
+        print(f"{name}: Xvid sample converted with prepare_media '{PRESET}' to MJPEG AVI "
+              f"({len(data):,} B -> {len(converted):,} B), reused for every pass", flush=True)
+    return PREPARED[key]
 
 
 def tone(a, freq):
@@ -106,6 +154,18 @@ def sample(mode, archive, english=False):
             assert "\\" not in name and ".." not in name
             before[name] = hashlib.sha256(z.read(name)).digest()
         z.extractall(card.root)
+        archived = dict(before)
+        replaced = {}
+        for name in sorted(before):
+            data = z.read(name)
+            if not name.lower().endswith(".avi") or b"XVID" not in video_tags(data):
+                continue
+            path, digest = prepared(name, data)
+            (card.root / name).write_bytes(path.read_bytes())
+            before[name] = digest
+            replaced[name] = (path, digest)
+            print(f"{mode}{'-en' if english else ''} card: {name} is the converted MJPEG copy; "
+                  "the archived Xvid file is unchanged", flush=True)
     last = base + (len(NAMES) - 1) * STEP
     s = Sequence(last + 500)
     if english:
@@ -155,6 +215,12 @@ def sample(mode, archive, english=False):
     assert portrait(images["epub-next"][:192]) and portrait(images["epub-next"][192:]), mode
     for name, expected in before.items():
         assert hashlib.sha256((card.root / name).read_bytes()).digest() == expected
+    # The ZIP still holds the original files, the Xvid one included, and the
+    # converted copy that is reused by the next pass is intact.
+    with ZipFile(archive) as z:
+        assert {name: hashlib.sha256(z.read(name)).digest() for name in z.namelist()} == archived
+    for name, (path, digest) in replaced.items():
+        assert hashlib.sha256(path.read_bytes()).digest() == digest, path
     assert card.config()["english"] == str(int(english))
     card.signal(226 + shift, base + STEP * 4 - 10, MUSIC)
     card.signal(base + STEP * 7 - 10, base + STEP * 12 - 10, MUSIC)
@@ -164,8 +230,11 @@ def sample(mode, archive, english=False):
     card.silence(last + 259, last + 335)
     card.signal(last + 420, last + 490, MUSIC)
     language = "English" if english else "Korean"
+    converted = (f", {len(replaced)} Xvid AVI played as the PC-converted MJPEG copy "
+                 "(archive original kept)") if replaced else ""
     print(f"{mode} samples PASS, {language} UI, {len(NAMES)} Korean filenames, reading with "
-          "stereo music, video sound and silent fallback, music restored, sources unchanged", flush=True)
+          f"stereo music, video sound and silent fallback, music restored, sources unchanged{converted}",
+          flush=True)
     return images["tools"]
 
 

@@ -22,11 +22,11 @@ case "$flavor" in
     formats) builds=(spu); evidence=emulator-formats ;;
     video) builds=(spu); evidence=emulator-video ;;
     usb) builds=(spu); evidence=emulator-usb; flags=(-DTEST_PICO) ;;
-    usb-local) builds=(usb) ;;
+    usb-local) echo "The USB-only ROM is retired: run '$0 usb' on the standard build" >&2; exit 2 ;;
     wifi) builds=(spu); evidence=emulator-wifi ;;
     wifi-local) builds=(wifi) ;;
-    labs) builds=(teak usb) ;;
-    all) builds=(spu teak usb) ;;
+    labs) builds=(teak) ;;
+    all) builds=(spu teak) ;;
     teak-dma) builds=(teak); evidence=emulator-dma ;;
     *) echo "usage: $0 [spu|media|formats|video|usb|usb-local|wifi|wifi-local|labs|all|teak-dma]" >&2; exit 2 ;;
 esac

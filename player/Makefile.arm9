@@ -1,7 +1,7 @@
 BLOCKSDS ?= /opt/wonderful/thirdparty/blocksds/core
 # Keep the legacy desktop subdirectories out of BlocksDS recursive discovery.
 SOURCES_C := $(filter-out arm9/source/net.c arm9/source/sfx.c,$(wildcard arm9/source/*.c))
-SOURCEDIRS := engine codecs/helix codecs/helix_arm codecs/drflac codecs/tjpgd codecs/xvid codecs/helix_aac codecs/h264bsd codecs/plmpeg codecs/kjmp2 codecs/vpx codecs/opus codecs/tremor
+SOURCEDIRS := engine codecs/helix codecs/helix_arm codecs/drflac codecs/tjpgd codecs/helix_aac codecs/h264bsd codecs/plmpeg codecs/kjmp2 codecs/vpx codecs/opus codecs/tremor
 INCLUDEDIRS := codecs/vpx arm9/source common build engine codecs/helix codecs/drflac codecs/tjpgd
 BINDIRS := arm9/data
 # ARM (not Thumb) code everywhere: the decoders and resampler are multiply
