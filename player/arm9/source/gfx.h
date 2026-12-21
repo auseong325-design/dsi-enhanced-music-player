@@ -60,6 +60,9 @@ bool gfx_compose(int s, bool on);
 // Clears the buffer to transparent, like a blank LCD bitmap. Nothing is
 // shown until the next gfx_present(), which then copies the whole screen.
 void gfx_wipe(int s);
+// Detach a finished surface for the next pass, retaining its dirty bounds.
+// False if there was no pending image.
+bool gfx_defer(int s);
 // True if pixels were copied to the LCD bitmap.
 bool gfx_present(int s);
 

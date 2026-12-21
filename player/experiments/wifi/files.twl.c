@@ -200,11 +200,14 @@ static enum link_result begin_file(link_client *c, bool write_file, size_t n)
         if (!ok) return LINK_DISK;
         if (exists(c->final)) return LINK_EXISTS;
         // Unique, exclusive scratch. An old partial or foreign file is never replaced.
+        // libnds honours O_EXCL only with O_TRUNC (FatFs FA_CREATE_NEW): without it
+        // a taken slot opened and was written over. Look the name up first as well.
         for (unsigned i=0;i<64;i++)
         {
             snprintf(c->temp,sizeof(c->temp),"%s_dsimusic/wifi/rx%02u.part",c->root,i);
             if (!regular_parents(c->temp)) return LINK_DISK;
-            c->fd=open(c->temp,O_WRONLY|O_CREAT|O_EXCL,0600);
+            if (exists(c->temp)) continue;
+            c->fd=open(c->temp,O_WRONLY|O_CREAT|O_EXCL|O_TRUNC,0600);
             if (c->fd>=0 || errno!=EEXIST) break;
         }
         if (c->fd<0) return LINK_DISK;

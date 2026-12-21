@@ -9,9 +9,11 @@ typedef enum { SORT_TITLE, SORT_ARTIST, SORT_ALBUM, SORT_GENRE, SORT_COUNT } cat
 typedef struct {
     uint32_t folded[48];
     uint8_t prefix[48];
-    uint32_t len, initial;
+    uint32_t len, initial, open;
 } music_query_t;
 int music_query(music_query_t *q, const char *text);
+// The last syllable is still being typed and may yet grow or split.
+int music_query_live(music_query_t *q, const char *text);
 int music_match(const music_query_t *q, const char *text);
 int music_index_valid(const void *data, size_t size);
 

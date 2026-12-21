@@ -1,4 +1,4 @@
-> **0.54.0-alpha.1 · 개발 중인 알파판 / Alpha build**
+> **0.54.0-alpha.2 · 개발 중인 알파판 / Alpha build**
 > Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.
 >
 > 본체 소스와 수정 내역은 같은 릴리스의 `Source.zip`에 있습니다.
@@ -9,6 +9,10 @@
 음악을 고르는 두 화면부터 Windows의 미니 플레이어까지, DSi Music은 17개 테마의 그림과 효과음을 두 기기에서 함께 씁니다. 그 작업의 바탕이 된 홈브루 도구, 코덱, 글꼴과 장치 연구를 나눠 주신 분들께 감사드립니다.
 
 DSi Music uses the same original artwork and sound cues for its 17 skins on the handheld and the Windows companion. Thanks to the authors and maintainers who made the homebrew tools, decoders, typefaces and hardware documentation available.
+
+DS Music 경량판은 별도 DS 실행 파일입니다. BlocksDS, libnds와 FatFs, Rust 재생 목록, Helix MP3, dr_flac, Galmuri와 Noto 기반 12픽셀 글꼴을 함께 사용합니다. 네 가지 내장 색상과 정지 아이콘은 DS용으로 그렸습니다.
+
+DS Music for original DS hardware ships as a separate executable. It uses BlocksDS, libnds and FatFs, the Rust queue, Helix MP3, dr_flac and a 12 px font based on Galmuri and Noto. Its four colors and static icon were drawn for DS mode.
 
 ## 본체와 연결 · Handheld and connectivity
 

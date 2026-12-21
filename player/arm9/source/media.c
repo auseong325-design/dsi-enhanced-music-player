@@ -99,7 +99,7 @@ static bool load_art(const char *path, const track_info_t *info, uint16_t *out, 
     art_keys = keysCurrent();
 #pragma GCC diagnostic pop
     *interrupted = false;
-    if (art_load(path, info, out, art_box, art_bg, cover_render))
+    if (cover_load(path, info, out, art_box, art_bg))
         return true;
     *interrupted = art_last_error == -1;
     return false;
@@ -154,6 +154,8 @@ static void update_preview(const app_model_t *m, bool hold)
     static uint32_t revision;
     if (revision != br->revision || br->cursor != media_pv_index || strcmp(br->cwd, pv_dir) != 0)
     {
+        if (revision != br->revision || strcmp(br->cwd, pv_dir) != 0)
+            cover_forget();         // A new listing: look for cover files again
         revision = br->revision;
         media_pv_index = br->cursor;
         snprintf(pv_dir, sizeof(pv_dir), "%s", br->cwd);

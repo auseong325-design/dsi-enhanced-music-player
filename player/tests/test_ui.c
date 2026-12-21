@@ -17,6 +17,8 @@
 #include "ui_text.h"
 #include "skin.h"
 #include "utext.h"
+#include "keycaps.h"
+#include "config.h"
 #include "test_sink.h"
 #ifdef MUSIC_WIFI
 #include "pc_link.h"
@@ -78,6 +80,9 @@ void ui_test_effect(const uint8_t *data, unsigned words, unsigned volume)
 // frame is late: the fast blink while touching a busy screen (Wi-Fi panel).
 static uint16_t lcd_before[256*192];
 static bool watching, direct_mode, deny_buffer;
+unsigned test_scanline = 192;
+static bool watch_preview;
+static uint16_t saved_caption[24*256];
 static unsigned torn, presents, primitives, frame_presents;
 static unsigned frames_drawn, frames_torn;
 static FILE *frame_log;
@@ -92,7 +97,9 @@ void *__wrap_aligned_alloc(size_t align, size_t size)
 
 void ui_test_draw(int s)
 {
-    (void)s;
+    // Editing a name must never clear the panel above it, even briefly.
+    if (watch_preview && s==0)
+        assert(!memcmp(saved_caption, bitmap[0]+46*256, sizeof(saved_caption)));
     if (!watching) return;
     primitives++;
     torn += memcmp(lcd_before, bitmap[1], sizeof(lcd_before)) != 0;
@@ -166,6 +173,223 @@ static void tap(int x, int y)
 {
     test_touch=(touchPosition){x,y};
     press(KEY_TOUCH);
+}
+
+static touchPosition key_centre(int id)
+{
+    keycap_box_t b=keycap_box(id);
+    return (touchPosition){b.x+b.w/2,b.y+b.h/2};
+}
+
+static void tap_key(int id)
+{
+    touchPosition t=key_centre(id);
+    tap(t.px,t.py);
+}
+
+// Type text with the stylus: every character is one keycap on some page.
+// Prefer the page on screen, then unshifted keys.
+static void type_text(const char *text)
+{
+    while (*text)
+    {
+        int n=1;
+        while (((unsigned char)text[n]&0xc0)==0x80) n++;
+        int page=-1, shift=0, id=-1;
+        for (int k=0;k<6 && id<0;k++)
+        {
+            int p=(m.library->keyboard+k/2)%3, sh=k%2;
+            for (int i=0;i<=CAP_SPACE && id<0;i++)
+            {
+                const char *g=keycap_glyph(p,sh,i);
+                if ((int)strlen(g)==n && !strncmp(g,text,n)) { page=p; shift=sh; id=i; }
+            }
+        }
+        assert(id>=0);
+        for (int guard=0;m.library->keyboard!=page;guard++)
+        {
+            assert(guard<3);
+            bool symbol=page==KBD_SYMBOL || m.library->keyboard==KBD_SYMBOL;
+            tap_key(symbol ? CAP_SYMBOL : CAP_LANGUAGE);
+        }
+        if (m.library->shifted!=shift) tap_key(CAP_SHIFT);
+        tap_key(id);
+        assert(!m.library->shifted);
+        text+=n;
+    }
+}
+
+static int find_menu(action_t act)
+{
+    for (int i=0;i<m.menu_count;i++)
+        if (m.menu[i].act==act) return i;
+    return -1;
+}
+
+static void clear_line(void)
+{
+    for (int i=0;i<40 && (*m.library->query || m.library->caret);i++)
+    {
+        press(KEY_R);
+        press(KEY_Y);
+    }
+    assert(!*m.library->query && !m.library->caret);
+}
+
+static void open_naming(void)
+{
+    assert(m.mode==MODE_QUEUE);
+    press(KEY_X);
+    int item=find_menu(ACT_QUEUE_EXPORT);
+    assert(item>=0);
+    app_do(ACT_MENU_GO,item);
+    frame();
+    assert(m.mode==MODE_LIBRARY && m.library->page==LIB_KEYBOARD && m.library->naming && !*m.library->query);
+}
+
+static const char *saved(const char *name)
+{
+    static char path[160];
+    snprintf(path,sizeof(path),"%s_dsimusic/%s",config_root(),name);
+    return path;
+}
+
+// The queue's playlist name: cancel by key or Back, refuse a reserved
+// name and keep it editable, save a typed name, never touch playback.
+static void naming_flow(void)
+{
+    int index=m.np.index, length=player_queue_len();
+    play_state_t state=m.np.state;
+    char search[sizeof(m.library->query)];
+    snprintf(search,sizeof(search),"%s",m.library->query);
+    library_page_t page=m.library->page;
+    open_naming();
+    press(KEY_B);
+    assert(m.mode==MODE_QUEUE && !m.library->naming && m.library->page==page);
+    open_naming();
+    tap(150,10);  // the inert header: no tab, still the keyboard
+    tap(1,100);   // the gutter beside the keys
+    assert(m.mode==MODE_LIBRARY && m.library->naming && !*m.library->query);
+    tap(20,10);   // Back
+    assert(m.mode==MODE_QUEUE && !m.library->naming);
+    open_naming();
+    if (m.library->keyboard!=KBD_EN) press(KEY_X);
+    memcpy(saved_caption,bitmap[0]+46*256,sizeof(saved_caption));
+    watch_preview=true;
+    for (int i=0;i<6;i++)
+    {
+        tap_key(0);
+        assert(!strcmp(m.library->query,"1"));
+        tap_key(CAP_DEL);
+        assert(!*m.library->query);
+    }
+    watch_preview=false;
+    if (!direct_mode && !frame_log)
+    {
+        // Both press and release arrive midway through scanout. The input
+        // should update immediately. Both changes must reach VRAM together.
+        static uint16_t previous[192*256];
+        memcpy(previous,bitmap[1],sizeof(previous));
+        test_scanline=58;
+        tap_key(0);
+        assert(!strcmp(m.library->query,"1") && ui_busy());
+        assert(!frame_presents && !memcmp(previous,bitmap[1],sizeof(previous)));
+        test_scanline=192;
+        frame();
+        assert(frame_presents==1 && memcmp(previous,bitmap[1],sizeof(previous)));
+        // Repeated late passes cannot starve the screen.
+        test_scanline=80;
+        tap_key(CAP_DEL);
+        assert(!*m.library->query && !frame_presents);
+        frame();
+        assert(!frame_presents);
+        frame();
+        assert(frame_presents==1 && !memcmp(previous,bitmap[1],sizeof(previous)));
+        test_scanline=192;
+        frame();
+        assert(!frame_presents);
+        puts("Keyboard LCD PASS: deferred press and release, no stale keys, bounded retry");
+    }
+    type_text("con");
+    press(KEY_START);
+    assert(m.mode==MODE_LIBRARY && m.library->naming && m.notice && !strcmp(m.library->query,"con"));
+    assert(access(saved("con.m3u8"),F_OK));
+    clear_line();
+    type_text("Mix 1");
+    assert(!strcmp(m.library->query,"Mix 1"));
+    press(KEY_START);
+    assert(m.mode==MODE_QUEUE && !m.library->naming && m.notice && strstr(m.notice,"Mix 1.m3u8"));
+    assert(!access(saved("Mix 1.m3u8"),F_OK));
+    // The same name again: refused, nothing replaced, the name stays.
+    open_naming();
+    type_text("Mix 1");
+    press(KEY_START);
+    assert(m.mode==MODE_LIBRARY && m.library->naming && !strcmp(m.library->query,"Mix 1"));
+    press(KEY_B);
+    assert(!unlink(saved("Mix 1.m3u8")));
+    // An empty line keeps the numbered name.
+    open_naming();
+    press(KEY_START);
+    assert(m.mode==MODE_QUEUE && !access(saved("DSi-0001.m3u8"),F_OK));
+    assert(m.np.index==index && player_queue_len()==length && m.np.state==state && running);
+    assert(!strcmp(m.library->query,search) && m.library->page==page);
+}
+
+// Search keyboard by stylus and keys. Touches are modal: the header right
+// of Back, a slide off a key and the gutters do nothing; L and R move the
+// caret instead of changing track.
+static void keyboard_touch(void)
+{
+    int index=m.np.index;
+    assert(m.mode==MODE_LIBRARY && m.library->page==LIB_KEYBOARD && !m.library->naming);
+    clear_line();
+    if (m.library->keyboard!=KBD_KO) press(KEY_X);
+    assert(m.library->keyboard==KBD_KO);
+    tap(150,10);
+    tap(128,191);  // below the last row
+    tap(254,120);
+    assert(m.mode==MODE_LIBRARY && m.library->page==LIB_KEYBOARD && !*m.library->query);
+    test_touch=key_centre(13);
+    input(KEY_TOUCH,KEY_TOUCH,0);
+    assert(m.library->key==13 && ui_busy());
+    test_touch=(touchPosition){128,10};
+    input(0,KEY_TOUCH,0);
+    input(0,0,KEY_TOUCH);
+    assert(!*m.library->query && m.mode==MODE_LIBRARY);
+    test_touch=key_centre(12);
+    input(KEY_TOUCH,KEY_TOUCH,0);
+    test_touch=key_centre(11);
+    input(0,KEY_TOUCH,0);
+    assert(m.library->key==11);
+    input(0,0,KEY_TOUCH);
+    assert(!strcmp(m.library->query,"ㅈ") && m.library->composing);
+    tap_key(20);
+    assert(!strcmp(m.library->query,"ㅈㅁ") && m.library->caret==6);
+    press(KEY_L);
+    assert(m.library->caret==3 && !m.library->composing && m.np.index==index);
+    press(KEY_R);
+    assert(m.library->caret==6 && m.np.index==index);
+    tap(31,37);
+    assert(m.library->caret==0);
+    tap(240,37);
+    assert(m.library->caret==6);
+    press(KEY_Y);
+    assert(!strcmp(m.library->query,"ㅈ"));
+    // The dpad walks the keys, A presses the focused one.
+    app_do(ACT_LIBRARY_FOCUS,10);
+    press(KEY_DOWN);
+    press(KEY_DOWN);
+    assert(m.library->key==30);
+    press(KEY_UP);
+    press(KEY_LEFT);
+    assert(m.library->key==29);
+    press(KEY_RIGHT);
+    press(KEY_A);
+    assert(!strcmp(m.library->query,"ㅈㅁ") && m.library->key==20);
+    press(KEY_X);
+    assert(m.library->keyboard==KBD_EN);
+    press(KEY_X);
+    assert(m.library->keyboard==KBD_KO && m.mode==MODE_LIBRARY && m.np.index==index);
 }
 
 void ui_test_meter(const spectrum_t *data, bool full, bool reset);
@@ -533,10 +757,10 @@ static void preferences(void)
     assert(!m.locked && !app_exit_requested() && m.np.index==index && test_power==15 && running);
     app_do(ACT_SEARCH,0);
     frame();
-    assert(m.mode==MODE_LIBRARY && m.library->keyboard==1);
+    assert(m.mode==MODE_LIBRARY && m.library->keyboard==KBD_EN);
     snapshot("keys-en");
     press(KEY_X);
-    assert(!m.library->keyboard && !strcmp(library_key(0),"ㄱ"));
+    assert(m.library->keyboard==KBD_KO && !strcmp(library_key(10),"ㅂ"));
     press(KEY_B);
     app_do(ACT_SHOW_PLAYER,0);
     app_do(ACT_MOTION,1);
@@ -629,7 +853,8 @@ static void covers(void)
     assert(!memcmp(media_np_art,media_pv_art,96*96*2));
     snapshot("art");
     app_do(ACT_SHOW_QUEUE,0);
-    app_do(ACT_QUEUE_EXPORT,0);
+    frame();
+    naming_flow();
     app_do(ACT_LIBRARY_HOME,0);
     frame();
     tap(80,158);
@@ -789,6 +1014,25 @@ static void compose_tour(void)
     input(KEY_DOWN,KEY_DOWN,0);
     hold(KEY_DOWN,30);
     input(0,0,KEY_DOWN);
+    // The keyboard: keys, slides, a moving caret and the page switches.
+    app_do(ACT_SEARCH,0);
+    frame();
+    assert(m.library->page==LIB_KEYBOARD);
+    type_text("ㅎㅏㄴㄱㅡㄹ ab");
+    input(KEY_RIGHT,KEY_RIGHT,0);
+    hold(KEY_RIGHT,40);
+    input(0,0,KEY_RIGHT);
+    drag(20,120,230,120,20);
+    press(KEY_L);
+    press(KEY_L);
+    press(KEY_Y);
+    tap_key(CAP_SYMBOL);
+    tap_key(CAP_SHIFT);
+    tap_key(CAP_SYMBOL);
+    press(KEY_X);
+    press(KEY_B);
+    app_do(ACT_SHOW_QUEUE,0);
+    frame();
     press(KEY_B);
     press(KEY_START);
     assert(m.mode==MODE_SETTINGS);
@@ -1078,8 +1322,7 @@ int main(int argc, char **argv)
     snapshot("library");
     press(KEY_Y);
     assert(m.library->page==LIB_KEYBOARD);
-    tap(15,88);  // ㅈ
-    tap(142,60); // ㅁ
+    keyboard_touch();
     app_background();
     assert(m.library->matches==1);
     snapshot("search");
@@ -1284,6 +1527,41 @@ int main(int argc, char **argv)
             }
         }
         app_do(ACT_SHOW_SETTINGS,0);
+        // A playing song may also be the selected row. Its marker and
+        // title must use the ink paired with the selection bitmap.
+        app_do(ACT_SHOW_QUEUE,0);
+        char queue_shot[64];
+        snprintf(queue_shot,sizeof(queue_shot),"queue-%s",skin_id(i));
+        snapshot(queue_shot);
+        assert(m.queue_cursor==player_queue_pos() && player_queue_len()>0);
+        int height=m.list_big ? 20 : 14, first=m.queue_top;
+        if (first>player_queue_len()-152/height) first=player_queue_len()-152/height;
+        if (first<0) first=0;
+        int row=40+height*(m.queue_cursor-first);
+        assert(row>=40 && row+height<=192);
+        int title_ink=0, marker_ink=0;
+        for (int y=row+1;y<row+height-1;y++)
+            for (int x=5;x<230;x++)
+                if (bitmap[1][y*256+x]==skin_colors()->sel_text)
+                {
+                    if (x>=26) title_ink++;
+                    else if (x<22) marker_ink++;
+                }
+        assert(marker_ink>=3 && title_ink>=10);
+        app_do(ACT_SHOW_PLAYER,0);
+        // Each theme draws its own keyboard: a composing syllable and focus.
+        app_do(ACT_SEARCH,0);
+        clear_line();
+        // "젬" may still become 제+목; "MP3 ㅈ" mixes Latin and an initial.
+        type_text(i%2 ? "ㅈㅔㅁ" : "MP3 ㅈ");
+        for (int k=0;k<20 && m.library->searching;k++) app_background();
+        assert(m.library->matches==1);
+        char keys[64];
+        snprintf(keys,sizeof(keys),"keys-%s",skin_id(i));
+        snapshot(keys);
+        clear_line();
+        press(KEY_B);
+        app_do(ACT_SHOW_PLAYER,0);
     }
     app_do(ACT_LANGUAGE,1);
     menu_pixels("english");
@@ -1293,6 +1571,7 @@ int main(int argc, char **argv)
     app_save(true);
     library_free();
     puts("Motion PASS: 28 frames per skin, dirty bounds, fresh draw, stop and economy");
+    printf("Selection PASS: %d skins, playing track and marker use selected-row ink\n",skin_count());
     printf("Menu PASS: %d themes and English, every cursor pixel-identical to a complete redraw\n",skin_count());
     assert(!frames_torn && presents>=frames_drawn);
     printf("Bottom LCD PASS: %d themes, %u redrawn frames in %u copies, none drawn in place\n",

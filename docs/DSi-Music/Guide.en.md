@@ -2,7 +2,7 @@
 
 [한국어 사용법](Guide.md) · [Wi-Fi to PC](WiFi.md) · [DSpico USB audio](USB.md) · [Themes](Themes.md) · [Project home](../../README.en.md) · [Validation](../../BUILD.md)
 
-**0.54.0-alpha.1** is a public alpha. The same `roms/dsi_music.nds` plays music, connects to the Windows app over Wi-Fi and offers USB audio on a detected DSpico. The Windows x64 app is `PC/DSi-Music.exe`. Neither changes firmware.
+**0.54.0-alpha.2** is a public alpha. The same `roms/dsi_music.nds` plays music, connects to the Windows app over Wi-Fi and offers USB audio on a detected DSpico. The Windows x64 app is `PC/DSi-Music.exe`. Neither changes firmware.
 
 **Wi-Fi.** Use a 2.4 GHz WPA2-PSK (AES) network in DSi Advanced Setup slots 4–6. You can use WPS for enrollment. WEP and open networks are unsupported. Pair the card with the PC once. Start listening in the PC app and press **X → Y → A** in the handheld file list or player. The [Wi-Fi guide](WiFi.md) covers two-way file transfers and remote control. Update both ends for precise volume and seeking.
 
@@ -10,9 +10,9 @@
 
 ## Start here
 
-Use DSi (TWL) mode with access to your files. Launching from the internal SD through TWiLight Menu++ or similar environments is experimental. USB is hidden without a detected DSpico. This build requires DSi mode and does not run in DS mode or on an original DS or DS Lite. Compatibility with specific launchers still needs hardware tests.
+Use DSi (TWL) mode with access to your files. Launching from the internal SD through TWiLight Menu++ or similar environments is experimental. USB is hidden without a detected DSpico. For DS mode, an original DS or DS Lite, use the separate [DS Music](DS.md#getting-started-on-a-ds-or-ds-lite) download. Compatibility with specific launchers still needs hardware tests.
 
-1. Back up your card. Extract the combined `DSi-Music-0.54.0-alpha.1.zip` on your PC. On a healthy FAT32 card, copy the contents of its `SD` folder to the root and keep the `PC` folder on your Windows x64 PC. The card-only `DSi-Music-0.54.0-alpha.1-SD.zip` has two top-level folders to copy, `roms/` and `_dsimusic/`. Keep the guides and license files on the PC. Keep the paths `roms/dsi_music.nds` and `_dsimusic/themes/` intact. Each of the 17 theme folders contains a `theme.ini` and a `theme.pak`. Keep your existing music, saves and settings.
+1. Back up your card. Extract the combined `DSi-Music-0.54.0-alpha.2.zip` on your PC. On a healthy FAT32 card, copy the contents of its `SD` folder to the root and keep the `PC` folder on your Windows x64 PC. The card-only `DSi-Music-0.54.0-alpha.2-SD.zip` has two top-level folders to copy, `roms/` and `_dsimusic/`. Keep the guides and license files on the PC. Keep the paths `roms/dsi_music.nds` and `_dsimusic/themes/` intact. Each of the 17 theme folders contains a `theme.ini` and a `theme.pak`. Keep your existing music, saves and settings.
    If your card has all 14 previous packs, replace `roms/dsi_music.nds` and add `folder/`, `soda/` and `orbit/` under `_dsimusic/themes/`. Preserve your custom themes, `_dsimusic.cfg` and `_dsimusic/wifi/`. Existing pairing data can be reused.
 2. Put a few MP3 or FLAC files in a folder such as `Music`. Launch `roms/dsi_music.nds` in TWL mode. The player tries the internal SD (`sd:/`) first when the launcher sets it as the default. Otherwise it tries the cartridge (`fat:/`) first. If the first drive is unavailable, it tries the other one. Settings and themes stay on the first available drive. Choose **Device → Storage** to browse another one.
 3. **Switch to English** by pressing START, X, X, A on a fresh Korean setup. With the stylus, tap **설정 → 조작 → English**. The language row always shows both language names. Menus change immediately. Your song titles, paths and lyrics stay as written.
@@ -144,10 +144,14 @@ These DSi images come from the standard ROM running in melonDS. To compare all 1
 
 ## Music library
 
-Open **X → Library → Rescan all** to build the index. Y opens search. X switches between English keys and Korean initials, Y deletes a character and START shows results. Tap the star in the player to change a favorite. Open the queue menu to reorder songs, play one next or save an M3U8 playlist.
+Open **X → Library → Rescan all** to build the index. Press Y in the library to open the [touch keyboard](Keyboard.md). Type in English or Korean, including Korean initials. X switches between languages, Y deletes and L or R moves the cursor. Press START for all matches. Tap the star in the player to change a favorite.
+
+Open **Queue → X → Save M3U8** to name the current play order. Enter a name and press START. Leave it blank for a numbered name. An existing playlist keeps its contents. Reopen your list in **Library → Playlists**.
 
 Use a matching `.lrc` file for timed lyrics. The player reads supported embedded JPEG or PNG artwork and folder art such as `cover.jpg` or `folder.png`. External M3U, M3U8 and CUE files open from Files. For long MP3 tracks choose **Player menu → Index for seek**.
 
+**A cover is missing in a large folder.** The player checks embedded art first. It then checks an estimated 128 KiB of directory entries for a separate cover. This budget applies to the list of names, so a small picture near the end can still be missed. Very large folders load covers one selection at a time. Reopen the folder after adding a picture. Keeping each album in its own folder or embedding the art in the tracks helps.
+
 The player stores settings and the resume position in `_dsimusic.cfg` and its library, artwork cache, history, favorites and queue in `_dsimusic/`. Preserve both when moving to a different card. Keep your original folder layout. The optional **Read test** checks a selected file at four block sizes. **Save logs** in the diagnostics menu writes a rolling playback report to `_dsimusic/Play-0001.csv` or the next available number.
 
-Screenshots in this guide were taken in melonDS and on Windows, and some may show an earlier development build. The Wi-Fi and USB screens come from simulated devices, not from a physical DSi, access point or DSpico USB connection. Physical DSi audio quality, battery life and cartridge behavior still need on-device testing. Pictures, books, portrait reading and forced video in 0.52.0-dev have not yet been tested on a physical DSi. The combined 0.54.0-alpha.1 ROM, its startup USB choice and the Wi-Fi link to a physical access point also still need on-device testing.
+Screenshots in this guide were taken in melonDS and on Windows, and some may show an earlier development build. The Wi-Fi and USB screens come from simulated devices, not from a physical DSi, access point or DSpico USB connection. Physical DSi audio quality, battery life and cartridge behavior still need on-device testing. Pictures, books, portrait reading and forced video have not yet been tested on a physical DSi. The combined 0.54.0-alpha.2 ROM, USB audio started from PC Link, individual launchers such as TWiLight Menu++ and the Wi-Fi link to a physical access point also still need on-device testing.

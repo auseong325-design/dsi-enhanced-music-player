@@ -1,4 +1,4 @@
-> **0.54.0-alpha.1 · 개발 중인 알파판 / Public alpha**
+> **0.54.0-alpha.2 · 개발 중인 알파판 / Public alpha**
 > Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.
 >
 > 본체 소스와 수정 내역은 같은 릴리스의 `Source.zip`에 있습니다.
@@ -18,16 +18,18 @@ DSi Music은 Nintendo DSi에서 MP3와 FLAC을 듣는 플레이어입니다. DSi
 |---|---|---|
 | DSpico에서 DSi(TWL) 모드로 실행 | 사용 가능 | PC 연결 메뉴에서 선택 |
 | TWiLight Menu++ 등에서 DSi 모드로 실행 | 시험 지원. TWL 모드로 저장 장치에 접근할 수 있어야 합니다. | DSpico DLDI가 확인될 때만 표시 |
-| DS·DS Lite 또는 DS 모드 | 미지원 | 미지원 |
+| DS·DS Lite 또는 DS 모드 | 별도 `ds_music.nds`로 MP3·FLAC 재생 | 미지원 |
 
-DS 모드로 열면 `DS / DS Lite or DS mode. Run this in DSi (TWL) mode.`가 표시되고 멈춥니다. 런처를 DSi 모드로 바꿔 다시 실행하세요.
+DS·DS Lite는 같은 릴리스의 **DS-Music-0.54.0-alpha.2-NTR.zip**을 받으세요. 아래의 설치 절차는 **DSi판** 기준입니다.
+
+`dsi_music.nds`를 DS 모드로 열면 `DS / DS Lite or DS mode. Run this in DSi (TWL) mode.`가 표시되고 멈춥니다. 런처를 DSi 모드로 바꿔 다시 실행하세요.
 
 ## 설치 파일 고르기
 
 | 파일 | 들어 있는 것 | 이런 분께 |
 |---|---|---|
-| `DSi-Music-0.54.0-alpha.1.zip` | `SD/`(카드에 넣을 파일)와 `PC/`(Windows 프로그램) | 처음 쓰거나 PC 프로그램도 함께 쓰려는 분 |
-| `DSi-Music-0.54.0-alpha.1-SD.zip` | 최상위의 `roms/`와 `_dsimusic/`, 설명서와 고지문 | 카드만 갱신하려는 분 |
+| `DSi-Music-0.54.0-alpha.2.zip` | `SD/`(카드에 넣을 파일)와 `PC/`(Windows 프로그램) | 처음 쓰거나 PC 프로그램도 함께 쓰려는 분 |
+| `DSi-Music-0.54.0-alpha.2-SD.zip` | 최상위의 `roms/`와 `_dsimusic/`, 설명서와 고지문 | 카드만 갱신하려는 분 |
 
 두 ZIP 모두 음악, 사용자 설정, 재생 기록은 들어 있지 않습니다.
 
@@ -77,6 +79,12 @@ DS 모드로 열면 `DS / DS Lite or DS mode. Run this in DSi (TWL) mode.`가 �
 | 종료 | 잠금을 풀고 손을 뗀 뒤 START와 SELECT를 함께 누릅니다 |
 
 영어로 바꾸려면 **설정 → 조작 → 언어**에서 **English**를 선택합니다. 재생 화면이나 목록에서는 START, X, X, A 순서로 누르면 됩니다. A를 한 번 더 누르면 한국어로 돌아옵니다.
+
+## DSi에서 곡 찾기와 재생목록 저장
+
+**X → 음악 보관함 → 전체 다시 찾기**로 색인을 만듭니다. 보관함에서 **Y**를 눌러 ‘여름’ 또는 초성 ‘ㅇㄹ’을 입력하세요. 위 화면에는 최대 네 곡이 먼저 표시됩니다. **START**로 결과 전체를 열고 **A**로 재생합니다. **X**는 한영 전환, **Y**는 지우기, **L·R**은 커서 이동입니다.
+
+지금 순서를 보관하려면 **대기열 → X → M3U8 저장**을 선택하고 이름을 쓴 뒤 **START**를 누릅니다. 비워 두면 자동으로 번호를 붙입니다. 같은 이름이 있으면 이름을 고쳐 다시 저장하세요. **음악 보관함 → 저장한 목록**에서 다시 엽니다.
 
 ## DSi에서 테마 바꾸기
 

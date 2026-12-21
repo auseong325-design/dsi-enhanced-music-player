@@ -243,11 +243,25 @@ static bool verify_plain(const char *path, size_t len, uint32_t expected)
     return close(fd) == 0 && ok && actual == expected;
 }
 
+// Never open a name that is already taken. libnds (BlocksDS 1.23 fat_open)
+// honours O_EXCL only together with O_TRUNC, as FatFs FA_CREATE_NEW. Without
+// O_TRUNC it is FA_OPEN_ALWAYS: an existing playlist opened and was written
+// over in place. So look the name up first (FatFs matches any letter case
+// and the 8.3 alias) and keep the exclusive flags as the second barrier.
+// Only ENOENT means free: any other lookup error fails closed.
+static int open_new(const char *path)
+{
+    struct stat st;
+    if (!stat(path, &st)) { errno = EEXIST; return -1; }
+    if (errno != ENOENT) return -1;
+    return open(path, O_CREAT | O_EXCL | O_TRUNC | O_WRONLY, 0644);
+}
+
 static bool write_new(const char *path, store_generate_t generate, const void *context,
                       const store_stream_t *header)
 {
     if (!path || !*path || !generate) { errno = EINVAL; return false; }
-    int fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0644);
+    int fd = open_new(path);
     if (fd < 0) return false;
     store_stream_t s = {.fd = fd, .limit = header ? header->bytes : MAX_FILE, .measure = !header};
     if (header)
@@ -259,8 +273,8 @@ static bool write_new(const char *path, store_generate_t generate, const void *c
     if (ok && !header) ok = verify_plain(path, s.bytes, s.crc);
     if (!ok)
     {
-        // We own this name only after O_EXCL succeeded. Only an open
-        // collision may ask the caller to try a different export name.
+        // We own this name: open_new found it free and created it. Only an
+        // open collision may ask the caller to try a different export name.
         unlink(path);
         errno = EIO;
     }

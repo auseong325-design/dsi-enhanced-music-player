@@ -1,4 +1,4 @@
-> **0.54.0-alpha.1 · 개발 중인 알파판 / Public alpha**
+> **0.54.0-alpha.2 · 개발 중인 알파판 / Public alpha**
 > Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.
 >
 > 본체 소스와 수정 내역은 같은 릴리스의 `Source.zip`에 있습니다.
@@ -18,16 +18,18 @@ DSi Music plays MP3 and FLAC on a Nintendo DSi. A single ROM (`roms/dsi_music.nd
 |---|---|---|
 | DSpico in DSi (TWL) mode | Available | Choose it from PC Link |
 | DSi mode from a launcher such as TWiLight Menu++ | Experimental. Needs storage access in TWL mode | Shown only when the DSpico DLDI is identified |
-| DS, DS Lite or DS mode | Unsupported | Unsupported |
+| DS, DS Lite or DS mode | MP3 and FLAC via the separate `ds_music.nds` | Unsupported |
 
-In DS mode the player shows `DS / DS Lite or DS mode. Run this in DSi (TWL) mode.` and stops. Switch the launcher to DSi mode and start it again.
+For DS and DS Lite use **DS-Music-0.54.0-alpha.2-NTR.zip** from the same release. The rest of this guide covers **DSi Music**.
+
+In DS mode `dsi_music.nds` shows `DS / DS Lite or DS mode. Run this in DSi (TWL) mode.` and stops. Switch the launcher to DSi mode and start it again.
 
 ## Choose a package
 
 | File | What it holds | Choose it if |
 |---|---|---|
-| `DSi-Music-0.54.0-alpha.1.zip` | `SD/` for the card and `PC/` for the Windows program | You are new or want the PC program too |
-| `DSi-Music-0.54.0-alpha.1-SD.zip` | Top-level `roms/` and `_dsimusic/` folders, guides and notices | You only need to update the card |
+| `DSi-Music-0.54.0-alpha.2.zip` | `SD/` for the card and `PC/` for the Windows program | You are new or want the PC program too |
+| `DSi-Music-0.54.0-alpha.2-SD.zip` | Top-level `roms/` and `_dsimusic/` folders, guides and notices | You only need to update the card |
 
 Neither ZIP contains music, personal settings or play history.
 
@@ -77,6 +79,12 @@ Older Wi-Fi or USB ROMs can stay on the card as backups. The new ROM opens every
 | Exit | Unlock, release all keys, then press START and SELECT together |
 
 Open **설정 → 조작 → 언어** and select **English**. From the player or file list, press START, X, X, A. Press A again to switch back to Korean.
+
+## Find a song and save a playlist on DSi
+
+Choose **X → Library → Rescan all**. Press **Y** in the library to type. The top screen shows up to four matches. Press **START** for the full list, then **A** to play. **X** changes language, **Y** deletes, and **L** or **R** moves the cursor.
+
+To save the current order, choose **Queue → X → Save M3U8**. Enter a name and press **START**. A blank name gets a number. If the name is taken, edit it and try again. Find your list under **Library → Playlists**.
 
 ## Changing the theme on the DSi
 

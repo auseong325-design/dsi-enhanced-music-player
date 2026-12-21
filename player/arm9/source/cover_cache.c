@@ -5,10 +5,12 @@
 #include "storage.h"
 #include "player.h"
 #include "config.h"
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -110,7 +112,8 @@ static void save(const char *path, uint32_t hash, const uint16_t *pixels)
         selected=load_index(fd);
     else if (errno==ENOENT)
     {
-        fd=open(path,O_CREAT|O_EXCL|O_RDWR,0644);
+        // ENOENT above is the lookup. libnds applies O_EXCL only with O_TRUNC.
+        fd=open(path,O_CREAT|O_EXCL|O_TRUNC|O_RDWR,0644);
         if (fd<0) return;
         created=true;
         memset(indexes,0,BASE);
@@ -163,4 +166,87 @@ bool cover_render(const art_src_t *src, uint16_t *out, int box, uint16_t bg)
     if (!art_decode(src,out,box,bg)) return false;
     if (!player_playing() && !player_loading()) save(path,hash,out);
     return true;
+}
+
+// art_find's cover names in its order. FAT compares names without case.
+static const char *const names[]={"cover.jpg","folder.jpg","front.jpg","album.jpg","cover.png",
+                                  "folder.png","front.png","album.png","cover.jpeg","folder.jpeg"};
+#define NAMES (sizeof(names)/sizeof(names[0]))
+
+// The last folder searched (path through its '/') and its cover ("" = none).
+static struct { char dir[256], cover[12]; } seen;
+
+void cover_forget(void)
+{
+    seen.dir[0]='\0';
+}
+
+// art_find for a cover file, in one pass over the folder: a lookup per name
+// reads the whole folder for every missing name, without art_yield.
+// 1 = found, 0 = none, -1 = interrupted by art_yield.
+static int cover_find(const char *path, art_src_t *src)
+{
+    const char *slash=strrchr(path,'/');
+    size_t n=slash ? (size_t)(slash-path+1) : 0;
+    if (strlen(path)>=sizeof(src->path)) return 0;
+    src->offset=src->size=0;
+    memcpy(src->path,path,n);
+    if (n && n<sizeof(seen.dir) && !strncmp(seen.dir,path,n) && !seen.dir[n])
+    {
+        strcpy(src->path+n,seen.cover);
+        return *seen.cover ? 1:0;
+    }
+    // "fat:/" is a volume; other folders open without the final '/'.
+    bool volume=n<2 || path[n-2]==':';
+    src->path[volume ? n : n-1]='\0';
+    DIR *d=opendir(n ? src->path : ".");
+    src->path[n]='\0';
+    if (n) src->path[n-1]='/';
+    if (!d) return 0;
+    char best[12]="";
+    unsigned rank=NAMES, bytes=0, count=0;
+    bool stopped=false;
+    struct dirent *e;
+    while (rank && bytes<COVER_DIR_BYTES && (e=readdir(d)))
+    {
+        bytes+=cover_dir_bytes(e->d_name);
+        if ((++count&15)==0 && art_yield && art_yield()) { stopped=true; break; }
+        size_t len=strlen(e->d_name);
+        if (e->d_type==DT_DIR || len>=sizeof(best) || n+len>=sizeof(src->path)) continue;
+        for (unsigned i=0;i<rank;i++)
+        {
+            if (strcasecmp(e->d_name,names[i])) continue;
+            // The name was just read, so this lookup reads no further.
+            struct stat st;
+            strcpy(src->path+n,e->d_name);
+            if (!stat(src->path,&st) && S_ISREG(st.st_mode) && st.st_size>0)
+            {
+                rank=i;
+                strcpy(best,e->d_name);
+            }
+            break;
+        }
+    }
+    closedir(d);
+    if (stopped) { art_last_error=-1; return -1; }
+    strcpy(src->path+n,best);
+    if (n && n<sizeof(seen.dir))
+    {
+        memcpy(seen.dir,path,n);
+        seen.dir[n]='\0';
+        strcpy(seen.cover,best);
+    }
+    return *best ? 1:0;
+}
+
+bool cover_load(const char *path, const track_info_t *info, uint16_t *out, int box, uint16_t bg)
+{
+    static art_src_t src;
+    art_last_error=0;
+    if (info && info->art_size && art_find(path,info,&src))
+    {
+        if (cover_render(&src,out,box,bg)) return true;
+        if (art_last_error==-1) return false;
+    }
+    return cover_find(path,&src)>0 && cover_render(&src,out,box,bg);
 }

@@ -14,7 +14,7 @@
     <AssemblyName>DSi-Music</AssemblyName>
     <RootNamespace>DsiMusic.Desktop</RootNamespace>
     <Product>DSi Music</Product>
-    <Version>0.54.0-alpha.1</Version>
+    <Version>0.54.0-alpha.2</Version>
     <Deterministic>true</Deterministic>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ArtPack>$(MSBuildProjectDirectory)\obj\Art</ArtPack>

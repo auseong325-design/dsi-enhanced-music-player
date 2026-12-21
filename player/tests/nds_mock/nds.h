@@ -77,6 +77,8 @@ enum { KEY_A=1, KEY_B=2, KEY_SELECT=4, KEY_START=8, KEY_RIGHT=16, KEY_LEFT=32,
        BATTERY_LEVEL_MASK=15, BATTERY_CHARGER_CONNECTED=16 };
 #define BUS_CLOCK 33513982u
 typedef struct { int px, py; } touchPosition;
+extern unsigned test_scanline;
+#define REG_VCOUNT test_scanline
 extern touchPosition test_touch;
 extern uint32_t test_power;
 extern volatile unsigned int prof_acc[];

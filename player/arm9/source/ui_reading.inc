@@ -1,6 +1,5 @@
 // Logical coordinates are 192 x 256 after turning the console. Only one
 // line is rendered offscreen at a time, including anti-aliased theme fonts.
-static uint16_t strip[16*256] __attribute__((aligned(4)));
 static void reading_blit(int screen,unsigned turn,int y,int size)
 {
     uint16_t *lcd=utext_fb(screen);

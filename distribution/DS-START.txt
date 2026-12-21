@@ -1,0 +1,45 @@
+DS Music 0.54.0-alpha.2  /  DS · DS Lite  /  공개 테스트판  /  Public alpha
+Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.
+RPSL 1.0  /  Source.zip  /  LICENSE.txt  /  NOTICE.txt
+
+DS와 DS Lite에서 음악 듣기
+
+  1. 메모리 카드의 파일을 PC에 백업하세요.
+  2. 압축을 풀고 roms/ds_music.nds 한 파일을 런처에서 실행할 수 있는 위치에 복사하세요.
+     글꼴과 네 가지 색상은 내장되어 있습니다. 음악은 카드의 Music 같은 폴더에 넣으세요.
+  3. 카드를 안전하게 제거한 뒤 기기에서 DS Music을 실행하세요.
+     홈브루에서 카드 파일을 읽고 쓸 수 있는 DLDI 드라이버가 필요합니다.
+     카트리지별 실기 호환성은 확인 중입니다. 펌웨어 변경은 필요 없습니다.
+
+  방향키로 곡을 고르고 A를 누르세요. 터치할 때는 선택한 줄을 다시 누르면 됩니다.
+  B 상위 폴더    START 일시정지·재생    X·Y 음량    L·R 이전·다음 곡    L·R 길게 탐색
+  SELECT를 누른 채 A 현재 곡 찾기, B 최상위, X 즐겨찾기, Y 색상, L 셔플, R 반복
+
+  이어 들을 때는 START로 먼저 일시정지하고 저장이 끝난 뒤 전원을 끄세요.
+  카드의 _dsmusic 폴더에 설정·이어 듣기·즐겨찾기를 저장합니다.
+  쓰기 중에 카드를 빼거나 전원을 끄지 마세요. 폴더에 파일이 많으면 앨범별로 나눠 두세요.
+  DS판에는 Wi-Fi와 USB가 없습니다. DSi용 dsi_music.nds와 함께 보관할 수 있습니다.
+
+Listening on a DS or DS Lite
+
+  1. Back up your card. Extract the ZIP and copy roms/ds_music.nds to a folder your
+     launcher can open. Fonts and four color schemes are built into the .nds file.
+  2. Put your MP3 and FLAC files in a folder such as Music. Eject the card safely.
+  3. Start DS Music using a homebrew launcher with a working DLDI storage driver.
+     At the root, open 설정 and press A on 언어 to select English.
+     Individual cartridges still need hardware tests. No firmware update is needed.
+
+  Use the D-pad and A or tap a selected row again to play. B goes up one folder.
+  START pauses or plays. X and Y adjust volume. Tap L or R to skip, hold to seek.
+  Hold SELECT and press A to locate the song, B to go to the root, X for favorites,
+  Y to change color, L to toggle shuffle or R to change repeat mode.
+
+  To save your position, press START to pause and let the write finish before powering off.
+  The player stores preferences, resume data and favorites in _dsmusic on the card.
+  Keep power on and the card inserted during writes. Split large folders by album.
+  This DS edition has no Wi-Fi or USB. You can keep dsi_music.nds on the same card.
+
+상세 조작 / Illustrated guide     DS-Music.md
+제작 도움 / Credits               CREDITS.md
+소스 / Corresponding source
+https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.2/Source.zip

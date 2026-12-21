@@ -2,6 +2,8 @@
 #include "library.h"
 #include "config.h"
 #include "storage.h"
+#include "keycaps.h"
+#include "browser.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -201,6 +203,83 @@ static void big(void)
     catalog_free();
 }
 
+// Keys, caret and the live search on the real catalog ("MP3 제목", 2 songs).
+static void keyboard_flow(int *budget)
+{
+    const library_view_t *v=library_view();
+    char saved[sizeof(v->query)];
+    snprintf(saved,sizeof(saved),"%s",v->query);
+    assert(library_type(CAP_LEFT)==LIB_OK && v->caret==3 && !v->composing);
+    assert(library_type(CAP_RIGHT)==LIB_OK && v->caret==6);
+    assert(library_type(CAP_RIGHT)==LIB_OK && v->caret==6);
+    // Dpad focus follows the drawn rows and wraps.
+    library_focus(0);
+    library_move(-1,0);
+    assert(v->key==9);
+    library_move(0,-1);
+    assert(v->key==CAP_OK);
+    library_move(0,1);
+    assert(v->key==8);  // the key under the centre of OK
+    library_focus(CAP_SHIFT);
+    library_move(0,1);
+    assert(v->key==CAP_LANGUAGE);
+    library_move(1,0);
+    assert(v->key==CAP_SYMBOL);
+    library_move(0,-1);
+    assert(v->key==32);
+    library_focus(CAP_SPACE);
+    library_move(0,-1);
+    assert(v->key==34);
+    library_move(0,-1);
+    assert(v->key==24);
+    library_move(0,-1);
+    library_move(0,-1);
+    assert(v->key==4);
+    library_move(0,-1);
+    assert(v->key==CAP_SPACE);
+    // Mixed text, symbols and shift: one-shot, then back to the letters.
+    assert(library_type(CAP_SYMBOL)==LIB_OK && v->keyboard==KBD_SYMBOL);
+    assert(library_type(CAP_SHIFT)==LIB_OK && library_type(14)==LIB_OK && !v->shifted);
+    assert(library_type(14)==LIB_OK && !strcmp(v->query,"ㅈㅁ<["));
+    assert(library_type(CAP_SYMBOL)==LIB_OK && v->keyboard==KBD_KO);
+    while(library_step()) assert((*budget)--);
+    assert(v->matches==0);
+    assert(library_type(CAP_DEL)==LIB_OK && library_type(CAP_DEL)==LIB_OK && !strcmp(v->query,"ㅈㅁ"));
+    // Compose 제 → 젬 → 제모: every state keeps "MP3 제목".
+    library_caret(3);
+    assert(v->caret==3 && !v->composing);
+    assert(library_type(CAP_DEL)==LIB_OK && !strcmp(v->query,"ㅁ") && !v->caret);
+    assert(library_type(CAP_DEL)==LIB_OK && !strcmp(v->query,"ㅁ"));
+    library_caret(99);
+    assert(v->caret==3 && library_type(CAP_DEL)==LIB_OK && !*v->query);
+    static const int jamo[]={11,19,20,25};    // ㅈ ㅔ ㅁ ㅗ
+    static const char *const shown[]={"ㅈ","제","젬","제모"};
+    for (int i=0;i<4;i++)
+    {
+        assert(library_type(jamo[i])==LIB_OK && !strcmp(v->query,shown[i]) && v->composing);
+        while(library_step()) assert((*budget)--);
+        assert(v->matches==1);
+    }
+    assert(library_type(CAP_SPACE)==LIB_OK && !v->composing);
+    while(library_step()) assert((*budget)--);
+    assert(v->matches==0);
+    for (int i=0;i<5;i++) assert(library_type(CAP_DEL)==LIB_OK);
+    assert(!*v->query);
+    // The search folds at most 48 letters: the 49th is refused, kept as is.
+    assert(library_type(CAP_LANGUAGE)==LIB_OK);
+    for (int i=0;i<48;i++) assert(library_type(20)==LIB_OK);
+    assert(library_type(20)==LIB_FULL && strlen(v->query)==48 && v->caret==48);
+    while(library_step()) assert((*budget)--);
+    while (*v->query) assert(library_type(CAP_DEL)==LIB_OK);
+    assert(library_type(CAP_LANGUAGE)==LIB_OK && v->keyboard==KBD_KO);
+    for (const char *p=saved; *p; p+=3)
+        for (int i=10;i<38;i++)
+            if (!strncmp(library_key(i),p,3)) { assert(library_type(i)==LIB_OK); break; }
+    assert(!strcmp(v->query,saved));
+    while(library_step()) assert((*budget)--);
+    assert(v->matches==1);
+}
+
 static void user_flow(void)
 {
     unlink("sd:/_dsimusic/favorites.dat");
@@ -215,11 +294,14 @@ static void user_flow(void)
     assert(library_select(0)==LIB_OK && library_view()->page==LIB_ALBUM);
     assert(library_view()->count==2 && !library_back() && !library_back());
     library_search();
-    assert(library_view()->page==LIB_KEYBOARD);
-    assert(library_select(8)==LIB_OK && library_select(4)==LIB_OK); // ㅈㅁ
+    assert(library_view()->page==LIB_KEYBOARD && library_view()->keyboard==KBD_KO && !library_view()->naming);
+    assert(library_select(11)==LIB_OK && library_select(20)==LIB_OK); // ㅈㅁ
+    assert(!strcmp(library_view()->query,"ㅈㅁ") && library_view()->caret==6 && library_view()->composing);
+    assert(library_view()->key==20);
     while(library_step()) assert(budget--);
     assert(library_view()->matches==1);
-    assert(library_select(35)==LIB_OK && library_view()->count==1);
+    keyboard_flow(&budget);
+    assert(library_type(CAP_OK)==LIB_OK && library_view()->count==1 && !library_view()->composing);
     int count=0;
     assert(!strcmp(library_row(0,&count),"MP3 제목"));
     song_t selected;
@@ -241,12 +323,28 @@ static void user_flow(void)
     collection_observe(&np);
     assert(collection_count(HISTORY)==2 && collection_save());
     assert(!library_back() && library_view()->page==LIB_KEYBOARD);
-    assert(library_select(34)==LIB_OK && !strcmp(library_view()->query,"ㅈ"));
-    assert(library_select(34)==LIB_OK && !*library_view()->query);
-    assert(library_select(32)==LIB_OK && !strcmp(library_key(0),"A"));
-    assert(library_select(0)==LIB_OK);
+    assert(library_type(CAP_DEL)==LIB_OK && !strcmp(library_view()->query,"ㅈ"));
+    assert(library_type(CAP_DEL)==LIB_OK && !*library_view()->query && !library_view()->caret);
+    assert(library_type(CAP_LANGUAGE)==LIB_OK && library_view()->keyboard==KBD_EN && !strcmp(library_key(10),"q"));
+    assert(library_select(20)==LIB_OK && !strcmp(library_view()->query,"a"));
     while(library_step()) assert(budget--);
     assert(library_view()->matches==2);
+    // A playlist name is typed over the search and leaves it as it was.
+    library_name();
+    const library_view_t *v=library_view();
+    assert(v->naming && v->page==LIB_KEYBOARD && !*v->query && !v->caret && !v->searching);
+    assert(library_type(10)==LIB_OK && library_type(CAP_SHIFT)==LIB_OK && v->shifted);
+    assert(library_type(11)==LIB_OK && !v->shifted && !strcmp(v->query,"ㅂㅉ"));
+    assert(library_type(CAP_OK)==LIB_NAME && v->naming && !v->composing);
+    while(library_step()) assert(budget--);
+    assert(v->naming && v->matches==2);
+    assert(library_back() && !v->naming && v->page==LIB_KEYBOARD && !strcmp(v->query,"a") && v->matches==2);
+    library_name();
+    library_home();
+    assert(!v->naming && v->page==LIB_HOME && !strcmp(v->query,"a"));
+    library_search();
+    assert(v->page==LIB_KEYBOARD && v->caret==1);
+    while(library_step()) assert(budget--);
     library_free();
     library_init();
     while(library_step()) assert(budget--);
@@ -262,9 +360,102 @@ static void user_flow(void)
     library_free();
 }
 
+// A DS and a DSi build sharing one card: the DS build writes <drive>/_dsmusic.
+// The DSi build hides it only at sd:/ and fat:/ roots, in any letter case, and
+// keeps a user's nested _dsmusic folders. The DS data itself is left alone.
+static const char *const ds_files[] = {
+    "sd:/_DSMusic/favorites.txt", "sd:/_DSMusic/held.flac", "fat:/_dsmusic/held.mp3",
+    "fat:/Music/_dsmusic/kept.flac", "sd:/Keep/_DSMUSIC/kept.mp3",
+};
+static const char *const ds_dirs[] = {
+    "sd:/_DSMusic", "fat:/_dsmusic", "fat:/Music/_dsmusic", "sd:/Keep/_DSMUSIC", "sd:/Keep",
+};
+
+static void ds_clean(void)
+{
+    for (unsigned i = 0; i < sizeof(ds_files) / sizeof(*ds_files); i++) unlink(ds_files[i]);
+    for (unsigned i = 0; i < sizeof(ds_dirs) / sizeof(*ds_dirs); i++) rmdir(ds_dirs[i]);
+}
+
+static void ds_copy(const char *from, const char *to)
+{
+    FILE *in = fopen(from, "rb"), *out = fopen(to, "wb");
+    assert(in && out);
+    char buf[4096];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), in)) > 0) assert(fwrite(buf, 1, n, out) == n);
+    assert(!fclose(in) && !fclose(out));
+}
+
+static int ds_listed(browser_t *b, const char *path, const char *name, bool dir)
+{
+    assert(browser_open(b, path));
+    int hits = 0;
+    for (int i = 0; i < b->count; i++)
+        if (!strcasecmp(b->entries[i].name, name)) { assert(b->entries[i].dir == dir); hits++; }
+    return hits;
+}
+
+static int ds_indexed(const char *part)
+{
+    int hits = 0;
+    for (int i = 0; i < catalog_count(); i++)
+        if (strstr(catalog_path(i), part)) hits++;
+    return hits;
+}
+
+static void ds_shared_card(void)
+{
+    ds_clean();
+    const char *dirs[] = { "sd:/_DSMusic", "fat:/_dsmusic", "fat:/Music/_dsmusic", "sd:/Keep", "sd:/Keep/_DSMUSIC" };
+    for (unsigned i = 0; i < sizeof(dirs) / sizeof(*dirs); i++) assert(!mkdir(dirs[i], 0777));
+    FILE *f = fopen("sd:/_DSMusic/favorites.txt", "wb");
+    assert(f && fputs("fat:/Music/2.mp3\n", f) >= 0 && !fclose(f));
+    ds_copy("sd:/a.flac", "sd:/_DSMusic/held.flac");
+    ds_copy("fat:/Music/2.mp3", "fat:/_dsmusic/held.mp3");
+    ds_copy("sd:/a.flac", "fat:/Music/_dsmusic/kept.flac");
+    ds_copy("sd:/b.mp3", "sd:/Keep/_DSMUSIC/kept.mp3");
+
+    browser_t b = {0};
+    assert(!ds_listed(&b, "sd:/", "_dsmusic", true) && !ds_listed(&b, "fat:/", "_dsmusic", true));
+    assert(!ds_listed(&b, "sd:/", "_dsimusic", true));
+    assert(ds_listed(&b, "sd:/", "Keep", true) == 1 && ds_listed(&b, "sd:/", "a.flac", false) == 1);
+    assert(ds_listed(&b, "fat:/", "Music", true) == 1);
+    assert(ds_listed(&b, "fat:/Music/", "_dsmusic", true) == 1);
+    assert(ds_listed(&b, "sd:/Keep", "_dsmusic", true) == 1);
+    // Opening the DS folder by path still works; it is only kept off the root list.
+    assert(ds_listed(&b, "sd:/_DSMusic", "held.flac", false) == 1);
+    browser_close(&b);
+
+    assert(catalog_start(""));
+    run();
+    assert(catalog_count() == 6 && catalog_status()->skipped == 1);
+    assert(!ds_indexed("held.") && ds_indexed("kept.") == 2);
+    assert(ds_indexed("fat:/Music/_dsmusic/kept.flac") == 1 && ds_indexed("sd:/Keep/_DSMUSIC/kept.mp3") == 1);
+    order_check();
+    assert(catalog_start("sd:/"));
+    run();
+    assert(catalog_count() == 3 && !ds_indexed("held.") && ds_indexed("kept.") == 1);
+    assert(catalog_start("fat:/"));
+    run();
+    assert(catalog_count() == 3 && !ds_indexed("held.") && ds_indexed("kept.") == 1);
+    // A scan rooted inside the DS folder is the user's explicit choice.
+    assert(catalog_start("fat:/_dsmusic/"));
+    run();
+    assert(catalog_count() == 1 && ds_indexed("held.mp3") == 1);
+    catalog_free();
+
+    struct stat st;
+    assert(!stat("sd:/_DSMusic/favorites.txt", &st) && st.st_size == 17);
+    assert(!stat("sd:/_DSMusic/held.flac", &st) && !stat("fat:/_dsmusic/held.mp3", &st));
+    ds_clean();
+    assert(stat("sd:/_DSMusic", &st) && stat("fat:/_dsmusic", &st) && stat("sd:/Keep", &st));
+}
+
 void catalog_tests(void)
 {
     assert(!chdir("build"));
+    ds_clean();
     config_set_root("sd:/");
     assert(catalog_start(""));
     run();
@@ -297,6 +488,7 @@ void catalog_tests(void)
     order_check();
     catalog_free();
     user_flow();
+    ds_shared_card();
     big();
     assert(!chdir(".."));
 }

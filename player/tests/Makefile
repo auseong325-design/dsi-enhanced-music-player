@@ -10,15 +10,16 @@ HELIX := $(wildcard ../codecs/helix/*.c) ../codecs/helix_host/polyphase.c
 DECODE := ../engine/dec_flac.c ../engine/dec_mp3.c ../engine/decoder.c ../engine/drflac_impl.c ../engine/cp949_table.c ../engine/art.c ../codecs/tjpgd/tjpgd.c
 
 .PHONY: all clean run
-all: $(BUILD)/test_analyzer $(BUILD)/test_resampler $(BUILD)/decode_file $(BUILD)/test_dsp $(BUILD)/test_spu $(BUILD)/test_eq $(BUILD)/test_eq_peak
+all: $(BUILD)/test_analyzer $(BUILD)/test_resampler $(BUILD)/decode_file $(BUILD)/test_dsp $(BUILD)/test_spu $(BUILD)/test_eq $(BUILD)/test_eq_peak $(BUILD)/test_typing
 
 $(BUILD):
 	mkdir -p $@
 
 # Route fortified glibc read calls through the test wrapper. The binary
 # still uses ASan and UBSan, and the production build is unaffected.
+# The open and stat wrappers model a libc that ignores O_EXCL, as libnds does.
 $(BUILD)/test_stream: Makefile test_stream.c ../arm9/source/storage.c ../arm9/source/storage.h | $(BUILD)
-	$(CC) $(CFLAGS) -I../arm9/source -fsanitize=address,undefined -fno-sanitize-recover=all -U_FORTIFY_SOURCE -Wl,--wrap=write,--wrap=read -o $@ $(filter %.c,$^)
+	$(CC) $(CFLAGS) -I../arm9/source -fsanitize=address,undefined -fno-sanitize-recover=all -U_FORTIFY_SOURCE -Wl,--wrap=write,--wrap=read,--wrap=open,--wrap=stat -o $@ $(filter %.c,$^)
 
 .PHONY: stream
 stream: $(BUILD)/test_stream
@@ -43,11 +44,20 @@ $(BUILD)/decode_file: decode_file.c $(ENGINE) $(DECODE) $(HELIX) $(QUEUE) | $(BU
 $(BUILD)/test_dsp: test_dsp.c ../teak/source/main.c teak_mock.h | $(BUILD)
 	$(CC) $(CFLAGS) -I. -o $@ test_dsp.c
 
+# Stylus keyboard editing, Hangul composition and the live search fold.
+$(BUILD)/test_typing: test_typing.c ../arm9/source/typing.c ../arm9/source/typing.h ../arm9/source/keycaps.h $(QUEUE) | $(BUILD)
+	$(CC) $(CFLAGS) -I../arm9/source -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -o $@ $(filter %.c %.a,$^)
+
+.PHONY: typing
+typing: $(BUILD)/test_typing
+	$(BUILD)/test_typing
+
 # The SPU backend of arm9/source/audio_out.c against a simulated SPU.
 $(BUILD)/test_spu: test_spu.c ../arm9/source/audio_out.c ../common/spu_ipc.h nds_mock/nds.h | $(BUILD)
 	$(CC) $(CFLAGS) -Wno-format -Wno-unused-function -Inds_mock -I../arm9/source -o $@ test_spu.c
 
 run: all
+	$(BUILD)/test_typing
 	$(BUILD)/test_dsp
 	$(BUILD)/test_analyzer
 	$(BUILD)/test_spu
@@ -63,7 +73,7 @@ clean:
 APP := ../arm9/source
 $(QUEUE): ../rust/queue/Cargo.toml ../rust/queue/Cargo.lock $(wildcard ../rust/queue/src/*.rs)
 	cd ../rust/queue && cargo +nightly-2026-12-04 build --release --locked
-CORE := $(APP)/catalog.c $(APP)/library.c $(APP)/collection.c $(APP)/player.c $(APP)/browser.c $(APP)/music_queue.c $(APP)/playlist.c $(APP)/session.c $(APP)/config.c $(APP)/storage.c $(APP)/lyrics.c \
+CORE := $(APP)/catalog.c $(APP)/library.c $(APP)/typing.c $(APP)/collection.c $(APP)/player.c $(APP)/browser.c $(APP)/music_queue.c $(APP)/playlist.c $(APP)/session.c $(APP)/config.c $(APP)/storage.c $(APP)/lyrics.c \
                       $(ENGINE) ../engine/eq.c ../engine/eq_tables.c $(DECODE) $(HELIX) $(QUEUE)
 CORE_HEADERS := $(wildcard $(APP)/*.h ../engine/*.h nds_mock/*.h *.h)
 $(BUILD)/test_player: $(CORE_HEADERS) test_player.c test_catalog.c $(CORE) | $(BUILD)

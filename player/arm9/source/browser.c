@@ -102,8 +102,11 @@ static bool list_folder(browser_t *b, const char *path, bool lists_only)
         struct dirent *e = readdir(d);
         if (!e) break;
         if (e->d_name[0] == '.') continue;
+        // _dsmusic is the DS build's data folder on a shared card. Only the
+        // drive root is reserved; a user's Music/_dsmusic still lists.
         if (strchr(b->cwd,'/')==b->cwd+strlen(b->cwd)-1 &&
             (!strcasecmp(e->d_name,"_dsimusic") || !strcasecmp(e->d_name,"_dsiplayer") ||
+             !strcasecmp(e->d_name,"_dsmusic") ||
              !strcasecmp(e->d_name,"System Volume Information"))) continue;
         if (lists_only && music_list_format(e->d_name)<0) continue;
         bool dir;

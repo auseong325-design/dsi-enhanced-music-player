@@ -16,6 +16,8 @@ void *store_read(const char *path, size_t cap, size_t *size, uint32_t expected);
 bool store_save_record(const char *path, const void *prefix, size_t first, const void *data,
                        size_t len, uint32_t keep, uint32_t *receipt);
 bool store_save(const char *path, const void *data, size_t len);
+// A new plain file. A taken name is never opened: false with errno EEXIST.
+// Every other failure leaves another errno and no file of this call.
 bool store_create(const char *path, const void *data, size_t len);
 // Locate the first free 4-digit suffix with one scan, then use O_EXCL.
 int store_first_number(const char *directory, const char *prefix, const char *extension);

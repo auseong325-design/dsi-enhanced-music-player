@@ -53,6 +53,7 @@ static char cwd[256] = "\x01";
 static int pos;             // 1/256 entries
 static int drag = FLOW_NO_DRAG;
 static bool dirty = true, shown, moving;
+static bool crowded;        // Opening a neighbour could read a large folder
 static uint16_t frame_color = 0xFFFF;
 static int side_shade = 24, gloss_alpha = 4;
 
@@ -279,6 +280,11 @@ bool flow_frame(const browser_t *br)
         pos = br->cursor * 256;
         drag = FLOW_NO_DRAG;
         dirty = true;
+        cover_forget();
+        unsigned bytes = 0;
+        for (int i = 0; i < br->count && bytes < COVER_DIR_BYTES; i++)
+            bytes += cover_dir_bytes(br->entries[i].name);
+        crowded = bytes >= COVER_DIR_BYTES;
     }
     int max = br->count > 0 ? (br->count - 1) * 256 : 0;
     int target = drag != FLOW_NO_DRAG ? drag : br->cursor * 256;
@@ -377,7 +383,7 @@ static int track_art(const char *path)
 {
     static track_info_t info;
     if (!decoder_supported(path) || !decoder_probe(path,&info)) return 0;
-    if (art_load(path,&info,cover,COVER_BOX,media_art_background(),cover_render)) return 1;
+    if (cover_load(path,&info,cover,COVER_BOX,media_art_background())) return 1;
     return art_last_error==-1 ? -1 : 0;
 }
 
@@ -387,14 +393,16 @@ static int folder_art(const char *dir)
     int len=snprintf(p,sizeof(p),"%s%s",dir,*dir && dir[strlen(dir)-1]=='/' ? "" : "/");
     if (len<=0 || len>=(int)sizeof(p)-1) return 0;
     strcpy(p+len,"x");
-    if (art_load(p,NULL,cover,COVER_BOX,media_art_background(),cover_render)) return 1;
+    if (cover_load(p,NULL,cover,COVER_BOX,media_art_background())) return 1;
     if (art_last_error==-1) return -1;
     DIR *d=opendir(dir);
     if (!d) return 0;
     int result=0, scanned=0;
+    unsigned bytes=0;
     struct dirent *e;
-    while ((e=readdir(d)))
+    while (bytes<COVER_DIR_BYTES && (e=readdir(d)))
     {
+        bytes+=cover_dir_bytes(e->d_name);
         if ((++scanned&31)==0 && art_yield && art_yield()) { result=-1; break; }
         if (*e->d_name=='.' || e->d_type==DT_DIR || !decoder_supported(e->d_name) ||
             strlen(e->d_name)>=sizeof(p)-len) continue;
@@ -431,7 +439,8 @@ void flow_work(const browser_t *br, bool neighbors)
         moving || drag!=FLOW_NO_DRAG) return;
     int c=br->cursor;
     static char path[512];
-    for (int k=0;k<=(neighbors?2*KEEP:0);k++)
+    // A large folder loads only the selected entry, as in economy mode.
+    for (int k=0;k<=(neighbors && !crowded ? 2*KEEP:0);k++)
     {
         int e=c+((k&1) ? (k+1)/2 : -(k/2));
         if (e<0 || e>=br->count || find_slot(e)>=0) continue;

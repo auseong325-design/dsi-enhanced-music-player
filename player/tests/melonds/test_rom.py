@@ -410,13 +410,14 @@ def restart(mode):
     config = card.config()
     assert config["path"] == f"{card.label}:/A.mp3" and 3200 < int(config["pos_ms"]) < 4500
     # Start another emulator process on the same saved card. Search with the
-    # touchscreen initial ㄷ, then choose the single result using A.
+    # touchscreen initial ㄷ (keycap 12, pressed on release), then choose the
+    # single result using A.
     s = Sequence(1070)
     for f, key in [(150, A), (316, B), (370, X), (400, DOWN), (426, DOWN),
                    (453, DOWN), (480, A), (633, Y), (758, START), (822, A)]:
         s.press(f, key)
     s.touch(550, 100, 176)
-    s.touch(699, 76, 60)
+    s.touch(699, 65, 89)
     card.run("second", s, {123: "resume", 600: "library", 743: "search",
                             796: "result", 970: "selected"})
     card.silence(60, 149)
@@ -427,6 +428,60 @@ def restart(mode):
     assert config2["path"] == f"{card.label}:/B.flac" and int(config2["queue_crc"])
     print(f"{mode} restart PASS: 4 CRC matches {card.crc}, saved at {config['pos_ms']} ms, "
           "paused, scan, Hangul search, one FLAC result")
+
+
+def playlist_names(mode):
+    # A typed playlist name that FAT resolves to an existing file is refused.
+    # The PC-made file stays byte-identical and the corrected name is a new
+    # file. Slot: English keys, "sum 1" against "SUM 1.m3u8" (FAT ignores
+    # letter case). SD: Hangul, the identical name.
+    english = mode == "slot"
+    if not Path("names.flac").exists():
+        make_song("names.flac", 44100, 31, "0.15*sin(2*PI*997*t)", "0.10*sin(2*PI*1499*t)", "Summer")
+    card = Card(mode, "names", song="names.flac")
+    titles = ["Summer Wave", "Summer Train", "Sounds of Summer"] if english else ["여름 소풍", "여름밤 라디오", "너의 여름"]
+    for letter, title in zip("ABC", titles):
+        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", "names.flac", "-c:a", "copy",
+                        "-metadata", "title=" + title, str(card.root / f"{letter}.flac")], check=True)
+    songs = {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in card.root.glob("*.flac")}
+    cfg = (f"theme_id={'soda' if english else 'folder'}\nenglish={int(english)}\n"
+           "volume=-6\nheadroom=1\nidle=0\neffects=0\n").encode()
+    (card.root / "_dsimusic.cfg").write_bytes(f"#DSM1 {len(cfg):08X} {zlib.crc32(cfg):08X}\n".encode() + cfg)
+    theirs = b"#EXTM3U\n#Original user playlist\nkeep.mp3\n"
+    original = card.data / ("SUM 1.m3u8" if english else "여름 1.m3u8")
+    original.write_bytes(theirs)
+    created = "sum 2.m3u8" if english else "여름 2.m3u8"
+    # Library, scan, search by stylus, queue the matches, then Save M3U8.
+    s = Sequence(1560)
+    for f, key in [(90, X), (123, UP), (157, A), (400, Y), (591, START), (675, A),
+                   (923, X), (962, DOWN), (994, DOWN), (1035, RIGHT), (1070, A)]:
+        s.press(f, key)
+    s.touch(245, 97, 176)
+    word = [(40, 116), (165, 89), (202, 144)] if english else [(65, 116), (165, 89), (90, 116), (202, 144), (15, 116)]
+    for n, key in enumerate(word):
+        s.touch(470 + 17*n, *key)
+    s.touch(848, 160, 10)
+    for n, key in enumerate(word):
+        s.touch(1140 + 15*n, *key)
+    s.touch(1222, 113, 173)     # space
+    s.touch(1234, 15, 64)       # 1
+    s.touch(1266, 226, 173)     # save: the name is taken and stays on the keyboard
+    s.press(1340, Y)            # erase the 1
+    s.touch(1370, 40, 64)       # 2
+    s.touch(1410, 226, 173)     # save
+    card.run("names", s, {1310: "taken", 1500: "renamed"})
+    lists = sorted(p.name for p in card.data.rglob("*.m3u8"))
+    assert original.read_bytes() == theirs, (lists, original.read_bytes()[:60])
+    assert lists == sorted([original.name, created]), lists
+    text = (card.data / created).read_text("utf-8-sig")
+    paths = sorted(line for line in text.splitlines() if line and not line.startswith("#"))
+    assert paths == [f"{card.label}:/{letter}.flac" for letter in "ABC"] and text.count("#EXTINF:") == 3, text
+    assert not list(card.data.rglob("*.tmp")) and not list(card.data.rglob("*.part"))
+    for file, digest in songs.items():
+        assert hashlib.sha256(file.read_bytes()).hexdigest() == digest, file
+    gap = card.signal(758, 1500, [997, 1499])
+    print(f"{mode} playlist names PASS: existing {original.name} kept byte-identical, typed duplicate refused, "
+          f"{created} saved with 3 tracks, audio gap {gap} samples")
 
 
 def pack_image(name, entry, with_alpha=False):
@@ -744,22 +799,105 @@ def sound_test(mode):
     print(f"{mode} chimes PASS: {len(scores)} ROM clips, min correlation {min(scores):.4f}, equal L/R")
 
 
-def check_mix_clock(a, b):
-    # ReadOutput drains after a VBlank. As in display_load(), a sample can
-    # land on either side of the frame boundary. Only a single-sample
-    # displacement that disappears on the next frame is allowed. No PCM is
-    # removed or time-shifted and the final sample counts must be identical.
-    assert a.shape == b.shape and len(a) and a[-1] == b[-1], "mix length"
-    delta = np.abs(a - b)
-    assert delta.max() <= 1, ("mix boundary", delta.max())
-    assert not np.any(delta[1:] & delta[:-1]), "persistent sample offset"
-    return int(np.count_nonzero(delta))
+# Displaced VBlank boundaries tolerated between two runs of one sequence.
+MIX_BOUNDARY_LIMIT = 8
+
+
+def check_mix_clock(a, b, limit=MIX_BOUNDARY_LIMIT):
+    """Indices of VBlank boundaries that differ by one sample between two runs.
+
+    ReadOutput drains after a VBlank. As in display_load(), a sample can
+    land on either side of the frame boundary. Only that is allowed: a
+    boundary one sample early or late whose neighbours, before and after,
+    agree again. Equal frame counts, first and final totals are required, so
+    no PCM is added, removed or allowed to drift. Two neighbouring displaced
+    boundaries, a larger step or more than `limit` of them fail.
+    """
+    a = np.asarray(a, dtype=np.int64)
+    b = np.asarray(b, dtype=np.int64)
+    assert a.ndim == b.ndim == 1 and a.shape == b.shape and len(a) >= 2, ("mix frame count", a.shape, b.shape)
+    assert a[0] == b[0] and a[-1] == b[-1], ("mix length", int(a[0]), int(b[0]), int(a[-1]), int(b[-1]))
+    delta = a - b
+    moved = np.flatnonzero(delta)
+    worst = int(np.abs(delta).max())
+    assert worst <= 1, ("mix boundary beyond one sample", worst, moved[:8].tolist())
+    # The ends agree, so every displaced boundary has two neighbours.
+    adjacent = np.flatnonzero((delta[1:] != 0) & (delta[:-1] != 0))
+    assert not len(adjacent), ("persistent sample offset", adjacent[:8].tolist())
+    assert len(moved) <= limit, ("too many displaced boundaries", len(moved), limit, moved[:16].tolist())
+    return moved
+
+
+def check_mix_alignment(a, b, centres, cues, span=400):
+    """The PCM itself is aligned sample for sample around each moved boundary.
+
+    Lag 0 must fit at least as well as a shift of up to two samples. Without
+    a cue in the window the two runs must be identical there.
+    """
+    assert a.shape == b.shape and cues.shape == a.shape[:1], (a.shape, b.shape, cues.shape)
+    lags = (-2, -1, 1, 2)
+    for centre in centres:
+        lo, hi = int(centre) - span, int(centre) + span
+        assert lo >= 2 and hi + 2 <= len(a), ("boundary too close to the end", centre)
+        x = a[lo:hi].astype(np.int64)
+        error = {lag: int(np.abs(x - b[lo + lag:hi + lag]).sum()) for lag in (0, *lags)}
+        assert error[0] <= min(error[lag] for lag in lags), ("PCM shifted at boundary", centre, error)
+        if not cues[lo:hi].any():
+            assert error[0] == 0, ("PCM differs at boundary", centre, error[0])
+
+
+def check_mix_rules():
+    """Short synthetic cases for the boundary and alignment checks."""
+    def rejected(check, *args, **kwargs):
+        try:
+            check(*args, **kwargs)
+        except AssertionError:
+            return True
+        return False
+
+    base = np.arange(0, 12 * 800 + 1, 800)
+    one = base.copy()
+    one[5] -= 1
+    late = base.copy()
+    late[5] += 1
+    assert check_mix_clock(one, base).tolist() == [5] and check_mix_clock(base, late).tolist() == [5]
+    assert check_mix_clock(base, base).tolist() == []
+    spaced = base.copy()
+    spaced[[2, 4, 6]] += 1
+    assert check_mix_clock(spaced, base, limit=3).tolist() == [2, 4, 6]
+    two = base.copy()
+    two[5] += 2
+    drift = base.copy()
+    drift[5:7] -= 1                             # not restored at the next VBlank
+    accumulated = base.copy()
+    accumulated[5:] -= 1                        # also changes the final total
+    longer = base.copy()
+    longer[-1] += 1
+    first = base.copy()
+    first[0] += 1
+    for case in (two, drift, accumulated, longer, first, base[:-1]):
+        assert rejected(check_mix_clock, case, base), case.tolist()
+    assert rejected(check_mix_clock, spaced, base, limit=2)
+
+    t = np.arange(base[-1])
+    pcm = np.stack([20000 * np.sin(t * 0.07), 15000 * np.sin(t * 0.11)], axis=1).astype(np.int16)
+    quiet = np.zeros(len(pcm), dtype=bool)
+    check_mix_alignment(pcm, pcm.copy(), [one[5]], quiet)
+    cue = pcm.copy()
+    cue[3600:4400] += (1500 * np.sin(t[3600:4400] * 0.5)).astype(np.int16)[:, None]
+    marked = quiet.copy()
+    marked[3600:4400] = True
+    check_mix_alignment(cue, pcm, [4000], marked)
+    assert rejected(check_mix_alignment, np.roll(pcm, 1, axis=0), pcm, [4000], quiet)
+    assert rejected(check_mix_alignment, np.roll(cue, 1, axis=0), pcm, [4000], marked)
+    assert rejected(check_mix_alignment, cue, pcm, [4000], quiet)   # a change outside a cue window
 
 
 def mix_test(mode):
     # The ARM9 clipping counter only sees music. Check the final SPU mix
     # against a matching run whose effects are silent during playback.
     from chimes import bank
+    check_mix_rules()
     first = 425
     end = first + 144*len(THEMES)
     cards = []
@@ -782,8 +920,8 @@ def mix_test(mode):
             "1", "0", THEMES[-1], level), cfg
         cards.append(card)
     active, quiet = cards
-    boundaries = check_mix_clock(active.frames, quiet.frames)
-    assert active.pcm.shape == quiet.pcm.shape
+    moved = check_mix_clock(active.frames, quiet.frames)
+    assert active.pcm.shape == quiet.pcm.shape and len(active.pcm) == active.frames[-1]
     frames = active.frames
     # Promote before subtracting so a clipped endpoint cannot wrap.
     residual = active.pcm.astype(np.int32) - quiet.pcm
@@ -797,7 +935,12 @@ def mix_test(mode):
             f = first + 144*i + offset
             outside[frames[f-1]:frames[f + (28 if offset == 0 else 21)]] = False
     assert not np.any(residual[outside]), (mode, "PCM changed outside effect windows")
-    print(f"{mode} mix clock: {boundaries} single-sample boundaries, "
+    # The sample that changed sides belongs to the same PCM position in both
+    # runs: check the columns around it, including boundaries in cue windows.
+    check_mix_alignment(active.pcm, quiet.pcm, frames[moved], ~outside)
+    shown = ", ".join(f"VBlank {int(f)} {int(active.frames[f] - quiet.frames[f]):+d}" for f in moved)
+    print(f"{mode} mix clock: {len(moved)} single-sample boundaries restored at the next VBlank"
+          f"{' (' + shown + ')' if shown else ''}, {len(active.pcm)} stereo samples in both runs, "
           f"{outside.sum()} identical stereo samples outside cue windows")
     peak, mixed = [abs(c.pcm[frames[260]:].astype(np.int32)).max() for c in (quiet, active)]
     assert 28000 < peak < mixed < 32767, (peak, mixed)
@@ -1042,6 +1185,7 @@ if __name__ == "__main__":
         transport(device)
         restart(device)
         if TEST_MODE == "spu":
+            playlist_names(device)
             context_menus(device)
             media_viewer(device)
             native_media(device)

@@ -413,6 +413,10 @@ static bool read_step(void)
     }
     if (e->d_name[0]=='.' || !strcasecmp(e->d_name, "_dsimusic") ||
         !strcasecmp(e->d_name, "_dsiplayer") || !strcasecmp(e->d_name, "System Volume Information")) return true;
+    // The DS build keeps its data in <drive>/_dsmusic on a shared card. Skip
+    // it only at a drive root, so a user's Music/_dsmusic is still indexed.
+    if (!strcasecmp(e->d_name, "_dsmusic") && (!strcmp(job.dir_path, "sd:/") || !strcmp(job.dir_path, "fat:/")))
+        return true;
     int n = snprintf(job.file, sizeof(job.file), "%s%s", job.dir_path, e->d_name);
     if (n < 0 || (size_t)n >= sizeof(job.file)) { status.skipped++; return true; }
     bool dir = e->d_type == DT_DIR;

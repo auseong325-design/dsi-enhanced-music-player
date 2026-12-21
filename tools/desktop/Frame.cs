@@ -96,7 +96,7 @@ internal sealed partial class StudioForm
                     R(width - 217, y + 1, 100, 25), s.Ink, 12, true);
             c.Hit("go.pair", T("연결 설정", "Connection setup"), R(width - 217, y + 1, 100, 25), () => DevicePage(false));
         }
-        c.Right("0.54 α1", R(width - 111, y + 1, 91, 25), s.Subtle, 11, true, "Tahoma");
+        c.Right("0.54 α2", R(width - 111, y + 1, 91, 25), s.Subtle, 11, true, "Tahoma");
         for (int i = 0; i < 3; i++) c.Line(width - 6 - i * 4, height - 4, width - 4, height - 6 - i * 4, s.Edge);
     }
 }
