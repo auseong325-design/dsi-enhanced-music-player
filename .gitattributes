@@ -1,0 +1,19 @@
+* -text
+*.sh text eol=lf
+*.py text eol=lf
+*.ps1 text eol=crlf
+*.png binary
+*.gif binary
+*.bin binary
+/player/codecs/** -whitespace
+/player/fonts/*-OFL.txt -whitespace
+/distribution/licenses/** -whitespace
+/scripts/notices/** -whitespace
+
+/LICENSE -text -whitespace
+*.cmd text eol=crlf
+/player/codecs/** linguist-vendored
+/player/codecs/kjmp2/mp2.c -linguist-vendored
+/player/engine/*_table*.c linguist-generated
+/player/arm9/source/*.inc linguist-language=C
+/player/tests/*.inc linguist-language=C

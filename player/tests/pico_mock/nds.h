@@ -1,0 +1,74 @@
+#pragma once
+#include <stdint.h>
+#include <stdbool.h>
+typedef uint32_t u32;
+#define FIFO_USER_02 9
+#define SCFG_MC_EJECTED 1
+#define SCFG_MC_PWR_MASK 12
+#define SCFG_MC_PWR_ON 8
+extern unsigned REG_SCFG_MC;
+void swiWaitForVBlank(void);
+bool fifoSendValue32(unsigned id, uint32_t value);
+
+#ifdef ARM7
+#define TIMER_CASCADE 4
+#define TIMER_DIV_64 1
+#define TIMER_ENABLE 128
+extern uint16_t timer_data[4],timer_cr[4];
+#define TIMER_CR(i) timer_cr[i]
+#define TIMER_DATA(i) timer_data[i]
+#define IRQ_CARD_LINE (1u<<20)
+#define IRQ_VBLANK 1
+#define IRQ_RECV_FIFO (1u<<18)
+#define INTRWAIT_KEEP_FLAGS 0
+#define CARD_SPI_ENABLE (1u<<13)
+#define CARD_IRQ (1u<<14)
+#define CARD_ENABLE (1u<<15)
+#define CARD_nRESET (1u<<29)
+#define CARD_SEC_CMD (1u<<22)
+#define CARD_SEC_EN (1u<<14)
+#define CARD_SEC_DAT (1u<<13)
+#define CARD_BUSY (1u<<31)
+#define CARD_ACTIVATE CARD_BUSY
+#define CARD_WR (1u<<30)
+#define CARD_DATA_READY (1u<<23)
+#define CARD_BLK_SIZE(n) ((n)<<24)
+#define CARD_DELAY2(n) ((n)<<16)
+#define DMA_ENABLE (1u<<31)
+#define DMA_BUSY DMA_ENABLE
+#define DMA_START_CARD (2u<<28)
+#define DMA_32_BIT (1u<<26)
+#define DMA_REPEAT (1u<<25)
+#define DMA_SRC_FIX (1u<<24)
+#define DMA_DST_FIX (1u<<22)
+extern uintptr_t dma_src[4],dma_dest[4];
+extern uint32_t dma_cr[4];
+extern uint8_t REG_CARD_COMMAND[8];
+extern uint16_t REG_AUXSPICNT;
+extern uint32_t REG_CARD_DATA_RD;
+uint32_t *mock_rom(void);
+#define REG_ROMCTRL (*mock_rom())
+#define REG_DMA_SRC(i) dma_src[i]
+#define REG_DMA_DEST(i) dma_dest[i]
+#define REG_DMA_CR(i) dma_cr[i]
+void irqSet(unsigned irq,void (*fn)(void));
+void irqEnable(unsigned irq);
+void irqDisable(unsigned irq);
+void swiIntrWait(unsigned mode,unsigned flags);
+void fifoSetValue32Handler(unsigned id,void (*fn)(u32,void*),void *context);
+static inline int enterCriticalSection(void) { return 0; }
+static inline void leaveCriticalSection(int s) { (void)s; }
+#else
+#define KEY_A 1
+#define KEY_B 2
+#define KEY_SELECT (1u<<2)
+#define KEY_R (1u<<8)
+#define KEY_Y (1u<<11)
+#define KEY_X (1u<<10)
+#define BUS_OWNER_ARM7 false
+void sysSetCardOwner(bool owner);
+void scanKeys(void);
+unsigned keysHeld(void);
+bool fifoCheckValue32(unsigned id);
+uint32_t fifoGetValue32(unsigned id);
+#endif

@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- The local MP3/FLAC preview uses Windows MediaPlayer on the UI thread. -->
+    <UseWPF>true</UseWPF>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <DebugType>none</DebugType>
+    <AssemblyName>DSi-Music</AssemblyName>
+    <RootNamespace>DsiMusic.Desktop</RootNamespace>
+    <Product>DSi Music</Product>
+    <Version>0.53.0</Version>
+    <Deterministic>true</Deterministic>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <ArtPack>$(MSBuildProjectDirectory)\obj\Art</ArtPack>
+    <ApplicationIcon>$(ArtPack)\cover.ico</ApplicationIcon>
+    <MusicRoot Condition="'$(MusicRoot)' == ''">$(MSBuildProjectDirectory)\..\..\artifacts\music</MusicRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <Using Include="System.IO" />
+    <Compile Include="..\wifi\DeviceLink.cs;..\wifi\IDeviceLink.cs;..\wifi\Pairing.cs;..\wifi\Wire.cs" LinkBase="WiFi" />
+    <ProjectReference Include="usb\Usb.csproj" />
+    <ProjectReference Include="converter\Converter.csproj" />
+    <EmbeddedResource Include="$(ArtPack)\packs.zip" LogicalName="DSiMusic.Packs" />
+    <EmbeddedResource Include="$(ArtPack)\cover.ico" LogicalName="DSiMusic.Icon" />
+    <InternalsVisibleTo Include="DesktopTests" />
+  </ItemGroup>
+  <Target Name="OriginalThemes" BeforeTargets="PrepareForBuild"
+          Inputs="../../scripts/desktop_assets.py;../../player/tools/chimes.py;../../player/tools/themes.txt;$(MusicRoot)\player-files.sha256"
+          Outputs="$(ArtPack)\packs.zip;$(ArtPack)\cover.ico">
+    <Exec Command="python -X utf8 ../../scripts/desktop_assets.py &quot;$(ArtPack)&quot; --music &quot;$(MusicRoot)&quot;" />
+  </Target>
+</Project>

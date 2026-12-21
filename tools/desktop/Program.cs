@@ -1,0 +1,120 @@
+using DsiMusic.Wifi;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace DsiMusic.Desktop;
+
+internal enum Sheet { Music, Send, Receive, Convert, Devices, Themes }
+internal enum Source { Local, Wifi, Usb }
+internal sealed class Preferences
+{
+    public string Theme { get; set; } = "crystal";
+    public bool Sound { get; set; } = true;
+    public bool Motion { get; set; } = true;
+    public int Volume { get; set; } = 30;
+    public int UsbVolume { get; set; } = 25;
+    public bool English { get; set; }
+    public Sheet LastPage { get; set; } = Sheet.Themes;
+    public string Inbox { get; set; } = "";
+    public string Export { get; set; } = "";
+    public string Preset { get; set; } = "balanced";
+    public int Minutes { get; set; } = 20;
+    public int Width { get; set; }
+    public int Height { get; set; }
+
+    public static Preferences Read(string? path)
+    {
+        if (path == null) return new();
+        try
+        {
+            var file = new FileInfo(path);
+            if (!file.Exists || file.Length > 32768) return new();
+            var p = JsonSerializer.Deserialize<Preferences>(File.ReadAllBytes(path)) ?? new();
+            p.Theme ??= "crystal";
+            p.Inbox ??= "";
+            p.Export ??= "";
+            p.Preset ??= "balanced";
+            if (!Enum.IsDefined(p.LastPage)) p.LastPage = Sheet.Themes;
+            p.Minutes = Math.Clamp(p.Minutes, 1, 20);
+            p.Volume = Math.Clamp(p.Volume, 0, 100);
+            p.UsbVolume = Math.Clamp(p.UsbVolume, 0, 100);
+            return p;
+        }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return new(); }
+    }
+
+    public bool Write(string? path)
+    {
+        if (path == null) return true;
+        string pending = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            using (var output = new FileStream(pending, FileMode.CreateNew, FileAccess.Write))
+            {
+                JsonSerializer.Serialize(output, this);
+                output.Flush(true);
+            }
+            File.Move(pending, path, true);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            try { File.Delete(pending); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            return false;
+        }
+    }
+}
+
+internal static class Program
+{
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        bool command = args.Length > 0 && args[0].StartsWith("--", StringComparison.Ordinal);
+        try
+        {
+            if (args.Length == 2 && args[0] is "--pair-card" or "--check-card")
+            {
+                using var card = Identity.Pair(Identity.DefaultStore, args[1], checkOnly: args[0] == "--check-card");
+                return 0;
+            }
+            if (args is ["--convert", ..]) return ConvertCommand.Run(args);
+            if (args is ["--check-lan"]) return PrivateLan.List().Count > 0 ? 0 : 6;
+            if (args is ["--check-resources"])
+            {
+                ApplicationConfiguration.Initialize();
+                using var bank = new ThemeBank();
+                if (bank.Skins.Length != 14) return 7;
+                foreach (var skin in bank.Skins)
+                {
+                    bank.Set(skin.Id);
+                    if (skin.Cover.Width != 96 || skin["bot_play"].Width != 256 || skin["top_now"].Height != 192 ||
+                        skin["btn4_on"].Width != 58) return 7;
+                    foreach (var key in new[] { "move", "open", "apply", "back" })
+                        if (!bank.Read(skin.Id + "." + key + ".wav").AsSpan(0, 4).SequenceEqual("RIFF"u8)) return 7;
+                }
+                using var scratch = new DeviceLink(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".unused"));
+                using var test = new StudioForm(scratch, null, true);
+                using var capture = new Bitmap(test.Width, test.Height);
+                test.DrawToBitmap(capture, test.ClientRectangle);
+                return 0;
+            }
+            if (command) return 2;
+            ApplicationConfiguration.Initialize();
+            string settings = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                                         "DSiMusic", "Desktop", "settings.json");
+            using var link = new DeviceLink();
+            using var form = new StudioForm(link, settings);
+            if (args.Length > 0) form.Shown += (_, _) => form.Import(args);
+            System.Windows.Forms.Application.Run(form);
+            return 0;
+        }
+        catch (Exception error)
+        {
+            if (command) Console.Error.WriteLine(error.Message);
+            else MessageBox.Show(error.Message, "DSi Music", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return error switch { CryptographicException => 3, IOException => 4, UnauthorizedAccessException => 5, _ => 1 };
+        }
+    }
+}

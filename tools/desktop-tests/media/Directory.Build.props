@@ -1,0 +1,7 @@
+<Project>
+  <!-- Keep build output of this test out of the source tree. -->
+  <PropertyGroup>
+    <UseArtifactsOutput>true</UseArtifactsOutput>
+    <ArtifactsPath>$(MSBuildThisFileDirectory)..\..\..\.local\desktop-tests\media\build</ArtifactsPath>
+  </PropertyGroup>
+</Project>

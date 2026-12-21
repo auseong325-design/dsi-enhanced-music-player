@@ -1,0 +1,7 @@
+# Optional PC converter and Windows packaging, separate from the NDS build.
+imageio-ffmpeg==0.8.2
+defusedxml==0.7.1
+pillow==13.0.0
+# HEIC/HEIF input only: libheif joins phone grid tiles and keeps rotation and ICC.
+pillow-heif==1.9.0
+pypdfium2==5.15.2

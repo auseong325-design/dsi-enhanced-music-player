@@ -1,0 +1,30 @@
+BLOCKSDS ?= /opt/wonderful/thirdparty/blocksds/core
+SOURCEDIRS := arm7/source
+INCLUDEDIRS := common
+CFLAGS := -Wextra -Wno-unused-parameter
+LIBS := -lnds7
+ifeq ($(MUSIC_USB),1)
+SOURCEDIRS += experiments/usb/arm7
+DEFINES += -DMUSIC_USB
+INCLUDEDIRS += experiments/usb build
+CFLAGS += -fstack-usage
+endif
+ifeq ($(MUSIC_WIFI),1)
+SOURCEDIRS += experiments/wifi/arm7
+INCLUDEDIRS += experiments/wifi
+DEFINES += -DMUSIC_WIFI
+LIBDIRS += $(BLOCKSDS)/libs/dswifi
+LIBS := -ldswifi7 -lnds7
+CFLAGS += -fstack-usage
+LDFLAGS += -Wl,--wrap=Wifi_AccessPointAdd,--wrap=Wifi_NTR_GetWfcSettings
+endif
+include $(BLOCKSDS)/sys/default_makefiles/rom_arm9arm7teak/Makefile.arm7
+
+# Keep the link independent of find(1) order on DrvFS and Git archives.
+OBJS := $(sort $(OBJS_ASSETS)) $(sort $(OBJS_SOURCES))
+
+ifeq ($(MUSIC_USB),1)
+build/arm7/experiments/usb/arm7/mirror.arm.c.o: build/usb_taps.h
+build/usb_taps.h: experiments/usb/gen_taps.py
+	python3 $<
+endif

@@ -1,0 +1,48 @@
+BLOCKSDS ?= /opt/wonderful/thirdparty/blocksds/core
+# Keep the legacy desktop subdirectories out of BlocksDS recursive discovery.
+SOURCES_C := $(filter-out arm9/source/net.c arm9/source/sfx.c,$(wildcard arm9/source/*.c))
+SOURCEDIRS := engine codecs/helix codecs/helix_arm codecs/drflac codecs/tjpgd codecs/helix_aac codecs/h264bsd codecs/plmpeg codecs/kjmp2 codecs/vpx codecs/opus codecs/tremor
+INCLUDEDIRS := codecs/vpx arm9/source common build engine codecs/helix codecs/drflac codecs/tjpgd
+BINDIRS := arm9/data
+# ARM (not Thumb) code everywhere: the decoders and resampler are multiply
+# heavy, and Helix's inline assembly (SMULL) needs ARM state.
+# -DARM selects Helix's ARM/GCC paths.
+DEFINES := -DARM
+ifeq ($(MUSIC_TEAK),1)
+DEFINES += -DMUSIC_TEAK
+INCLUDEDIRS += experiments/teak
+SOURCES_C += experiments/teak/board.c experiments/teak/scope.c
+endif
+ifeq ($(MUSIC_USB),1)
+DEFINES += -DMUSIC_USB
+INCLUDEDIRS += experiments/usb
+SOURCES_C += $(wildcard experiments/usb/arm9/*.c)
+LDFLAGS += -Wl,--wrap=dldiGetInternal
+endif
+CFLAGS := -marm -O2 -fstack-usage -std=gnu11 -fwrapv -fno-strict-aliasing -Wextra -Wno-unused-parameter -Wno-sign-compare
+QUEUE_LIB := rust/queue/target/armv5te-none-eabi/release/libmusic_queue.a
+LIBS := $(QUEUE_LIB) -lnds9
+ifeq ($(MUSIC_WIFI),1)
+DEFINES += -DMUSIC_WIFI
+INCLUDEDIRS += experiments/wifi build/tls/include
+LIBDIRS += $(BLOCKSDS)/libs/dswifi
+SOURCES_C += $(wildcard experiments/wifi/*.c)
+LIBS := $(QUEUE_LIB) -lnds9 $(addprefix build/tls/library/lib,dswifi9-twl.a mbedtls-twl.a mbedx509-twl.a mbedcrypto-twl.a)
+endif
+include $(BLOCKSDS)/sys/default_makefiles/rom_arm9arm7teak/Makefile.arm9
+
+# BlocksDS discovers objects with find. Its directory order varies between
+# WSL mounts and a fresh Git archive, shifting code and embedded font addresses.
+OBJS := $(sort $(OBJS_ASSETS)) $(sort $(OBJS_SOURCES))
+
+$(ELF): $(QUEUE_LIB)
+$(QUEUE_LIB): rust/queue/Cargo.toml rust/queue/Cargo.lock $(wildcard rust/queue/src/*.rs)
+	cd rust/queue && cargo +nightly-2026-12-04 build --locked -Z build-std=core --release --target armv5te-none-eabi
+
+# Keep fixed-point decoder configuration local to the matching library.
+build/arm9/codecs/tremor/%.o: CFLAGS += -Icodecs/tremor -D_ARM_ASSEM_
+build/arm9/codecs/opus/%.o: CFLAGS += -include codecs/opus/dsi_opus.h $(addprefix -Icodecs/opus/,include celt silk silk/fixed src)
+
+build/arm9/arm9/source/effects.c.o: build/chimes.h
+build/chimes.h: tools/chimes.py tools/themes.txt
+	python3 $< $@

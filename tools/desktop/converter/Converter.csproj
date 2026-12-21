@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Optional converter is installed separately on this PC. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>DSiMusic.Converter</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <DebugType>none</DebugType>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <MusicRoot Condition="'$(MusicRoot)' == ''">$(MSBuildProjectDirectory)\..\..\..\artifacts\music</MusicRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DSi-Music" />
+    <InternalsVisibleTo Include="DesktopTests" />
+  </ItemGroup>
+</Project>

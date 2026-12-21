@@ -1,0 +1,11 @@
+BLOCKSDS ?= /opt/wonderful/thirdparty/blocksds/core
+INCLUDEDIRS := common
+CFLAGS := -Wextra -Werror
+ifeq ($(MUSIC_TEAK),1)
+SOURCEDIRS := experiments/teak/dsp
+INCLUDEDIRS += experiments/teak teak/source engine
+endif
+include $(BLOCKSDS)/sys/default_makefiles/rom_arm9arm7teak/Makefile.teak
+
+# Keep the link independent of find(1) order on DrvFS and Git archives.
+OBJS := $(sort $(OBJS_ASSETS)) $(sort $(OBJS_SOURCES))

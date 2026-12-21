@@ -1,0 +1,32 @@
+DSi Music 0.53.0-dev.2  |  Development preview  |  개발 중인 시험판
+Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.
+
+Source and license
+The original DSi Music handheld program in this distribution is offered at
+no charge under the RealNetworks Public Source License 1.0 (RPSL). See
+LICENSE.txt in the binary package or LICENSE at the root of the source.
+The complete player source, including the Helix port, its modifications,
+scripts and build instructions, accompanies this build as Source.zip.
+Download Source.zip alongside either installation package. If you distribute
+this build externally, make the corresponding source publicly available at
+no charge throughout deployment and for at least twelve months from first
+deployment, whichever is longer (RPSL sections 2.1 and 4).
+The integrated handheld work is subject to section 4 of the RPSL.
+Independent third-party components retain their own terms. Copyright
+notices and license texts are in licenses/ and in the source tree.
+Modified Helix files are marked with dates. Port changes include the ARM
+synthesis workspace, stream reset, section placement and AAC-LC integration.
+No RCSL grant or separate patent license is claimed.
+
+The Windows companion, independent PC helper scripts, manuals and original
+artwork are separate works. Permission is granted to run the companion,
+use the supplied artwork with DSi Music and read the documentation.
+This statement does not restrict rights granted under any component license.
+The screen fonts retain SIL OFL 1.1. The bundled .NET runtime has separate
+notices. Optional Python packages are obtained locally at user request.
+This preview is supplied without warranty. See the applicable license texts.
+
+본체용 자체 프로그램에는 RPSL 1.0을 적용합니다. 같은 릴리스의 Source.zip에서
+수정한 Helix 코드와 빌드 방법을 받을 수 있습니다. 설치 ZIP에는 LICENSE.txt와
+구성 요소별 고지가 있습니다. PC 앱과 설명서, 그림을 포함한 모든 자료에
+일괄적으로 RPSL을 적용하지 않습니다. 각 원저작자의 조건을 확인하세요.
