@@ -1,0 +1,9 @@
+The DSpico command mapping and event decoder in this experimental
+BlocksDS implementation follow the LNH team's DSpico USB examples.
+https://github.com/LNH-team/dspico-usb-examples/tree/651084bb756136e8740cef1ad73340005fd8d09c
+See LICENSE.dspico.txt for their Zlib notice.
+
+The interface, USB Audio Class 1.0 function, SPU mirror, clock correction,
+transfer pipeline and tests here are a separate implementation for DSi
+Music. They are not the original LNH examples or a firmware update.
+The development USB identifier is local to this prototype.

@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DSi Music · 테마와 조작</title>
+<style>
+:root {
+  color-scheme:light dark;
+  --sub:var(--muted-foreground,light-dark(#506070,#b1bccb));
+  --edge:var(--border,light-dark(#d1dae2,#434956));
+  --ink:var(--foreground,CanvasText);
+  --soft:var(--muted,light-dark(#eef3f6,#292f39));
+  --hot:var(--chart-2,light-dark(#007471,#4bd4bf));
+}
+* {box-sizing:border-box}
+body {margin:0;font:14px/1.5 var(--font-sans,system-ui,"Malgun Gothic",sans-serif);color:var(--ink);word-break:keep-all}
+main {max-width:728px;margin:auto}
+.viewer {display:grid;grid-template-columns:256px minmax(0,1fr);gap:clamp(12px,3.2vw,24px);align-items:center}
+figure {margin:0;min-width:0}
+img {display:block;width:256px;height:384px;max-width:100%;image-rendering:pixelated;outline:1px solid var(--edge);margin:auto}
+figcaption {display:flex;justify-content:space-between;align-items:center;margin:9px auto 0;max-width:256px}
+header, .line, .measure {display:flex;align-items:center;justify-content:space-between;gap:8px}
+small,.hint,.axis,figcaption {color:var(--sub);font-size:12px}
+h1,h2,p {margin:0}
+h1 {font-size:24px;letter-spacing:-.5px;font-weight:730;line-height:1.25}
+h2 {font-size:14px;font-weight:675}
+#note {min-height:3.1em;margin:7px 0 10px;font-size:13px;color:var(--sub)}
+button {font:inherit;font-size:13px;font-weight:540;color:var(--ink);border:1px solid var(--edge);border-radius:var(--radius,8px);background:transparent;cursor:pointer;min-height:34px;padding:6px 4px;line-height:1.25}
+button:disabled {cursor:default;opacity:.5}
+button:hover:not(:disabled),button:active {background:var(--soft)}
+button:focus-visible {outline:2px solid var(--ring,#258bbd);outline-offset:2px}
+button[aria-pressed=true] {border-color:var(--ink);box-shadow:inset 0 0 0 .5px currentColor;background:var(--soft);font-weight:700}
+#motion,#grid button,#audition,#language {font-size:12px;padding:5px 8px;min-height:30px;white-space:nowrap}
+#grid,.toolbar {display:flex;gap:4px}
+#language {border-color:var(--hot)}
+header {flex-wrap:wrap}
+html:lang(en) #note {word-break:normal;min-height:4.5em}
+html:lang(en) .hint {word-break:normal}
+html:lang(en) #views button,html:lang(en) #guide button {font-size:12px}
+#themes,#views,#guide,#sounds {display:grid;gap:6px;margin:6px 0 12px}
+#themes {grid-template-columns:repeat(3,minmax(0,1fr))}
+#themes button {display:flex;align-items:center;justify-content:flex-start;gap:7px;padding-left:clamp(5px,1.4vw,12px)}
+#themes i {width:14px;height:14px;flex-shrink:0;border-radius:4px;box-shadow:inset 0 0 0 1px #0002}
+#views {grid-template-columns:repeat(3,minmax(0,1fr))}
+#guide {grid-template-columns:repeat(6,minmax(0,1fr))}
+#sounds {grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:6px}
+#sounds button::before {content:"▶";font-size:10px;margin-right:5px;color:var(--hot)}
+#sounds button[aria-pressed=true]::before {content:"♪"}
+.hint {line-height:1.6}
+.guide,.metrics {border-top:1px solid var(--edge);padding-top:14px;margin-top:16px}
+.line {flex-wrap:wrap;gap:4px}
+#plots {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;margin:10px 0}
+.device {font-size:13px;font-weight:650}
+.measure {font-variant-numeric:tabular-nums;font-size:12px;margin-top:6px}
+.measure span {color:var(--sub);width:52px;flex-shrink:0}
+.measure b {text-align:right;min-width:48px;font-weight:650}
+.track {flex:1;background:var(--soft);height:9px;overflow:hidden;border-radius:2px}
+.track i {display:block;height:100%;background:var(--sub);opacity:.65}
+.measure:nth-child(3) .track i {opacity:1;background:var(--hot)}
+.measure:nth-child(4) .track i {opacity:1;background:var(--chart-3,#e39e36)}
+#compare {padding:3px 8px;min-height:30px;font-size:12px}
+#source {margin-bottom:5px}
+.axis {font-size:11px}
+@media (max-width:690px) {
+  #themes button {font-size:12px;gap:5px}
+  #themes i {width:11px;height:11px}
+}
+@media (max-width:616px) {
+  .viewer {grid-template-columns:1fr;gap:12px}
+  .controls {max-width:468px;margin:auto;width:100%}
+  #themes,#views,#guide,#sounds {margin:5px 0 10px;gap:5px}
+  #themes button {padding-left:4px}
+  #note,html:lang(en) #note {min-height:auto}
+  #guide {grid-template-columns:repeat(3,minmax(0,1fr))}
+  h1 {font-size:20px}
+  #plots {grid-template-columns:1fr;gap:10px}
+}
+@media (max-width:340px) {
+  #themes button {font-size:11px}
+  #themes i {display:none}
+  img {height:auto}
+  #grid button {padding:4px}
+}
+#desktop {width:100%;max-width:1060px;height:auto;image-rendering:auto;margin:10px auto}
+#pc .line {flex-wrap:wrap}
+</style>
+<main>
+ <section class="viewer" aria-label="DSi Music 테마 모음" data-label="DSi Music theme gallery">
+  <figure>
+   <img id="frame" alt="DSi의 위아래 화면" width="256" height="384">
+   <figcaption><span id="caption"></span><button id="motion" type="button">동작 재생</button></figcaption>
+  </figure>
+  <div class="controls">
+   <header><h1 id="title" aria-live="polite"></h1><div class="toolbar">
+    <div id="grid" role="group" aria-label="테마 선택창" data-label="Theme chooser"></div>
+    <button type="button" id="language" lang="en">English</button>
+   </div></header>
+   <p id="note"></p>
+   <div class="line"><h2 data-en="Themes">테마</h2><small id="number"></small></div>
+   <div id="themes" role="group" aria-label="테마" data-label="Themes"></div>
+   <div class="line"><h2 data-en="Views">화면</h2><small data-en="Two 256 × 192 screens">256 × 192 두 화면</small></div>
+   <div id="views" role="group" aria-label="화면" data-label="Views"></div>
+   <div class="line"><h2 id="sound-title">효과음</h2>
+    <small id="sound-status" role="status">눌러서 듣기</small>
+    <button type="button" id="audition" aria-pressed="false">4개 듣기</button>
+   </div>
+   <div id="sounds" role="group" aria-label="효과음 듣기" data-label="Play UI sounds"></div>
+  </div>
+ </section>
+ <section id="pc" hidden>
+  <div class="line"><h2 id="pc-title"></h2><small data-en="Actual Windows app · F6 for themes">Windows 실행 화면 · F6으로 테마 열기</small></div>
+  <img id="desktop" alt="" width="1060" height="660">
+ </section>
+ <section class="guide">
+  <div class="line"><h2 data-en="Settings and controls">설정과 버튼 지정</h2><small data-en="Crystal · Emulated SD">Crystal · 가상 본체 SD에서 촬영</small></div>
+  <div id="guide" role="group" aria-label="설정 사용법" data-label="Settings guide"></div>
+  <p class="hint" data-en="On the player, press START → X → A to open the chooser. Use the D-pad and A or tap a cover. Press START → X → X → A from the player to switch languages.">기기에서 테마를 고르려면 재생 중 START → X → A를 누르세요. 방향키와 A로 고르거나 표지를 터치합니다.</p>
+ </section>
+ <section class="metrics" aria-label="화면 처리 시간 비교" data-label="Time spent drawing screens">
+  <div class="line"><h2 id="measure-title">화면을 그리는 데 쓴 ARM9 시간 비율</h2><button id="compare" type="button"></button></div>
+  <small id="conditions"></small>
+  <div id="plots"></div>
+  <p class="axis" id="source"></p>
+ </section>
+</main>
+<script type="application/json" id="captures">/*GALLERY_DATA*/</script>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const {themes, views, grid, grid2, englishGrid, events, guide, version, rom, series} = JSON.parse(byId("captures").textContent);
+const short = "v" + version.split(".").slice(0,2).join(".");
+const frame = byId("frame");
+const player = new Audio();
+const audition = byId("audition");
+let selected = 0, view = 0, chooser = -1, help = -1, timer = 0, serial = 0, playingSet = false;
+let english = false, historyShown = false;
+const tr = (ko,en) => english ? en : ko;
+const localized = item => english ? item.en : item;
+const viewNames = () => tr(views, ["Player","Lyrics","Spectrum","EQ","Settings","X menu"]);
+const soundNames = () => tr(events, ["Move","Open","Back","Apply"]);
+function pressed(id,n) {
+    Array.from(byId(id).children).forEach((b,i) => b.setAttribute("aria-pressed",String(i===n)));
+}
+function stop() {
+    ++serial;
+    clearTimeout(timer);
+    player.onended = null;
+    player.pause();
+    playingSet = false;
+    audition.textContent = tr("4개 듣기","Play all 4");
+    audition.setAttribute("aria-pressed", "false");
+    pressed("sounds",-1);
+    byId("sound-status").textContent = tr("눌러서 듣기","Tap to listen");
+    byId("motion").textContent = tr("동작 재생","Play motion");
+}
+function show() {
+    stop();
+    const t = themes[selected], g = guide[help];
+    const choosing = chooser >= 0, main = !g && !choosing;
+    const title = g ? localized(g).label : choosing ? tr("테마 선택창","Choose a theme") : t.name;
+    const viewLabel = viewNames()[view];
+    const pc = localized(t).desktop;
+    byId("pc").hidden = !pc || !main;
+    if (pc && main) {
+        byId("pc-title").textContent = t.name + "   ·   PC";
+        byId("desktop").src = pc;
+        byId("desktop").alt = t.name + tr(" PC 테마", " PC skin");
+    }
+    frame.src = g ? localized(g).shot : choosing ? tr([grid,grid2], englishGrid)[chooser] : localized(t).frames[view];
+    frame.alt = title + (main ? " · " + viewLabel : "") + tr("의 위아래 화면"," · both DSi screens");
+    byId("title").textContent = title;
+    byId("note").textContent = g ? localized(g).note : choosing ?
+        tr("방향키로 표지와 색을 미리 봅니다. 하단 화살표로 쪽을 바꾸고, 표지나 하단 이름을 누르면 적용됩니다.",
+           "Use the D-pad to preview colors and covers. Tap the bottom arrows to change pages. Press A or tap a cover or the name at the bottom to apply.") :
+        localized(t).note;
+    byId("number").textContent = main ? String(selected+1).padStart(2,"0") + " / " + themes.length :
+                                     themes.length + tr("종"," themes");
+    byId("caption").textContent = main ? "melonDS · " + viewLabel :
+        g ? tr("설정 · ","Settings · ") + title : tr("선택창 ","Chooser ") + (chooser+1) + " / 2";
+    byId("sound-title").textContent = t.name + tr(" 효과음"," sounds");
+    byId("motion").disabled = !main;
+    pressed("themes", main ? selected : -1);
+    pressed("views", main ? view : -1);
+    pressed("grid",chooser);
+    pressed("guide",help);
+}
+function buttons(id, labels, apply) {
+    const root = byId(id);
+    labels.forEach((label,i) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        if(id === "themes") {
+            const swatch = document.createElement("i"), c = themes[i].colors;
+            swatch.style.background = "linear-gradient(135deg,#"+c[1]+" 42%,#"+c[0]+" 44%)";
+            b.append(swatch);
+        }
+        b.append(label);
+        b.onclick = () => {
+            if (id === "sounds") { apply(i); return; }
+            chooser = help = -1;
+            apply(i);
+            show();
+        };
+        b.onkeydown = e => {
+            const step = getComputedStyle(root).gridTemplateColumns.split(" ").length;
+            const delta = {ArrowRight:1, ArrowDown:step, ArrowLeft:-1, ArrowUp:-step}[e.key];
+            if (!delta || e.metaKey || e.ctrlKey || e.altKey) return;
+            e.preventDefault();
+            // A short final row must not shift the cursor to a different
+            // column when wrapping vertically.
+            const col = i % step, row = Math.floor(i / step);
+            const rows = Math.ceil((labels.length-col)/step);
+            const vertical = e.key === "ArrowUp" || e.key === "ArrowDown";
+            const next = vertical ? col + step*((row+Math.sign(delta)+rows)%rows) :
+                         (i+delta+labels.length)%labels.length;
+            const target = root.children[next];
+            target.focus(); target.click();
+        };
+        root.append(b);
+    });
+}
+buttons("themes",themes.map(t => t.name),i => selected=i);
+buttons("views",views,i => view=i);
+buttons("grid",["선택창 1","선택창 2"],i => chooser=i);
+buttons("guide",guide.map(g=>g.label),i => help=i);
+function playSound(index, sequence=false) {
+    stop();
+    const request = serial;
+    if (sequence) {
+        playingSet = true;
+        audition.textContent = tr("멈추기","Stop");
+        audition.setAttribute("aria-pressed", "true");
+    }
+    function start(i) {
+        if (serial !== request) return;
+        player.src = themes[selected].clips[i];
+        pressed("sounds",i);
+        byId("sound-status").textContent = soundNames()[i];
+        player.onended = () => {
+            if (serial !== request) return;
+            if (sequence && i+1 < events.length) {
+                timer = setTimeout(() => start(i+1), 190);
+            } else {
+                stop();
+            }
+        };
+        player.play().catch(() => {
+            if (serial !== request) return;
+            stop();
+            byId("sound-status").textContent = tr("브라우저에서 열어 주세요","Open in a browser");
+        });
+    }
+    start(index);
+}
+buttons("sounds", events, i => playSound(i));
+audition.onclick = () => playingSet ? stop() : playSound(0, true);
+byId("motion").onclick = () => {
+    view = 0;
+    show();
+    const shots = localized(themes[selected]).motion;
+    let i = 0;
+    byId("motion").textContent = tr("재생 중","Playing");
+    function step() {
+        frame.src = shots[i++];
+        if (i<shots.length) timer = setTimeout(step,100);
+        else byId("motion").textContent = tr("다시 보기","Replay");
+    }
+    timer = setTimeout(step,100);
+};
+show();
+function compare(history) {
+    historyShown = history;
+    const labels = history ? ["v0.47",short] : tr(["일반","절전","곡 보호기","모두 끔"],["Normal","Eco","Saver","Off"]);
+    const data = series.map(s=>history ? s.history : s.display);
+    const percent = new Intl.NumberFormat("en", {minimumFractionDigits:2, maximumFractionDigits:2});
+    const tick = history ? 5 : 2;
+    const scale = Math.ceil(Math.max(...data.flat())/tick)*tick || tick;
+    byId("measure-title").textContent = history ?
+        tr("버전별 스펙트럼 표시 시간 비율","ARM9 time drawing the spectrum") :
+        tr("화면을 그리는 데 쓴 ARM9 시간 비율","ARM9 time spent drawing screens");
+    byId("conditions").textContent = tr("24비트 · 96 kHz FLAC + EQ · ","24-bit 96 kHz FLAC + EQ · ") +
+        (history ? tr("두 화면 켜고 분석 보기","Spectrum view, both screens on") :
+         tr("같은 곡을 들으며 분석 화면에서 절전, 보호기, 화면 끄기 순으로 전환",
+            "One track, from the normal spectrum to power save, track saver and both screens off"));
+    const button = byId("compare");
+    button.textContent = history ? tr("화면별 비교","By screen") : tr("버전별 비교","By version");
+    button.onclick = () => compare(!history);
+    const plots = byId("plots");
+    plots.replaceChildren();
+    data.forEach((values,i) => {
+        const group = document.createElement("div"), label = document.createElement("div");
+        label.className = "device";
+        label.textContent = tr(["가상 본체 SD","가상 슬롯 카드 (DLDI)"], ["Emulated SD", "Emulated Slot-1 (DLDI)"])[i];
+        group.append(label);
+        labels.forEach((v,j) => {
+            const row = document.createElement("div");
+            row.className = "measure";
+            const text = document.createElement("span"), track = document.createElement("div");
+            const bar = document.createElement("i"), value = document.createElement("b");
+            text.textContent = v;
+            track.className = "track";
+            bar.style.width = (values[j]*100/scale)+"%";
+            value.textContent = percent.format(values[j])+"%";
+            track.append(bar);
+            row.append(text,track,value);
+            group.append(row);
+        });
+        plots.append(group);
+    });
+    const n = series.map(s=>history ? s.samples : s.counts.join(" / "));
+    const counts = n[0]===n[1] ? tr("각 ","") + n[0] + tr("개 구간"," windows per device") :
+                   tr("본체 ","SD ") + n[0] + tr("개, 슬롯 ",", Slot-1 ") + n[1] + tr("개 구간"," windows");
+    const note = (history ? tr("v0.47 각 65개, ","v0.47 65 per device, ") : "") + short + " " + counts;
+    byId("source").textContent = "melonDS 068ef39 · " + tr("평균 (","Mean (") + note +
+        tr(") · 눈금 0–",") · Scale 0–") + scale + tr("% · 일반판 ","% · SPU ") + rom +
+        tr(" · 배터리 지속시간은 실기에서 측정해야 합니다."," · Battery life requires a physical DSi.");
+}
+compare(false);
+const language = byId("language");
+language.onclick = () => {
+    english = !english;
+    document.documentElement.lang = tr("ko","en");
+    document.title = "DSi Music · " + tr("테마와 조작","Themes and controls");
+    language.lang = tr("en","ko");
+    language.textContent = tr("English","한국어");
+    for (const el of document.querySelectorAll("[data-en]")) {
+        el.dataset.ko ??= el.textContent;
+        el.textContent = tr(el.dataset.ko, el.dataset.en);
+    }
+    for (const el of document.querySelectorAll("[data-label]")) {
+        el.dataset.original ??= el.getAttribute("aria-label");
+        el.setAttribute("aria-label",tr(el.dataset.original,el.dataset.label));
+    }
+    function labels(id,names) {
+        names.forEach((text,i) => byId(id).children[i].textContent = text);
+    }
+    labels("guide",guide.map(g=>localized(g).label));
+    labels("grid",tr(["선택창 1","선택창 2"],["Grid 1","Grid 2"]));
+    labels("views",viewNames());
+    labels("sounds",soundNames());
+    show();
+    compare(historyShown);
+};
+</script>
+</html>

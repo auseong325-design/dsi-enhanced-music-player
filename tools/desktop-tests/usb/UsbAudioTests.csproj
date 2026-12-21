@@ -1,0 +1,59 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Offline regression host for the shared USB audio sources, built with the same
+    switches as the WinForms PC tool: net10.0-windows, x64, nullable and implicit
+    usings enabled, warnings as errors. The sources are linked, never copied.
+    AudioTests.cs is left out: it needs MonitorForm.cs and its windows switch
+    opens real WASAPI endpoints.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <PlatformTarget>x64</PlatformTarget>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>DSiMusic</RootNamespace>
+    <AssemblyName>DSiMusic.UsbAudioTests</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\usb-audio\AudioLink.cs" Link="Shared\AudioLink.cs" />
+    <Compile Include="..\..\usb-audio\AudioRing.cs" Link="Shared\AudioRing.cs" />
+    <Compile Include="..\..\usb-audio\WindowsAudio.cs" Link="Shared\WindowsAudio.cs" />
+    <Compile Include="..\..\usb-audio\tests\RingTests.cs" Link="Legacy\RingTests.cs" />
+    <Compile Include="..\..\usb-audio\tests\BridgeTests.cs" Link="Legacy\BridgeTests.cs" />
+    <Compile Include="Program.cs" />
+    <SharedLegacySource Include="..\..\usb-audio\*.cs;..\..\usb-audio\tests\*.cs" />
+  </ItemGroup>
+
+  <!--
+    The shared files are C# 5 code without nullable annotations. With
+    Nullable=enable they raise CS8600/8603/8604/8618/8625 only, which
+    warnings-as-errors turns into a failed build. Marking just those files as
+    generated code gives them the disabled nullable context, the same effect as
+    a #nullable disable line, without touching them. Program.cs stays strict.
+    Build with -p:UsbSharedNullable=enable to see the raw diagnostics.
+  -->
+  <Target Name="MarkSharedUsbSourcesLegacy" BeforeTargets="CoreCompile"
+          Condition="'$(UsbSharedNullable)' != 'enable'">
+    <PropertyGroup>
+      <_UsbGlobalConfig>$(IntermediateOutputPath)usb-shared.globalconfig</_UsbGlobalConfig>
+    </PropertyGroup>
+    <ItemGroup>
+      <_UsbConfigLine Include="is_global = true" />
+      <_UsbConfigLine Include="global_level = 100" />
+      <_UsbConfigLine Include="@(SharedLegacySource->'[%(FullPath)]%0Agenerated_code = true'->Replace('\', '/'))" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_UsbGlobalConfig)" Lines="@(_UsbConfigLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <EditorConfigFiles Include="$(_UsbGlobalConfig)" />
+      <FileWrites Include="$(_UsbGlobalConfig)" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -1,0 +1,1749 @@
+// Graphical UI. Top screen: now playing with cover art, lyrics, or a preview
+// of the entry under the list cursor. Bottom screen: tabs for play, list
+// (3D cover flow or rows), queue and settings. Everything is drawn into
+// each screen's 16-bit bitmap (BG2); each screen region is redrawn only
+// when the values it shows change. The cover flow is 3D (flow.c) in front
+// of the bottom bitmap. The text UI (ui_text.c) supplies boot/error pages
+// and the diagnostics view.
+//
+// Looks: a file theme (skin.c: pre-rendered backgrounds, buttons, fills)
+// when one is installed, else the built-in flat bright/dark themes.
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <time.h>
+
+#include <nds.h>
+
+#include "art.h"
+#ifdef MUSIC_WIFI
+#include "pc_link.h"
+#include "link.h"
+#endif
+#ifdef MUSIC_USB
+#include "pico.h"
+#endif
+#include "decoder.h"
+#include "flow.h"
+#include "gfx.h"
+#include "lyrics.h"
+#include "media.h"
+#include "skin.h"
+#include "ui.h"
+#include "ui_text.h"
+#include "eq.h"
+#include "utext.h"
+#include "reader.h"
+#include "movie.h"
+
+// ---------------------------------------------------------------------------
+// Theme
+
+typedef struct {
+    // Flat drawing (built-in themes)
+    uint16_t bg, panel, accent, accent_light, accent_dark, text, sub, line, button, on_accent;
+    // Text on the various surfaces; shadow 0 = none
+    uint16_t bar_text, btn_text, btn_on_text, tab_text, tab_on_text, sel_text, scroll, shadow, lock_text;
+} theme_t;
+
+static const theme_t bright = {
+    .bg = RGB(240, 246, 250),
+    .panel = RGB(255, 255, 255),
+    .accent = RGB(24, 160, 228),
+    .accent_light = RGB(212, 238, 252),
+    .accent_dark = RGB(12, 104, 164),
+    .text = RGB(44, 48, 56),
+    .sub = RGB(118, 126, 138),
+    .line = RGB(200, 212, 222),
+    .button = RGB(226, 234, 241),
+    .on_accent = RGB(255, 255, 255),
+    .bar_text = RGB(255, 255, 255),
+    .btn_text = RGB(44, 48, 56),
+    .btn_on_text = RGB(255, 255, 255),
+    .tab_text = RGB(44, 48, 56),
+    .tab_on_text = RGB(255, 255, 255),
+    .sel_text = RGB(44, 48, 56),
+    .scroll = RGB(24, 160, 228),
+    .lock_text = RGB(240, 246, 250),
+};
+
+static const theme_t dark = {
+    .bg = RGB(22, 26, 32),
+    .panel = RGB(34, 40, 48),
+    .accent = RGB(36, 140, 210),
+    .accent_light = RGB(36, 58, 78),
+    .accent_dark = RGB(120, 200, 255),
+    .text = RGB(226, 230, 236),
+    .sub = RGB(140, 150, 162),
+    .line = RGB(62, 70, 82),
+    .button = RGB(46, 54, 64),
+    .on_accent = RGB(255, 255, 255),
+    .bar_text = RGB(255, 255, 255),
+    .btn_text = RGB(226, 230, 236),
+    .btn_on_text = RGB(255, 255, 255),
+    .tab_text = RGB(226, 230, 236),
+    .tab_on_text = RGB(255, 255, 255),
+    .sel_text = RGB(226, 230, 236),
+    .scroll = RGB(36, 140, 210),
+    .lock_text = RGB(22, 26, 32),
+};
+
+static theme_t skinned;             // Built from the loaded file theme
+static const theme_t *T = &bright;
+static bool use_skin;               // T == &skinned and the skin images are there
+static int cur_theme = -1;
+
+
+
+// ---------------------------------------------------------------------------
+// Drawing
+
+// Background image of each screen (file theme), NULL = flat colours.
+static const char *chrome_name[2];
+
+// Selects the background image for a screen. True if it changed (the
+// caller repaints the whole screen).
+static bool use_chrome(int s, const char *name)
+{
+    if (chrome_name[s] == name)
+        return false;
+    chrome_name[s] = name;
+    const skin_img_t *im = use_skin ? skin_get(name) : NULL;
+    gfx_set_chrome(s, im && im->w == 256 && im->h == 192 ? im->px : NULL);
+    return true;
+}
+
+static void str(int s, int font, int x, int y, int w, const char *t, uint16_t c, int align, bool shadow)
+{
+    gfx_text(s, font, x, y, w, t, c, align, shadow ? T->shadow : 0);
+}
+
+static void text(int s, int font, int x, int y, int w, const char *t, uint16_t c)
+{
+    str(s, font, x, y, w, t, c, LEFT, false);
+}
+
+static void text_center(int s, int font, int x, int y, int w, const char *t, uint16_t c)
+{
+    str(s, font, x, y, w, t, c, CENTER, false);
+}
+
+static void text_right(int s, int font, int x, int y, int w, const char *t, uint16_t c)
+{
+    str(s, font, x, y, w, t, c, RIGHT, false);
+}
+
+// Text with the theme's emboss shadow (on panels and plain buttons).
+static void stext(int s, int font, int x, int y, int w, const char *t, uint16_t c)
+{
+    str(s, font, x, y, w, t, c, LEFT, true);
+}
+
+// Filled triangle pointing right (dir 1) or left (dir -1) in a w x h box.
+static void triangle(int s, int x, int y, int w, int h, int dir, uint16_t c)
+{
+    int half = h / 2;
+    for (int r = 0; r < h; r++)
+    {
+        int d = r <= half ? r : h - 1 - r;
+        int len = half ? d * w / half : w;
+        if (len < 1)
+            len = 1;
+        rect(s, dir > 0 ? x : x + w - len, y + r, len, 1, c);
+    }
+}
+
+static void icon_play(int s, int cx, int cy, uint16_t c)
+{
+    triangle(s, cx - 7, cy - 10, 18, 21, 1, c);
+}
+
+static void icon_pause(int s, int cx, int cy, uint16_t c)
+{
+    rect(s, cx - 8, cy - 10, 6, 20, c);
+    rect(s, cx + 2, cy - 10, 6, 20, c);
+}
+
+static void icon_skip(int s, int cx, int cy, int dir, uint16_t c)
+{
+    if (dir > 0)
+    {
+        triangle(s, cx - 10, cy - 8, 10, 17, 1, c);
+        triangle(s, cx, cy - 8, 10, 17, 1, c);
+        rect(s, cx + 10, cy - 8, 3, 17, c);
+    }
+    else
+    {
+        rect(s, cx - 13, cy - 8, 3, 17, c);
+        triangle(s, cx - 10, cy - 8, 10, 17, -1, c);
+        triangle(s, cx, cy - 8, 10, 17, -1, c);
+    }
+}
+
+static void icon_folder(int s, int x, int y, int size, uint16_t c)
+{
+    int tab = size / 3;
+    rect(s, x, y + size / 8, tab, size / 6 + 1, c);
+    rect(s, x, y + size / 4, size, size * 5 / 8, c);
+}
+
+// A button: the theme's image base_on / base_off (w x h), else a flat
+// rounded rectangle. Label centred.
+static void button(int s, const char *base, int x, int y, int w, int h, bool on, const char *label)
+{
+    char name[24];
+    snprintf(name, sizeof(name), "%s_%s", base, on ? "on" : "off");
+    if (!put(s, name, x, y))
+        rrect(s, x, y, w, h, on ? T->accent : T->button);
+    int ty = y + (h - 12) / 2 - (use_skin ? 1 : 0);
+    str(s, FONT_12, x, ty, w, label, on ? T->btn_on_text : T->btn_text, CENTER, !on);
+}
+
+// A row of buttons (segmented control); sel highlights one (-1 = none).
+static void segments(int s, int x, int y, int w, int h, const char *const *labels, int n, int sel)
+{
+    char base[8];
+    snprintf(base, sizeof(base), "seg%d", w);
+    for (int i = 0; i < n; i++)
+        button(s, base, x + i * (w + 2), y, w, h, i == sel, labels[i]);
+}
+
+static int segment_hit(int px, int x, int w, int n)
+{
+    if (px < x)
+        return -1;
+    int i = (px - x) / (w + 2);
+    return i < n ? i : -1;
+}
+
+// ---------------------------------------------------------------------------
+// Cover art and list preview
+
+#define ART 96
+
+static bool flow_on;            // The 3D cover flow is on screen
+static bool page_shown;         // The read check covers the bottom screen
+
+// ---------------------------------------------------------------------------
+// Top screen
+
+static bool diag_top;
+
+// A failed clock read must not turn into a null dereference or an
+// out-of-range seven-segment digit. Keep playing with a blank time.
+static const struct tm *ui_clock(time_t now)
+{
+    const struct tm *t = now == (time_t)-1 ? NULL : localtime(&now);
+    if (!t || (unsigned)t->tm_hour > 23 || (unsigned)t->tm_min > 59) return NULL;
+    return t;
+}
+
+static void draw_status(const app_model_t *m)
+{
+    const struct tm *tm = ui_clock(time(NULL));
+    const now_playing_t *np = &m->np;
+    int sleep_min = m->sleep_left_s ? (m->sleep_left_s + 59) / 60 : 0;
+    uint32_t key = hi(hi(hi(hi(hi(hi(hi(hi(hi(1, tm ? tm->tm_hour * 60 + tm->tm_min : -1), np->state), m->battery),
+                          m->charging), np->valid ? np->index * 1000 + np->count : 0), m->shuffle),
+                          m->repeat), sleep_min), m->locked);
+    key = hi(key, m->eq_running);
+#ifdef MUSIC_USB
+    if (pico_usb_reserved()) key=hi(key,pico_usb_state());
+#endif
+    if (np->error && m->mode == MODE_BROWSER)
+        key = hs(key, np->error);
+    if (!changed(TOP, 0, key))
+        return;
+    fill(TOP, 0, 0, 256, 16, T->accent);
+    if (np->error && m->mode == MODE_BROWSER)
+    {
+        text(TOP, FONT_12, 5, 2, 246, np->error, T->bar_text);
+        return;
+    }
+    char buf[64];
+    if (tm) snprintf(buf, sizeof(buf), "%d:%02d", tm->tm_hour, tm->tm_min);
+    text(TOP, FONT_12, 5, 2, 40, tm ? buf : "--:--", T->bar_text);
+
+    const char *st = np->state == PS_PLAYING ? "▶" : np->state == PS_PAUSED ? "Ⅱ" : "■";
+    if (np->valid)
+        snprintf(buf, sizeof(buf), "%s %d/%d", st, np->index + 1, np->count);
+    else
+        snprintf(buf, sizeof(buf), "%s", st);
+    text(TOP, FONT_12, 44, 2, 60, buf, T->bar_text);
+
+    // Modes, right-aligned before the battery.
+    char ind[80] = "";
+    const char *rep[] = { "", TX("반복 ","All "), TX("한곡 ","One ") };
+    snprintf(ind, sizeof(ind), "%s%s%s", m->eq_running ? "EQ " : "", m->shuffle ? TX("셔플 ","Mix ") : "",
+             rep[m->repeat % 3]);
+    if (sleep_min)
+        snprintf(ind + strlen(ind), sizeof(ind) - strlen(ind), TX("수면%d ","Z%d "), sleep_min);
+    if (m->locked)
+        strncat(ind, TX("잠금","Lock"), sizeof(ind) - strlen(ind) - 1);
+#ifdef MUSIC_USB
+    if (pico_usb_reserved())
+    {
+        const char *usb="USB...";
+        switch (pico_usb_state())
+        {
+            case USB_STREAM: usb="USB 48k"; break;
+            case USB_READY: usb="USB PC"; break;
+            case USB_SLEEP: usb="USB Zz"; break;
+            case USB_LOST: case USB_END: usb="USB !"; break;
+        }
+        text(TOP,FONT_12,106,2,49,usb,T->bar_text);
+        text_right(TOP,FONT_12,155,2,63,ind,T->bar_text);
+    }
+    else
+#endif
+        text_right(TOP, FONT_12, 96, 2, 122, ind, T->bar_text);
+
+    // Battery: outline (part of the theme image) plus up to 4 bars (DSi
+    // level 0..15).
+    int x = 222, y = 4;
+    if (gfx_chrome(TOP) == NULL)
+    {
+        rect(TOP, x, y, 24, 9, T->bar_text);
+        rect(TOP, x + 1, y + 1, 22, 7, T->accent);
+        rect(TOP, x + 24, y + 3, 2, 3, T->bar_text);
+    }
+    int bars = m->battery < 0 ? 0 : (m->battery + 3) / 4;
+    for (int i = 0; i < bars && i < 4; i++)
+        rect(TOP, x + 2 + i * 5, y + 2, 4, 5, m->charging ? RGB(255, 236, 120) : T->bar_text);
+}
+
+static void draw_art(const uint16_t *px, bool ok, bool folder)
+{
+    uint16_t *fb = utext_fb(TOP);
+    int x = 8, y = 24;
+    if (gfx_chrome(TOP) == NULL)
+        rect(TOP, x - 1, y - 1, ART + 2, ART + 2, T->line);
+    if (ok)
+    {
+        for (int j = 0; j < ART; j++)
+            memcpy(fb + (y + j) * 256 + x, px + j * ART, ART * 2);
+    }
+    else if (!put(TOP, folder ? "art_folder" : "art_note", x, y))
+    {
+        rect(TOP, x, y, ART, ART, T->accent_light);
+        if (folder)
+            icon_folder(TOP, x + 24, y + 26, 48, T->accent);
+        else
+            text_center(TOP, FONT_16, x, y + 40, ART, "♪", T->accent);
+    }
+    put(TOP, "art_gloss", x, y);
+}
+
+// Title in up to two 16 px lines.
+static void draw_title(int x, int y, int w, const char *title)
+{
+    int n = utext_fit(FONT_16, title, w);
+    if (title[n] == '\0')
+    {
+        stext(TOP, FONT_16, x, y, w, title, T->text);
+        return;
+    }
+    char first[160];
+    snprintf(first, sizeof(first), "%.*s", n, title);
+    stext(TOP, FONT_16, x, y, w, first, T->text);
+    stext(TOP, FONT_16, x, y + 18, w, title + n, T->text);
+}
+
+static void format_lines(const track_info_t *info, const app_model_t *m, char *l1, char *l2, size_t len)
+{
+    snprintf(l1, len, "%s  %dbit  %d.%dkHz  %dk%s", info->codec, info->bits, info->rate / 1000,
+             info->rate % 1000 / 100, info->kbps, info->vbr ? " VBR" : "");
+    static const char *hr[] = { "0dB", "-1dB", "-3dB" };
+    snprintf(l2, len, TX("→ 47.6kHz  TPDF  헤드룸 %s%s","→ 47.6kHz  TPDF  Peak %s%s"), hr[m->headroom_step],
+             info->gapless ? TX("  갭리스","  Gapless") : "");
+}
+
+// Title panel right of the art.
+static void clear_title_panel(void)
+{
+    fill(TOP, 108, 19, 148, 104, T->bg);
+}
+
+static void draw_info_panel(const char *l1, const char *l2)
+{
+    fill(TOP, 0, 154, 256, 38, T->bg);
+    if (gfx_chrome(TOP) == NULL)
+        rrect(TOP, 6, 156, 244, 32, T->panel);
+    stext(TOP, FONT_12, 12, 158, 232, l1, T->text);
+    stext(TOP, FONT_12, 12, 173, 232, l2, T->sub);
+}
+
+#include "ui_motion.inc"
+
+static void draw_top_now(const app_model_t *m)
+{
+    const now_playing_t *np = &m->np;
+    const char *name = np->valid ? strrchr(np->path, '/') : NULL;
+    const char *title = !np->valid ? TX("재생 중인 곡이 없어요","No track playing") :
+                        np->info.tags.title[0] ? np->info.tags.title : (name ? name + 1 : np->path);
+
+    if (changed(TOP, 1, hi(hs(hs(1, media_np_key), np->valid ? "v" : ""), media_np_ok)))
+        draw_art(media_np_art, media_np_ok, false);
+
+    if (changed(TOP, 2, hs(hs(hs(2, title), np->info.tags.artist), np->info.tags.album)))
+    {
+        clear_title_panel();
+        region_set(TOP, 5, false);
+        draw_title(116, 26, 132, title);
+        if (np->valid)
+        {
+            stext(TOP, FONT_12, 116, 66, 132, np->info.tags.artist, T->text);
+            stext(TOP, FONT_12, 116, 82, 132, np->info.tags.album, T->sub);
+        }
+        else
+            stext(TOP, FONT_12, 116, 66, 132, TX("목록에서 곡을 고르세요","Choose a track in Files"), T->sub);
+    }
+
+    animate_now(m);
+    uint32_t pos = np->pos_ms / 1000, len = np->len_ms / 1000;
+    if (changed(TOP, 3, hi(hi(3, pos), len)))
+    {
+        fill(TOP, 0, 124, 256, 30, T->bg);
+        int fill_w = len ? (int)((uint64_t)pos * 240 / len) : 0;
+        if (!put_bar(TOP, "prog_fill", 8, 128, fill_w))
+        {
+            rrect(TOP, 8, 128, 240, 6, T->line);
+            if (fill_w > 3)
+                rrect(TOP, 8, 128, fill_w, 6, T->accent);
+        }
+        char a[16], b[16];
+        fmt_time(a, sizeof(a), np->pos_ms);
+        fmt_time(b, sizeof(b), np->len_ms);
+        stext(TOP, FONT_12, 8, 138, 80, a, T->sub);
+        str(TOP, FONT_12, 168, 138, 80, b, T->sub, RIGHT, true);
+    }
+
+    char l1[160] = "", l2[160] = "";
+    if (np->valid)
+        format_lines(&np->info, m, l1, l2, sizeof(l1));
+    if (changed(TOP, 4, hs(hs(4, l1), l2)))
+        draw_info_panel(l1, l2);
+}
+
+static void draw_file_art(unsigned kind)
+{
+    const int x=8, y=24;
+    rect(TOP,x,y,ART,ART,T->panel);
+    for (int r=0; r<ART; r++)
+        rect(TOP,x,y+r,ART,1,blend(T->panel,T->accent,40 + 85*r/ART));
+    if (kind==FILE_PICTURE || kind==FILE_PHOTO_PC)
+    {
+        rrect(TOP,x+11,y+20,74,56,T->text);
+        rect(TOP,x+14,y+23,68,50,T->panel);
+        rrect(TOP,x+59,y+29,12,12,T->accent);
+        for (int i=0;i<28;i++) rect(TOP,x+37-i*4/5,y+42+i,1+2*(i*4/5),1,T->sub);
+        for (int i=0;i<19;i++) rect(TOP,x+61-i,y+51+i,1+2*i,1,T->accent);
+    }
+    else if (kind == FILE_AVI || kind == FILE_VIDEO || kind == FILE_MOVIE)
+    {
+        rrect(TOP,x+12,y+23,72,50,T->text);
+        rect(TOP,x+15,y+31,66,34,T->panel);
+        for (int i=0; i<8; ++i)
+        {
+            rect(TOP,x+17+8*i,y+26,5,3,T->panel);
+            rect(TOP,x+17+8*i,y+67,5,3,T->panel);
+        }
+        triangle(TOP,x+41,y+37,17,22,1,T->accent);
+    }
+    else
+    {
+        rrect(TOP,x+22,y+14,52,68,T->text);
+        rrect(TOP,x+24,y+16,48,64,T->panel);
+        for (int i=0; i<4; ++i) rect(TOP,x+30,y+24+6*i,i==3 ? 24 : 36,2,T->sub);
+        rect(TOP,x+18,y+51,60,20,T->accent);
+        text_center(TOP,FONT_12,x+18,y+55,60,kind == FILE_MD || kind == FILE_DOCUMENT ? "MD" :
+                    kind==FILE_BOOK ? "BOOK" : kind==FILE_COMIC ? "COMIC" : kind==FILE_PAGES ? "DSPG" :
+                    kind == FILE_TEXT ? "TXT" : "PDF",T->on_accent);
+    }
+    put(TOP,"art_gloss",x,y);
+}
+
+static void draw_top_preview(const app_model_t *m)
+{
+    browser_t *br = m->br;
+    const entry_t *e = &br->entries[br->cursor];
+    bool loaded = media_pv_loaded && media_pv_index == br->cursor;
+
+    if (changed(TOP, 1, hi(hi(hs(hs(5, br->cwd), e->name), loaded), media_pv_ok)))
+    {
+        unsigned kind=e->dir ? 0 : music_view_kind(e->name);
+        if (kind) draw_file_art(kind);
+        else draw_art(media_pv_art, loaded && media_pv_ok, e->dir);
+    }
+
+    const char *title = loaded && media_pv_info.tags.title[0] ? media_pv_info.tags.title : e->name;
+    if (changed(TOP, 2, hi(hs(hs(6, br->cwd), e->name), loaded)))
+    {
+        clear_title_panel();
+        draw_title(116, 26, 132, title);
+        if (e->dir)
+            stext(TOP, FONT_12, 116, 66, 132, TX("폴더","Folder"), T->sub);
+        else if (loaded)
+        {
+            stext(TOP, FONT_12, 116, 66, 132, media_pv_info.tags.artist, T->text);
+            stext(TOP, FONT_12, 116, 82, 132, media_pv_info.tags.album, T->sub);
+        }
+    }
+
+    if (changed(TOP, 3, hi(hi(hs(7, e->name), loaded), e->dir)))
+    {
+        fill(TOP, 0, 124, 256, 30, T->bg);
+        const char *hint = !e->dir && !music_view_kind(e->name) ? TX("A 또는 한 번 더 누르면 재생","A or tap again to play") : TX("A 또는 한 번 더 누르면 열기","A or tap again to open");
+        char b[40];
+        if (loaded && media_pv_info.rate)
+        {
+            char a[16];
+            fmt_time(a, sizeof(a), (uint32_t)(media_pv_info.total_frames * 1000 / media_pv_info.rate));
+            snprintf(b, sizeof(b), TX("길이 %s","Time %s"), a);
+            hint = b;
+        }
+        stext(TOP, FONT_12, 8, 136, 240, hint, T->sub);
+    }
+
+    char l1[160] = "", l2[160] = "";
+    if (loaded && media_pv_info.rate)
+        format_lines(&media_pv_info, m, l1, l2, sizeof(l1));
+    if (m->np.valid)
+    {
+        const char *name = strrchr(m->np.path, '/');
+        snprintf(l2, sizeof(l2), TX("재생 중: %s","Playing  %s"), m->np.info.tags.title[0] ? m->np.info.tags.title : name ? name + 1 : "");
+    }
+    if (changed(TOP, 4, hs(hs(8, l1), l2)))
+        draw_info_panel(l1, l2);
+}
+
+// Lyrics view: the current line large in the middle, three lines before and
+// after it in the small font.
+static void draw_top_lyrics(const app_model_t *m)
+{
+    const now_playing_t *np = &m->np;
+    const char *name = np->valid ? strrchr(np->path, '/') : NULL;
+    const char *title = !np->valid ? "" : np->info.tags.title[0] ? np->info.tags.title : (name ? name + 1 : np->path);
+    if (changed(TOP, 1, hs(hs(21, title), np->info.tags.artist)))
+    {
+        fill(TOP, 0, 16, 256, 20, T->bg);
+        char h[200];
+        if (np->info.tags.artist[0])
+            snprintf(h, sizeof(h), "%s · %s", title, np->info.tags.artist);
+        else
+            snprintf(h, sizeof(h), "%s", title);
+        str(TOP, FONT_12, 4, 20, 248, h, T->sub, CENTER, true);
+        if (gfx_chrome(TOP) == NULL)
+            rect(TOP, 8, 35, 240, 1, T->line);
+    }
+
+    int cur = media_lyr_ok ? lyrics_find(&media_lyr, np->source_ms) : -1;
+    if (!changed(TOP, 2, hi(hi(hi(hs(22, media_lyr_key), cur), media_lyr_ok), media_lyr_pending)))
+        return;
+    fill(TOP, 0, 36, 256, 156, T->bg);
+    if (!media_lyr_ok)
+    {
+        str(TOP, FONT_16, 0, 90, 256, media_lyr_pending ? TX("가사를 읽는 중","Loading lyrics") : TX("가사 없음","No lyrics"), T->sub, CENTER, true);
+        if (!media_lyr_pending)
+            str(TOP, FONT_12, 0, 114, 256, TX("곡과 같은 이름의 .lrc 파일을 넣으세요","Use an .lrc file with the same name."), T->sub, CENTER, true);
+        return;
+    }
+    // Current line (wrapped to two 16 px lines if needed).
+    const char *s = cur >= 0 ? media_lyr.lines[cur].text : "";
+    int n = utext_fit(FONT_16, s, 236);
+    int h = s[n] ? 36 : 18;
+    int top = 112 - h / 2;
+    if (s[n])
+    {
+        char first[200];
+        snprintf(first, sizeof(first), "%.*s", n, s);
+        str(TOP, FONT_16, 10, top, 236, first, T->accent_dark, CENTER, true);
+        str(TOP, FONT_16, 10, top + 18, 236, s + n, T->accent_dark, CENTER, true);
+    }
+    else
+        str(TOP, FONT_16, 10, top, 236, s, T->accent_dark, CENTER, true);
+    for (int k = 1; k <= 3; k++)
+    {
+        if (cur - k >= 0)
+            str(TOP, FONT_12, 10, top - 4 - 16 * k, 236, media_lyr.lines[cur - k].text, T->sub, CENTER, true);
+        if (cur + k < media_lyr.count)
+            str(TOP, FONT_12, 10, top + h + 4 + 16 * (k - 1), 236, media_lyr.lines[cur + k].text,
+                k == 1 ? T->text : T->sub, CENTER, true);
+    }
+}
+
+#include "ui_library.inc"
+#include "analyzer.h"
+#include "ui_analysis.inc"
+#include "ui_diagnostics.inc"
+#include "ui_prefs.inc"
+#include "ui_saver.inc"
+#include "ui_view.inc"
+
+static void draw_top(const app_model_t *m)
+{
+    if (m->top_view == 2 && m->diagnostics_detail && m->mode != MODE_LIBRARY && m->mode != MODE_SETTINGS)
+    {
+        if (!diag_top)
+        {
+            uit_clear(TOP);
+            diag_top = true;
+        }
+        uit_draw_top(m);
+        return;
+    }
+    if (diag_top)
+    {
+        uit_clear(TOP);
+        diag_top = false;
+        invalidate(TOP);
+    }
+    bool preview = m->mode == MODE_BROWSER && m->br->count > 0;
+    int view = m->mode == MODE_SETTINGS ? 6 : m->mode == MODE_LIBRARY ? 3 : m->top_view == 2 ? 5 : preview ? 1 :
+               m->top_view == 3 ? 4 : m->top_view == 1 ? 2 : 0;
+    if (use_chrome(TOP, view == 2 ? "top_lyrics" : "top_now"))
+        invalidate(TOP);
+    static int was_view = -1;
+    if (view != was_view)
+    {
+        was_view = view;
+        invalidate(TOP);
+    }
+    bool entering = !region_ok(TOP, 7);
+    if (entering)
+    {
+        // Other views cover the entire area below the status bar, and
+        // the player redraws the time and format panels independently.
+        if (view <= 1 || view == 6) fill(TOP, 0, 16, 256, 108, T->bg);
+        invalidate(TOP);
+        region_set(TOP, 7, true);
+    }
+    draw_status(m);
+    if (view == 6)
+        draw_pref_help(m);
+    else if (view == 5)
+        draw_diagnostics(m, entering);
+    else if (view == 4)
+        draw_analysis(m, entering);
+    else if (view == 3)
+        draw_library_top(m);
+    else if (view == 1)
+        draw_top_preview(m);
+    else if (view == 2)
+        draw_top_lyrics(m);
+    else
+        draw_top_now(m);
+}
+
+// ---------------------------------------------------------------------------
+// Bottom screen
+
+#define TAB_H 22
+#define LIST_Y 40
+#define FLOW_TEXT_Y 140     // Cover flow: title and position below the covers
+#define FLOW_PX 26          // Stylus travel per cover when dragging
+
+static bool seek_drag;
+static int eq_drag = -1;         // Equalizer slider being dragged
+static uint32_t seek_ms;
+static int pressed;             // Transport button held down: 1 prev, 2 play, 3 next
+static bool list_touch, list_drag, sb_drag;
+static int touch_y0, top0, touch_idx;
+static bool flow_touch, flow_dragging;
+static int flow_x0, flow_pos0, flow_last_x, flow_vel;
+static int list_rows = 10, list_h = 14;
+static int last_cursor = -1;
+
+static const app_mode_t tab_modes[] = { MODE_PLAYER, MODE_BROWSER, MODE_QUEUE, MODE_SETTINGS };
+
+static void draw_tabs(const app_model_t *m)
+{
+    int flash = tab_flash(m);
+    if (!changed(BOT, 0, hs(hi(hi(10, m->mode), m->locked), m->notice ? m->notice : "")))
+        return;
+    fill(BOT, 0, 0, 256, TAB_H, T->button);
+    if (m->locked)
+    {
+        if (!put(BOT, "lock_banner", 0, 0))
+            rect(BOT, 0, 0, 256, TAB_H, T->accent_dark);
+        text_center(BOT, FONT_12, 0, 5, 256, TX("잠김 · SELECT를 1초 누르면 풀려요","Locked  ·  Hold SELECT 1s to unlock"), T->lock_text);
+        return;
+    }
+    if (m->notice)
+    {
+        rect(BOT, 0, 0, 256, TAB_H, T->accent_dark);
+        text_center(BOT, FONT_12, 2, 5, 252, m->notice, T->on_accent);
+        return;
+    }
+    const char *names[] = { TX("재생","Player"), TX("목록","Files"), TX("대기열","Queue"), TX("설정","Settings") };
+    for (int i = 0; i < 4; i++)
+    {
+        int x = i * 64, w = 63;
+        bool on = m->mode == tab_modes[i] || (i == 1 && m->mode == MODE_LIBRARY);
+        if (on && !put(BOT, "tab_on", x, 0))
+            rect(BOT, x, 0, w, TAB_H, T->accent);
+        if (on && flash >= 0) tab_mark(x, flash);
+        if (gfx_chrome(BOT) == NULL)
+            rect(BOT, x + w, 0, 1, TAB_H, T->line);
+        str(BOT, FONT_12, x, 5, w, i == 1 && m->mode == MODE_LIBRARY ? TX("보관함","Library") : names[i], on ? T->tab_on_text : T->tab_text, CENTER, !on);
+    }
+}
+
+static void draw_play(const app_model_t *m)
+{
+    const now_playing_t *np = &m->np;
+    uint32_t pos = seek_drag ? seek_ms : np->pos_ms;
+    const char *name = np->valid ? strrchr(np->path, '/') : NULL;
+    const char *title = !np->valid ? "" : np->info.tags.title[0] ? np->info.tags.title : (name ? name + 1 : np->path);
+
+    uint32_t seek_key = hi(hi(hi(hs(11, title), pos / (seek_drag ? 100 : 1000)), np->len_ms / 1000), seek_drag);
+    if (changed(BOT, 1, hi(hi(hi(hi(hi(seek_key, m->favorite), np->loop_phase), np->loop_a), np->loop_b), np->approximate)))
+    {
+        fill(BOT, 0, TAB_H, 256, 52, T->bg);
+        text_center(BOT, FONT_12, 2, 26, 24, m->favorite ? "★" : "☆", m->favorite ? T->accent : T->sub);
+        stext(BOT, FONT_12, 28, 26, 168, title, T->text);
+        button(BOT, "pill48", 202, 24, 48, 14, false, binding_action(&m->prefs, BIND_X) == FN_MENU ?
+               TX("메뉴 X","Menu X") : TX("메뉴","Menu"));
+        int fw = np->len_ms ? (int)((uint64_t)pos * 232 / np->len_ms) : 0;
+        if (use_skin && skin_get("seek_fill"))
+        {
+            put_bar(BOT, "seek_fill", 12, 44, fw);
+            if (np->len_ms)
+                put(BOT, "seek_knob", 12 + fw - 6, 39);
+        }
+        else
+        {
+            rrect(BOT, 12, 44, 232, 8, T->line);
+            if (fw > 3)
+                rrect(BOT, 12, 44, fw, 8, T->accent);
+            if (np->len_ms)
+                rrect(BOT, 12 + fw - 3, 40, 7, 16, seek_drag ? T->accent_dark : T->accent);
+        }
+        if (np->loop_phase && np->len_ms)
+        {
+            int left = 12 + (uint64_t)np->loop_a * 232 / np->len_ms;
+            int end = 12 + (uint64_t)np->loop_b * 232 / np->len_ms;
+            rect(BOT, left, 40, 2, 16, T->accent_dark);
+            if (np->loop_phase == 2)
+            {
+                rect(BOT, end, 40, 2, 16, T->accent_dark);
+                rect(BOT, left, 54, end > left ? end - left : 1, 2, T->accent_dark);
+            }
+        }
+        if (np->valid)
+            button(BOT, "pill76", 90, 57, 76, 14, np->loop_phase != 0,
+                   np->loop_phase == 2 ? TX("A-B 해제","Stop A-B") : np->loop_phase ? TX("B 설정","Set B") : TX("A-B 반복","A-B loop"));
+        char a[16], b[16];
+        fmt_time(a, sizeof(a), pos);
+        fmt_time(b, sizeof(b), np->len_ms > pos ? np->len_ms - pos : 0);
+        str(BOT, FONT_12, 12, 58, 76, a, seek_drag ? T->accent_dark : T->sub, LEFT, true);
+        if (np->approximate) text(BOT, FONT_12, 3, 58, 9, "~", T->sub);
+        char nb[20];
+        snprintf(nb, sizeof(nb), "-%s", b);
+        str(BOT, FONT_12, 144, 58, 100, nb, T->sub, RIGHT, true);
+    }
+
+    if (changed(BOT, 2, hi(hi(12, np->state), pressed)))
+    {
+        fill(BOT, 0, 74, 256, 64, T->bg);
+        bool playing = np->state == PS_PLAYING;
+        if (use_skin && skin_get("icon_play"))
+        {
+            // Buttons are part of the background image; pressed ones on top.
+            if (pressed == 1)
+                put(BOT, "prev_dn", AT_OWN, 0);
+            if (pressed == 3)
+                put(BOT, "next_dn", AT_OWN, 0);
+            if (pressed == 2)
+                put(BOT, "play_dn", AT_OWN, 0);
+            put(BOT, playing ? "icon_pause" : "icon_play", 116, 94 + (pressed == 2));
+        }
+        else
+        {
+            rrect(BOT, 12, 78, 64, 56, pressed == 1 ? T->line : T->button);
+            icon_skip(BOT, 44, 106, -1, T->text);
+            rrect(BOT, 92, 78, 72, 56, pressed == 2 ? T->accent_dark : T->accent);
+            if (playing)
+                icon_pause(BOT, 128, 106, T->on_accent);
+            else
+                icon_play(BOT, 128, 106, T->on_accent);
+            rrect(BOT, 180, 78, 64, 56, pressed == 3 ? T->line : T->button);
+            icon_skip(BOT, 212, 106, 1, T->text);
+        }
+    }
+
+    if (changed(BOT, 3, hi(hi(hi(hi(13, m->vol_db), m->repeat), m->shuffle), m->replaygain)))
+    {
+        fill(BOT, 0, 138, 256, 54, T->bg);
+        char v[40];
+        if (m->vol_db <= -41)
+            snprintf(v, sizeof(v), TX("음량 음소거","Muted"));
+        else if (m->vol_db == 0)
+            snprintf(v, sizeof(v), TX("음량 0dB","Volume 0dB"));
+        else
+            snprintf(v, sizeof(v), TX("음량 %ddB","Volume %ddB"), m->vol_db);
+        if (m->replaygain)
+            strncat(v, m->replaygain == RG_ALBUM ? TX(" · 앨범 RG"," · Album RG") : TX(" · 곡 RG"," · Track RG"), sizeof(v) - strlen(v) - 1);
+        str(BOT, FONT_12, 0, 139, 256, v, T->sub, CENTER, true);
+        const char *rep[] = { TX("반복 끔","No loop"), TX("전체 반복","Loop all"), TX("한 곡 반복","Loop one") };
+        const char *labels[4] = { rep[m->repeat % 3], m->shuffle ? TX("셔플 켬","Mix on") : TX("셔플 끔","Mix off"), TX("음량 -","Vol -"), TX("음량 +","Vol +") };
+        for (int i = 0; i < 4; i++)
+        {
+            bool on = (i == 0 && m->repeat != REPEAT_OFF) || (i == 1 && m->shuffle);
+            button(BOT, "btn4", 8 + i * 61, 154, 58, 32, on, labels[i]);
+        }
+    }
+}
+
+static void list_geometry(const app_model_t *m)
+{
+    list_h = m->list_big ? 20 : 14;
+    list_rows = (192 - LIST_Y) / list_h;
+}
+
+static void clamp_top(browser_t *br)
+{
+    int max_top = br->count > list_rows ? br->count - list_rows : 0;
+    if (br->top > max_top)
+        br->top = max_top;
+    if (br->top < 0)
+        br->top = 0;
+}
+
+static void scroll_thumb(int y, int h)
+{
+    rrect(BOT, 248, y, 6, h, T->scroll);
+    if (use_skin)
+        rect(BOT, 249, y + 1, 1, h - 2, blend(T->scroll, 0xFFFF, 110));
+}
+
+static void draw_row_sel(int y)
+{
+    char name[16];
+    snprintf(name, sizeof(name), "row_sel%d", list_h);
+    if (!put(BOT, name, 0, y))
+        rect(BOT, 0, y, 244, list_h, T->accent_light);
+}
+
+// Header of the list: parent button, folder path, view switch.
+static void draw_list_header(const app_model_t *m)
+{
+    browser_t *br = m->br;
+    if (!changed(BOT, 1, hi(hs(14, br->cwd), m->list_flow)))
+        return;
+    fill(BOT, 0, TAB_H, 256, LIST_Y - TAB_H, T->bg);
+    button(BOT, "pill46", 2, 24, 46, 14, false, TX("▲ 상위","▲ Up"));
+    button(BOT, "pill48", 206, 24, 48, 14, false, m->list_flow ? TX("≡ 목록","≡ List") : TX("▣ 커버","▣ Art"));
+    const char *cwd = br->cwd[0] ? br->cwd : TX("저장장치","Storage");
+    while (utext_width(cwd) > 90 && *cwd)
+    {
+        cwd++;
+        while ((*cwd & 0xC0) == 0x80)
+            cwd++;
+    }
+    stext(BOT, FONT_12, 52, 25, 94, cwd, T->sub);
+    button(BOT, "pill48", 152, 24, 48, 14, false, TX("메뉴 X","Menu X"));
+}
+
+static void draw_list(const app_model_t *m)
+{
+    browser_t *br = m->br;
+    list_geometry(m);
+    // Keep the cursor in view when it moved (keys), not while scrolling.
+    if (br->cursor != last_cursor)
+    {
+        last_cursor = br->cursor;
+        if (br->cursor < br->top)
+            br->top = br->cursor;
+        if (br->cursor >= br->top + list_rows)
+            br->top = br->cursor - list_rows + 1;
+    }
+    clamp_top(br);
+    draw_list_header(m);
+
+    const char *playing = m->np.valid ? m->np.path : "";
+    uint32_t key = hi(hi(hi(hi(hs(hs(15, br->cwd), playing), br->top), br->cursor), br->count), list_h);
+    if (!changed(BOT, 2, key))
+        return;
+    fill(BOT, 0, LIST_Y, 256, 192 - LIST_Y, T->panel);
+    int ty = (list_h - 12) / 2;
+    for (int i = 0; i < list_rows; i++)
+    {
+        int idx = br->top + i;
+        int y = LIST_Y + i * list_h;
+        if (idx >= br->count)
+        {
+            if (i == 0 && br->count == 0)
+                text(BOT, FONT_12, 8, y + ty, 230, TX("표시할 파일이 없어요","No supported files"), T->sub);
+            break;
+        }
+        const entry_t *e = &br->entries[idx];
+        bool sel = idx == br->cursor;
+        if (sel)
+            draw_row_sel(y);
+        else if (i > 0)
+            rect(BOT, 4, y, 236, 1, use_skin ? T->line : T->bg);
+        bool now = !e->dir && strcmp(browser_path(br, idx), playing) == 0;
+        uint16_t c = now ? T->accent_dark : sel ? T->sel_text : T->text;
+        if (e->dir)
+            icon_folder(BOT, 5, y + ty, 11, T->accent);
+        else
+        {
+            unsigned kind = music_view_kind(e->name);
+            const char *glyph = kind==FILE_PICTURE || kind==FILE_PHOTO_PC ? "I" :
+                                kind==FILE_BOOK ? "B" : kind==FILE_COMIC ? "C" : kind == FILE_DOCUMENT ? "M" : kind >= FILE_AVI ? "▶" : kind >= FILE_PAGES ? "P" :
+                                kind == FILE_MD ? "M" : kind ? "T" : now ? "▶" : "♪";
+            text(BOT, FONT_12, 5, y + ty, 12, glyph, now ? T->accent_dark : sel ? T->sel_text : T->sub);
+        }
+        text(BOT, FONT_12, 19, y + ty, 221, e->name, c);
+    }
+    // Scroll bar
+    if (gfx_chrome(BOT) == NULL)
+        rect(BOT, 246, LIST_Y, 10, 192 - LIST_Y, T->bg);
+    if (br->count > list_rows)
+    {
+        int track = 192 - LIST_Y - 4;
+        int th = track * list_rows / br->count;
+        if (th < 12)
+            th = 12;
+        scroll_thumb(LIST_Y + 2 + (track - th) * br->top / (br->count - list_rows), th);
+    }
+}
+
+// Cover flow: the covers are 3D (flow.c); the bitmap has the stage, the
+// header and the name of the centre entry below the covers.
+static void draw_flow(const app_model_t *m)
+{
+    browser_t *br = m->br;
+    draw_list_header(m);
+    const entry_t *e = br->count ? &br->entries[br->cursor] : NULL;
+    bool loaded = e && media_pv_loaded && media_pv_index == br->cursor && !e->dir;
+    const char *playing = m->np.valid ? m->np.path : "";
+    bool now = e && !e->dir && strcmp(browser_path(br, br->cursor), playing) == 0;
+    uint32_t key = hi(hi(hi(hi(hs(hs(16, br->cwd), e ? e->name : ""), br->count), loaded), now), br->cursor);
+    if (!changed(BOT, 2, key))
+        return;
+    fill(BOT, 0, FLOW_TEXT_Y, 256, 192 - FLOW_TEXT_Y, T->bg);
+    if (e == NULL)
+    {
+        str(BOT, FONT_12, 0, 150, 256, TX("표시할 파일이 없어요","No supported files"), T->sub, CENTER, true);
+        return;
+    }
+    const char *title = loaded && media_pv_info.tags.title[0] ? media_pv_info.tags.title : e->name;
+    char t[200];
+    snprintf(t, sizeof(t), "%s%s", now ? "▶ " : "", title);
+    str(BOT, FONT_16, 8, 150, 240, t, now ? T->accent_dark : T->text, CENTER, true);
+    char sub[200];
+    const char *what = e->dir ? TX("폴더","Folder") : loaded && media_pv_info.tags.artist[0] ? media_pv_info.tags.artist : "";
+    if (what[0])
+        snprintf(sub, sizeof(sub), "%s  ·  %d / %d", what, br->cursor + 1, br->count);
+    else
+        snprintf(sub, sizeof(sub), "%d / %d", br->cursor + 1, br->count);
+    str(BOT, FONT_12, 8, 172, 240, sub, T->sub, CENTER, true);
+}
+
+// Queue (play order): tap a row to play it; drag to scroll.
+static int q_top, q_seen_top = -1, q_seen_cursor = -1;
+static bool q_touch, q_drag;
+static int q_y0, q_top0;
+
+static void draw_queue(const app_model_t *m)
+{
+    list_geometry(m);
+    int n = player_queue_len();
+    if (m->queue_top != q_seen_top)
+    {
+        q_seen_top = m->queue_top;
+        q_top = m->queue_top;
+    }
+    if (m->queue_cursor != q_seen_cursor && !q_drag)
+    {
+        q_seen_cursor = m->queue_cursor;
+        if (m->queue_cursor < q_top)
+            q_top = m->queue_cursor;
+        if (m->queue_cursor >= q_top + list_rows)
+            q_top = m->queue_cursor - list_rows + 1;
+    }
+    int max_top = n > list_rows ? n - list_rows : 0;
+    if (q_top > max_top) q_top = max_top;
+    if (q_top < 0) q_top = 0;
+
+    if (changed(BOT, 1, hi(hi(hi(31, n), m->shuffle), m->queue_edit)))
+    {
+        fill(BOT, 0, TAB_H, 256, LIST_Y - TAB_H, T->bg);
+        char h[40];
+        snprintf(h, sizeof(h), TX("대기열 %d곡","Queue  %d"), n);
+        stext(BOT, FONT_12, 6, 25, 110, m->queue_edit ? TX("순서 바꾸는 중","Reordering") : h, T->sub);
+        button(BOT, "pill48", 120, 24, 48, 14, m->queue_edit, m->queue_edit ? TX("완료","Done") : TX("편집 X","Edit X"));
+        button(BOT, "pill76", 176, 24, 76, 14, m->shuffle, m->shuffle ? TX("셔플 켬","Mix on") : TX("셔플 끔","Mix off"));
+    }
+    int playing = player_queue_pos();
+    if (!changed(BOT, 2, hi(hi(hi(hi(hi(hi(hi(32, player_queue_revision()), m->shuffle), q_top), m->queue_cursor), playing), n), list_h)))
+        return;
+    fill(BOT, 0, LIST_Y, 256, 192 - LIST_Y, T->panel);
+    int ty = (list_h - 12) / 2;
+    if (n == 0)
+        text(BOT, FONT_12, 8, LIST_Y + ty, 230, TX("목록에서 곡을 고르면 여기에 나와요","Choose a track to build a queue."), T->sub);
+    for (int i = 0; i < list_rows && q_top + i < n; i++)
+    {
+        int k = q_top + i;
+        int y = LIST_Y + i * list_h;
+        bool sel = k == m->queue_cursor;
+        if (sel)
+            draw_row_sel(y);
+        else if (i > 0)
+            rect(BOT, 4, y, 236, 1, use_skin ? T->line : T->bg);
+        const char *name = player_queue_name(k);
+        bool now = k == playing;
+        char num[16];
+        snprintf(num, sizeof(num), "%d", k + 1);
+        text_right(BOT, FONT_12, 0, y + ty, 22, now ? "▶" : num, now ? T->accent_dark : T->sub);
+        text(BOT, FONT_12, 26, y + ty, 216, name, now ? T->accent_dark : sel ? T->sel_text : T->text);
+    }
+    if (gfx_chrome(BOT) == NULL)
+        rect(BOT, 246, LIST_Y, 10, 192 - LIST_Y, T->bg);
+    if (n > list_rows)
+    {
+        int track = 192 - LIST_Y - 4;
+        int th = track * list_rows / n;
+        if (th < 12)
+            th = 12;
+        scroll_thumb(LIST_Y + 2 + (track - th) * q_top / (n - list_rows), th);
+    }
+}
+
+static app_action_t touch_queue(const app_model_t *m, uint32_t down, uint32_t held, uint32_t up,
+                                int px, int py);
+
+#include "ui_themes.inc"
+
+// Equalizer page: header (back, selected band, on/off), preset row, and ten
+// vertical sliders from -12 to +12 dB.
+#define EQ_HDR_Y 24
+#define EQ_PRE_Y 46
+#define EQ_COL_X 8          // Slider columns: 24 px wide from here
+#define EQ_COL_W 24
+#define EQ_TOP 74           // +12 dB
+#define EQ_MID 118          // 0 dB
+#define EQ_BOT 162          // -12 dB
+#define EQ_LABEL_Y 172
+#define EQ_ONOFF_X 170
+
+static int eq_y(int db)
+{
+    return EQ_MID - (db * (EQ_MID - EQ_TOP) + (db >= 0 ? 6 : -6)) / 12;
+}
+
+static void draw_eq(const app_model_t *m)
+{
+    int g = m->eq_gain[m->eq_sel];
+    uint32_t key = hi(hi(hi(hi(17, m->eq_on), m->eq_sel), g), m->eq_running);
+    if (changed(BOT, 1, key))
+    {
+        fill(BOT, 0, EQ_HDR_Y, 256, 20, T->bg);
+        button(BOT, "seg54", 4, EQ_HDR_Y, 54, SET_H, false, TX("◀ 뒤로","◀ Back"));
+        char t[40];
+        snprintf(t, sizeof(t), "%s Hz  %+d dB", eq_band_label[m->eq_sel], g);
+        str(BOT, FONT_12, 62, EQ_HDR_Y + 4, EQ_ONOFF_X - 66, t, T->text, CENTER, true);
+        const char *eq_onoff_labels[] = {TX("끔","Off"), TX("켬","On")};
+        segments(BOT, EQ_ONOFF_X, EQ_HDR_Y, 40, SET_H, eq_onoff_labels, 2, m->eq_on);
+    }
+    if (changed(BOT, 2, hi(hi(18, m->eq_preset), m->eq_on)))
+    {
+        fill(BOT, 0, EQ_PRE_Y, 256, 20, T->bg);
+        button(BOT, "seg32", 4, EQ_PRE_Y, 32, SET_H, false, "◀");
+        button(BOT, "seg32", 220, EQ_PRE_Y, 32, SET_H, false, "▶");
+        char t[48];
+        snprintf(t, sizeof(t), TX("프리셋: %s","Preset  %s"), eq_preset_name(m->eq_preset));
+        str(BOT, FONT_12, 40, EQ_PRE_Y + 4, 176, t, m->eq_on ? T->text : T->sub, CENTER, true);
+    }
+    uint32_t k = hi(hi(19, m->eq_sel), m->eq_on);
+    for (int b = 0; b < EQ_BANDS; b++)
+        k = hi(k, (uint32_t)(m->eq_gain[b] + 64));
+    if (!changed(BOT, 3, k))
+        return;
+    fill(BOT, 0, EQ_TOP - 6, 256, 192 - (EQ_TOP - 6), T->bg);
+    bool chrome = gfx_chrome(BOT) != NULL;
+    if (!chrome)
+        rect(BOT, EQ_COL_X, EQ_MID, EQ_BANDS * EQ_COL_W, 1, T->line);
+    uint16_t on_c = m->eq_on ? T->accent : T->sub;
+    for (int b = 0; b < EQ_BANDS; b++)
+    {
+        int cx = EQ_COL_X + b * EQ_COL_W + EQ_COL_W / 2;
+        if (!chrome)
+            rrect(BOT, cx - 3, EQ_TOP - 3, 6, EQ_BOT - EQ_TOP + 6, T->line);
+        int y = eq_y(m->eq_gain[b]);
+        // Fill from 0 dB to the knob.
+        int y0 = y < EQ_MID ? y : EQ_MID, y1 = y < EQ_MID ? EQ_MID : y;
+        if (y1 > y0)
+            rect(BOT, cx - 1, y0, 3, y1 - y0 + 1, on_c);
+        if (!put(BOT, b == m->eq_sel ? "eq_knob_on" : "eq_knob", cx - 8, y - 4))
+            rrect(BOT, cx - 8, y - 4, 16, 9, b == m->eq_sel ? T->accent_dark : T->button);
+        str(BOT, FONT_12, cx - EQ_COL_W / 2, EQ_LABEL_Y, EQ_COL_W, eq_band_label[b],
+            b == m->eq_sel ? T->accent : T->sub, CENTER, true);
+    }
+}
+
+static void draw_settings(const app_model_t *m)
+{
+    if (m->eq_page) draw_eq(m);
+    else draw_prefs(m);
+}
+
+static const char *bottom_chrome(const app_model_t *m)
+{
+    switch (m->mode)
+    {
+    case MODE_PLAYER: return "bot_play";
+    case MODE_BROWSER: return m->list_flow ? "bot_flow" : "bot_list";
+    case MODE_LIBRARY:
+    case MODE_QUEUE: return "bot_list";
+    default: return m->eq_page && skin_get("bot_eq") ? "bot_eq" : "bot_settings";
+    }
+}
+
+#ifdef MUSIC_WIFI
+#include "pc_ui.inc"
+#endif
+
+static void draw_menu(const app_model_t *m)
+{
+    // Keep the same two-column hit targets. Repaint the two affected
+    // buttons on cursor moves, restoring the skin behind alpha corners.
+    uint32_t header = hi(hi(hi(403, m->mode), m->menu_count), language_en);
+    if (changed(BOT, 0, header))
+    {
+        fill(BOT, 0, 0, 256, 192, T->bg);
+        if (!put_wide(BOT, "tab_on", 0, 0, 191))
+            rect(BOT, 0, 0, 191, TAB_H, T->accent);
+        const char *title = m->mode == MODE_QUEUE ? TX("대기열 편집","Edit queue") :
+                            m->mode == MODE_LIBRARY ? TX("보관함 메뉴","Library menu") :
+                            m->mode == MODE_BROWSER ? TX("목록 메뉴","Files menu") : TX("재생 메뉴","Player menu");
+#ifdef MUSIC_WIFI
+        str(BOT, FONT_12, 0, 5, 108, title, T->tab_on_text, CENTER, false);
+        pref_button(108, 1, 82, false, TX("Y PC 연결","Y PC Link"));
+#else
+        str(BOT, FONT_12, 0, 5, 191, title, T->tab_on_text, CENTER, false);
+#endif
+        pref_button(194, 1, 60, false, TX("B 닫기","B Close"));
+        for (int i = 0; i < 8; ++i) region_set(BOT, 8+i, false);
+    }
+    for (int i = 0; i < m->menu_count; i++)
+    {
+        bool sel = m->menu_cursor == i;
+        if (!changed(BOT, 8+i, hs(hi(404, sel), m->menu[i].name))) continue;
+        int x = 6 + 125 * (i % 2), y = 30 + 40 * (i / 2);
+        fill(BOT, x, y, 119, 32, T->bg);
+        if (!put_wide(BOT, sel ? "btn4_on" : "btn4_off", x, y, 119))
+            rrect(BOT, x, y, 119, 32, sel ? T->accent : T->button);
+        str(BOT, FONT_12, x+3, y+(use_skin ? 9 : 10), 113, m->menu[i].name,
+            sel ? T->btn_on_text : T->btn_text, CENTER, !sel);
+    }
+}
+
+static void draw_bottom(const app_model_t *m)
+{
+    static int last_mode = -1;
+    int mode = m->mode * 4 + (m->list_flow != 0) + (m->eq_page ? 2 : 0);
+    if (m->menu_count) mode += 100;
+    if (m->theme_cursor >= 0) mode += 200;
+    bool repaint = use_chrome(BOT, m->menu_count ? "bot_settings" : bottom_chrome(m));
+    if (mode != last_mode || repaint || !region_ok(BOT, 7))
+    {
+        last_mode = mode;
+        invalidate(BOT);
+        // Invalidating all regions below already restores their chrome.
+        // Only the 3D stage and gaps around the EQ header need a base.
+        if (!m->menu_count && m->mode == MODE_BROWSER && m->list_flow)
+            fill(BOT, 0, LIST_Y, 256, FLOW_TEXT_Y - LIST_Y, T->bg);
+        if (m->mode == MODE_SETTINGS && m->eq_page)
+            fill(BOT, 0, TAB_H, 256, EQ_TOP - 6 - TAB_H, T->bg);
+        region_set(BOT, 7, true);
+    }
+    if (m->menu_count) { draw_menu(m); return; }
+    draw_tabs(m);
+    if (m->theme_cursor >= 0)
+        draw_theme_grid(m);
+    else if (m->mode == MODE_PLAYER)
+        draw_play(m);
+    else if (m->mode == MODE_BROWSER)
+    {
+        if (m->list_flow)
+            draw_flow(m);
+        else
+            draw_list(m);
+    }
+    else if (m->mode == MODE_QUEUE)
+        draw_queue(m);
+    else if (m->mode == MODE_LIBRARY)
+        draw_library(m);
+    else
+        draw_settings(m);
+}
+
+// ---------------------------------------------------------------------------
+// Themes
+
+// Built-in cover placeholders for the flow (no file theme).
+static void make_placeholder(uint16_t *buf, bool folder)
+{
+    for (int i = 0; i < 64 * 64; i++)
+        buf[i] = T->accent_light;
+#define PH(x0, y0, w, h) \
+    for (int y = y0; y < (y0) + (h); y++) \
+        for (int x = x0; x < (x0) + (w); x++) \
+            buf[y * 64 + x] = T->accent
+    if (folder)
+    {
+        PH(14, 20, 16, 8);
+        PH(14, 24, 36, 24);
+    }
+    else
+    {
+        PH(20, 38, 12, 10);
+        PH(29, 16, 3, 28);
+        PH(29, 16, 12, 5);
+    }
+#undef PH
+}
+
+static uint16_t ph_note[64 * 64], ph_folder[64 * 64];
+
+static void apply_theme(int i)
+{
+    cur_theme = i;
+    use_skin = false;
+    T = i == 1 ? &dark : &bright;
+    if (skin_count() > 0 && skin_load(i, media_pump_audio))
+    {
+        const skin_colors_t *c = skin_colors();
+        bool light_text = (c->text & 31) + ((c->text >> 5) & 31) * 2 + ((c->text >> 10) & 31) > 62;
+        skinned = *(light_text ? &dark : &bright);
+        if (c->bg) skinned.bg = c->bg;
+        if (c->panel) skinned.panel = c->panel;
+        if (c->button) skinned.button = c->button;
+        skinned.on_accent = c->btn_on_text;
+        skinned.text = c->text;
+        skinned.sub = c->sub;
+        skinned.accent = c->hilite;
+        skinned.accent_dark = c->hilite;
+        skinned.accent_light = c->line;
+        skinned.line = c->line;
+        skinned.bar_text = c->bar_text;
+        skinned.btn_text = c->btn_text;
+        skinned.btn_on_text = c->btn_on_text;
+        skinned.tab_text = c->tab_text;
+        skinned.tab_on_text = c->tab_on_text;
+        skinned.sel_text = c->sel_text;
+        skinned.scroll = c->scroll;
+        skinned.shadow = c->shadow;
+        skinned.lock_text = c->lock_text;
+        T = &skinned;
+        use_skin = true;
+    }
+    set_motif(use_skin ? skin_id(i) : i ? "matte" : "crystal");
+    gfx_use_images(use_skin);
+    media_set_art(ART, T->accent_light);
+    utext_set_font(FONT_12, use_skin ? skin_font(0) : NULL);
+    utext_set_font(FONT_16, use_skin ? skin_font(1) : NULL);
+    // Everything is repainted; art is decoded again on the new background.
+    chrome_name[TOP] = chrome_name[BOT] = NULL;
+    invalidate(TOP);
+    invalidate(BOT);
+
+    const skin_img_t *note = use_skin ? skin_get("cover_note") : NULL;
+    const skin_img_t *folder = use_skin ? skin_get("cover_folder") : NULL;
+    if (note == NULL || folder == NULL || note->w != 64 || note->h != 64 || folder->w != 64 || folder->h != 64)
+    {
+        make_placeholder(ph_note, false);
+        make_placeholder(ph_folder, true);
+        flow_set_style(ph_note, ph_folder, T->line, 22, 0);
+    }
+    else
+    {
+        const skin_colors_t *c = skin_colors();
+        flow_set_style(note->px, folder->px, c->cover_frame ? c->cover_frame : c->line,
+                       c->cover_shade, c->cover_gloss);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// ui.h
+
+void ui_init(void)
+{
+    media_init();
+    uit_init();
+    flow_init();
+}
+
+void ui_boot(const char *text_)
+{
+    uit_boot(text_);
+}
+
+bool ui_pick_theme(int i)
+{
+    if (skin_count() && !skin_load(i, media_pump_audio)) return false;
+    // Switch all font, texture and chrome pointers in the same input event.
+    apply_theme(i);
+    return true;
+}
+
+void ui_cancel_touch(void)
+{
+    theme_tiles_pending = false;
+    if (flow_dragging) flow_drag(FLOW_NO_DRAG);
+    flow_dragging = flow_touch = seek_drag = false;
+    list_touch = list_drag = sb_drag = false;
+    q_touch = q_drag = library_touch = library_drag = false;
+    view_pressed = false;
+    eq_drag = -1;
+    pressed = 0;
+}
+
+void ui_repaint(void)
+{
+    ui_cancel_touch();
+    uit_repaint();
+    diag_top = false;
+    page_shown = false;
+    invalidate(TOP);
+    invalidate(BOT);
+}
+
+void ui_fatal(const char *msg)
+{
+    flow_show(false);
+    uit_fatal(msg);
+}
+
+bool ui_busy(void)
+{
+    return (theme_tiles_pending && !player_loading() && player_background_ready()) ||
+           library_touch || seek_drag || list_touch || sb_drag || q_touch || flow_touch || pressed || (flow_on && flow_moving()) ||
+           eq_drag >= 0;
+}
+
+bool ui_eq_available(void)
+{
+    return true;  // The built-in layout also draws sliders and knobs.
+}
+
+int ui_list_page(void)
+{
+    return flow_on ? 5 : list_rows;
+}
+
+void ui_draw(const app_model_t *m)
+{
+    if (!m->screens_visible || page_shown)
+        return;
+    if (m->theme != cur_theme)
+        apply_theme(m->theme);
+    bool want_flow = !m->saver && !m->menu_count && m->mode == MODE_BROWSER && m->list_flow;
+#ifdef MUSIC_WIFI
+    if (pc_visible()) want_flow=false;
+#endif
+    if (want_flow != flow_on)
+    {
+        flow_on = want_flow;
+        flow_show(want_flow);
+    }
+    if (m->saver) { draw_saver(m); return; }
+    if (m->mode == MODE_READER || m->mode == MODE_MOVIE)
+    {
+        if (diag_top) { uit_clear(TOP); diag_top = false; }
+        if (m->mode == MODE_READER) draw_reader(m);
+        else draw_movie(m);
+        return;
+    }
+#ifdef MUSIC_WIFI
+    if (pc_visible())
+    {
+        use_chrome(BOT,"bot_settings");
+        media_update(m,true);
+        draw_top(m);
+        draw_pc(m);
+        theme_tiles_pending=false;
+        return;
+    }
+#endif
+    media_update(m, m->menu_count || (flow_on && (flow_touch || flow_moving())));
+    if (flow_on)
+    {
+        bool rest = !flow_moving() && !flow_touch;
+        if (rest && media_can_slow(m) && (media_pv_loaded || !m->br->count ||
+                                         m->br->entries[m->br->cursor].dir))
+            flow_work(m->br, !m->economy);
+        flow_frame(m->br);
+    }
+    motion_clock(m);
+    draw_top(m);
+    theme_tiles_pending = false;
+    draw_bottom(m);
+}
+
+void ui_startup(const app_model_t *m)
+{
+    if (m->theme != cur_theme)
+        apply_theme(m->theme);
+}
+
+static app_action_t act(action_t a, int32_t arg)
+{
+    app_action_t r = { a, arg };
+    return r;
+}
+
+static bool in(int px, int py, int x, int y, int w, int h)
+{
+    return px >= x && px < x + w && py >= y && py < y + h;
+}
+
+static app_action_t touch_play(const app_model_t *m, uint32_t down, uint32_t held, uint32_t up,
+                               int px, int py)
+{
+    const now_playing_t *np = &m->np;
+    if (up & KEY_TOUCH)
+        pressed = 0;
+    if ((down & KEY_TOUCH) && px < 28 && py < 40) return act(ACT_FAVORITE, 0);
+    if ((down & KEY_TOUCH) && px >= 196 && py < 40) return act(ACT_MENU, 1);
+    if ((down & KEY_TOUCH) && in(px, py, 86, 56, 84, 19) && np->valid) return act(ACT_LOOP, 0);
+    if ((down & KEY_TOUCH) && in(px, py, 0, 38, 256, 18) && np->len_ms)
+        seek_drag = true;
+    if (seek_drag && (held & KEY_TOUCH))
+    {
+        int x = px < 12 ? 0 : px > 244 ? 232 : px - 12;
+        seek_ms = (uint32_t)((uint64_t)np->len_ms * x / 232);
+    }
+    if (seek_drag && (up & KEY_TOUCH))
+    {
+        seek_drag = false;
+        return act(ACT_SEEK_TO, (int32_t)seek_ms);
+    }
+    if (!(down & KEY_TOUCH) || seek_drag)
+        return act(ACT_NONE, 0);
+    if (in(px, py, 12, 78, 64, 56))
+    {
+        pressed = 1;
+        return act(ACT_PREV, 0);
+    }
+    if (in(px, py, 92, 78, 72, 56))
+    {
+        pressed = 2;
+        return act(ACT_PLAY_PAUSE, 0);
+    }
+    if (in(px, py, 180, 78, 64, 56))
+    {
+        pressed = 3;
+        return act(ACT_NEXT, 0);
+    }
+    if (py >= 154 && py < 186)
+    {
+        int i = (px - 8) / 61;
+        if (i == 0) return act(ACT_REPEAT_SET, (m->repeat + 1) % REPEAT_COUNT);
+        if (i == 1) return act(ACT_SHUFFLE_SET, !m->shuffle);
+        if (i == 2) return act(ACT_VOLUME, -1);
+        if (i == 3) return act(ACT_VOLUME, 1);
+    }
+    return act(ACT_NONE, 0);
+}
+
+// Header buttons shared by both list views.
+static bool touch_list_header(const app_model_t *m, int px, int py, app_action_t *out)
+{
+    if (py < TAB_H || py >= LIST_Y)
+        return false;
+    if (px < 60)
+        *out = act(ACT_LIST_UP, 0);
+    else if (px >= 204)
+        *out = act(ACT_LIST_VIEW, !m->list_flow);
+    else if (px >= 148)
+        *out = act(ACT_MENU, 1);
+    else
+        *out = act(ACT_NONE, 0);
+    return true;
+}
+
+static app_action_t touch_flow(const app_model_t *m, uint32_t down, uint32_t held, uint32_t up,
+                               int px, int py)
+{
+    browser_t *br = m->br;
+    if (down & KEY_TOUCH)
+    {
+        app_action_t a;
+        if (touch_list_header(m, px, py, &a))
+            return a;
+        if (py >= FLOW_TEXT_Y)
+            return br->count ? act(ACT_LIST_OPEN, br->cursor) : act(ACT_NONE, 0);
+        flow_touch = true;
+        flow_dragging = false;
+        flow_x0 = flow_last_x = px;
+        flow_pos0 = flow_pos();
+        flow_vel = 0;
+        return act(ACT_NONE, 0);
+    }
+    if (!flow_touch)
+        return act(ACT_NONE, 0);
+    int max = br->count > 0 ? (br->count - 1) * 256 : 0;
+    if (up & KEY_TOUCH)
+    {
+        flow_touch = false;
+        if (flow_dragging)
+        {
+            flow_drag(FLOW_NO_DRAG);
+            // A flick carries on a few covers.
+            int extra = abs(flow_vel) >= 4 ? -flow_vel * 5 / FLOW_PX : 0;
+            int e = ((flow_pos() + 128) >> 8) + extra;
+            e = e < 0 ? 0 : e >= br->count ? br->count - 1 : e;
+            return e != br->cursor ? act(ACT_LIST_SELECT, e) : act(ACT_NONE, 0);
+        }
+        int e = flow_hit(br, px, py);
+        if (e < 0)
+            return act(ACT_NONE, 0);
+        return e == br->cursor ? act(ACT_LIST_OPEN, e) : act(ACT_LIST_SELECT, e);
+    }
+    if (held & KEY_TOUCH)
+    {
+        int dx = px - flow_x0;
+        flow_vel = px - flow_last_x;
+        flow_last_x = px;
+        if (!flow_dragging && (dx > 6 || dx < -6))
+            flow_dragging = true;
+        if (flow_dragging)
+        {
+            int p = flow_pos0 - dx * 256 / FLOW_PX;
+            p = p < 0 ? 0 : p > max ? max : p;
+            flow_drag(p);
+            int e = (p + 128) >> 8;
+            if (e != br->cursor)
+                return act(ACT_LIST_SELECT, e);
+        }
+    }
+    return act(ACT_NONE, 0);
+}
+
+static app_action_t touch_list(const app_model_t *m, uint32_t down, uint32_t held, uint32_t up,
+                               int px, int py)
+{
+    if (m->list_flow)
+        return touch_flow(m, down, held, up, px, py);
+    browser_t *br = m->br;
+    list_geometry(m);
+    if (down & KEY_TOUCH)
+    {
+        app_action_t a;
+        if (touch_list_header(m, px, py, &a))
+            return a;
+        if (px >= 240 && py >= LIST_Y)
+            sb_drag = true;
+        else if (py >= LIST_Y)
+        {
+            list_touch = true;
+            list_drag = false;
+            touch_y0 = py;
+            top0 = br->top;
+            touch_idx = br->top + (py - LIST_Y) / list_h;
+        }
+    }
+    if (sb_drag)
+    {
+        if (up & KEY_TOUCH)
+        {
+            sb_drag = false;
+            return act(ACT_NONE, 0);
+        }
+        if (br->count > list_rows)
+        {
+            int t = (py - LIST_Y) * br->count / (192 - LIST_Y) - list_rows / 2;
+            if (t != br->top)
+                return act(ACT_LIST_TOP, t);
+        }
+        return act(ACT_NONE, 0);
+    }
+    if (!list_touch)
+        return act(ACT_NONE, 0);
+    if (up & KEY_TOUCH)
+    {
+        list_touch = false;
+        if (list_drag || touch_idx >= br->count)
+            return act(ACT_NONE, 0);
+        return touch_idx == br->cursor ? act(ACT_LIST_OPEN, touch_idx) : act(ACT_LIST_SELECT, touch_idx);
+    }
+    if (held & KEY_TOUCH)
+    {
+        int dy = py - touch_y0;
+        if (!list_drag && (dy > 6 || dy < -6))
+            list_drag = true;
+        if (list_drag)
+        {
+            int t = top0 - dy / list_h;
+            if (t != br->top)
+                return act(ACT_LIST_TOP, t);
+        }
+    }
+    return act(ACT_NONE, 0);
+}
+
+static int eq_db_at(int py)
+{
+    int d = EQ_MID - py;
+    int db = (d * 12 + (d >= 0 ? 1 : -1) * (EQ_MID - EQ_TOP) / 2) / (EQ_MID - EQ_TOP);
+    return db < EQ_MIN_DB ? EQ_MIN_DB : db > EQ_MAX_DB ? EQ_MAX_DB : db;
+}
+
+static app_action_t touch_eq(const app_model_t *m, uint32_t down, uint32_t held, uint32_t up, int px, int py)
+{
+    if (up & KEY_TOUCH)
+    {
+        eq_drag = -1;
+        return act(ACT_NONE, 0);
+    }
+    if (down & KEY_TOUCH)
+    {
+        int i;
+        if (py >= EQ_HDR_Y && py < EQ_HDR_Y + SET_H)
+        {
+            if (px < 58)
+                return act(ACT_EQ_PAGE, 0);
+            if ((i = segment_hit(px, EQ_ONOFF_X, 40, 2)) >= 0)
+                return act(ACT_EQ_ON, i);
+            return act(ACT_NONE, 0);
+        }
+        if (py >= EQ_PRE_Y && py < EQ_PRE_Y + SET_H)
+            return act(ACT_EQ_PRESET_STEP, px < 40 ? -1 : 1);
+        if (py >= EQ_TOP - 10 && py < EQ_LABEL_Y + 14 && px >= EQ_COL_X && px < EQ_COL_X + EQ_BANDS * EQ_COL_W)
+        {
+            eq_drag = (px - EQ_COL_X) / EQ_COL_W;
+            // The labels only select the band.
+            if (py >= EQ_LABEL_Y)
+            {
+                int b = eq_drag;
+                eq_drag = -1;
+                return act(ACT_EQ_SELECT, b);
+            }
+        }
+    }
+    if (eq_drag >= 0 && (held & KEY_TOUCH))
+    {
+        int db = eq_db_at(py);
+        if (db != m->eq_gain[eq_drag] || m->eq_sel != eq_drag || !m->eq_on)
+            return act(ACT_EQ_BAND, eq_drag * 256 + (db - EQ_MIN_DB));
+    }
+    return act(ACT_NONE, 0);
+}
+
+static app_action_t touch_settings(const app_model_t *m, int px, int py)
+{
+    if (m->theme_cursor >= 0)
+    {
+        if (in(px, py, 2, 163, 58, 28)) return act(ACT_THEME_PICKER, 0);
+        if (in(px, py, 60, 163, skin_count() > 9 ? 125 : 192, 28))
+            return act(ACT_THEME, m->theme_cursor);
+        if (skin_count() > 9 && in(px, py, 185, 163, 69, 28))
+            return act(ACT_THEME_MOVE, px < 219 ? -9 : 9);
+        int x = px - PICK_X, y = py - PICK_Y;
+        if (x >= 0 && y >= 0 && x < PICK_DX * 3 && y < PICK_DY * 3 &&
+            x % PICK_DX < PICK_W && y % PICK_DY < PICK_H)
+        {
+            int item = m->theme_cursor / 9 * 9 + y / PICK_DY * 3 + x / PICK_DX;
+            if (item < skin_count()) return act(ACT_THEME, item);
+        }
+        return act(ACT_NONE, 0);
+    }
+    return touch_prefs(m, px, py);
+}
+
+static app_action_t touch_queue(const app_model_t *m, uint32_t down, uint32_t held, uint32_t up,
+                                int px, int py)
+{
+    list_geometry(m);
+    int n = player_queue_len();
+    if (down & KEY_TOUCH)
+    {
+        if (in(px, py, 110, TAB_H, 64, LIST_Y - TAB_H))
+            return m->queue_edit ? act(ACT_QUEUE_EDIT, 0) : act(ACT_MENU, 1);
+        if (in(px, py, 176, TAB_H, 80, LIST_Y - TAB_H))
+            return act(ACT_SHUFFLE_SET, !m->shuffle);
+        if (py >= LIST_Y)
+        {
+            q_touch = true;
+            q_drag = false;
+            q_y0 = py;
+            q_top0 = q_top;
+        }
+    }
+    if (!q_touch)
+        return act(ACT_NONE, 0);
+    if (up & KEY_TOUCH)
+    {
+        q_touch = false;
+        bool was_drag = q_drag;
+        q_drag = false;
+        int k = q_top + (q_y0 - LIST_Y) / list_h;
+        if (was_drag || k >= n)
+            return act(ACT_NONE, 0);
+        return act(ACT_QUEUE_PLAY, k);
+    }
+    if (held & KEY_TOUCH)
+    {
+        int dy = py - q_y0;
+        if (!q_drag && (dy > 6 || dy < -6))
+            q_drag = true;
+        if (q_drag)
+            q_top = q_top0 - dy / list_h;
+    }
+    return act(ACT_NONE, 0);
+}
+
+app_action_t ui_touch(const app_model_t *m, uint32_t down, uint32_t held, uint32_t up)
+{
+    touchPosition tp = { 0 };
+    if (held & KEY_TOUCH)
+        touchRead(&tp);
+    static int px, py;
+    if (held & KEY_TOUCH)
+    {
+        px = tp.px;
+        py = tp.py;
+    }
+
+    if ((down & KEY_TOUCH) && (px >= 256 || py >= 192 || px < 0 || py < 0)) return act(ACT_NONE, 0);
+    if (m->mode == MODE_READER || m->mode == MODE_MOVIE)
+        return view_touch(m, px, py, down, up);
+    if (m->menu_count)
+    {
+        if (!(down & KEY_TOUCH)) return act(ACT_NONE, 0);
+#ifdef MUSIC_WIFI
+        if (py < 29 && px >= 108 && px < 192) return act(ACT_WIFI,0);
+#endif
+        if (py < 29) return act(ACT_MENU, 0);
+        int item = ((py - 29) / 40) * 2 + (px >= 128);
+        return item < m->menu_count ? act(ACT_MENU_GO, item) : act(ACT_MENU, 0);
+    }
+    // Tabs
+    if ((down & KEY_TOUCH) && py < TAB_H)
+    {
+        int i = px / 64;
+        if (i == 0) return act(ACT_SHOW_PLAYER, 0);
+        if (i == 1) return m->mode == MODE_BROWSER ? act(ACT_LIBRARY, 1) : act(ACT_SHOW_LIST, 0);
+        if (i == 2) return act(ACT_SHOW_QUEUE, 0);
+        return act(ACT_SHOW_SETTINGS, 1);
+    }
+    if (m->mode == MODE_LIBRARY)
+        return touch_library(m, down, held, up, px, py);
+    if (m->mode == MODE_PLAYER)
+        return touch_play(m, down, held, up, px, py);
+    if (m->mode == MODE_BROWSER)
+        return touch_list(m, down, held, up, px, py);
+    if (m->mode == MODE_QUEUE)
+        return touch_queue(m, down, held, up, px, py);
+    if (m->eq_page)
+        return touch_eq(m, down, held, up, px, py);
+    if (down & KEY_TOUCH)
+        return touch_settings(m, px, py);
+    return act(ACT_NONE, 0);
+}

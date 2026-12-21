@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The same C# 5 WASAPI worker also builds with the local Framework compiler. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>DSiMusic.Usb</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <DebugType>none</DebugType>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DSi-Music" />
+    <InternalsVisibleTo Include="DesktopTests" />
+    <Compile Include="..\..\usb-audio\AudioLink.cs;..\..\usb-audio\AudioRing.cs;..\..\usb-audio\WindowsAudio.cs" />
+  </ItemGroup>
+</Project>

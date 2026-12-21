@@ -1,0 +1,231 @@
+using System.Runtime.InteropServices;
+using DsiMusic.Wifi;
+using static DsiMusic.Desktop.Canvas;
+
+namespace DsiMusic.Desktop;
+
+internal sealed partial class StudioForm
+{
+    private ContextMenuStrip? menu;
+    private Hotspot? At(string? key) => key == null ? null : hits.Find(h => h.Key == key) is { Key: not null } found ? found : null;
+    private Hotspot? At(Point p)
+    {
+        if (zoom <= 0) return null;
+        for (int i = hits.Count - 1; i >= 0; i--)
+            if (hits[i].Area.Contains(p.X / zoom, p.Y / zoom)) return hits[i];
+        return null;
+    }
+    private void Run(Hotspot? h, bool twice = false)
+    {
+        if (h is not { } target) return;
+        Try(twice && target.Double != null ? target.Double : target.Activate);
+        if (IsDisposed) return;
+        if (target.Key.StartsWith("nav.") || target.Key.StartsWith("go.")) Cue("open");
+        Invalidate();
+    }
+    private void Pick(string key, string[] labels, int selected, Action<int> change)
+    {
+        var h = At(key);
+        if (h == null || labels.Length == 0) return;
+        menu?.Dispose();
+        menu = new ContextMenuStrip
+        {
+            Font = fonts.Get(ScalePixel(13)),
+            ShowImageMargin = true,
+            BackColor = skin.Panel,
+            ForeColor = skin.Ink,
+            Renderer = new MenuPaint(skin)
+        };
+        menu.ShowCheckMargin = false;
+        for (int i = 0; i < labels.Length; i++)
+        {
+            int index = i;
+            var choice = new ToolStripMenuItem(labels[i].Replace("&", "&&"))
+            {
+                Checked = i == selected,
+                BackColor = skin.Panel,
+                ForeColor = skin.Ink,
+                Padding = new Padding(5, 3, 12, 3)
+            };
+            choice.Click += (_, _) => { Try(() => change(index)); Invalidate(); };
+            menu.Items.Add(choice);
+        }
+        var at = Rect(h.Value.Area);
+        menu.Show(this, new Point(at.Left, at.Bottom));
+    }
+    private sealed class MenuPaint(Skin s) : ToolStripProfessionalRenderer
+    {
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            using var b = new SolidBrush(e.Item.Selected ? Mix(s.Accent, s.Panel, .72) : s.Panel);
+            e.Graphics.FillRectangle(b, new Rectangle(Point.Empty, e.Item.Size));
+        }
+        protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) { }
+        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e) { e.ArrowColor = s.Ink; base.OnRenderArrow(e); }
+    }
+    private void SetHover(string? next)
+    {
+        if (next == hover) return;
+        hover = next;
+        Cursor = hover == null ? Cursors.Default : Cursors.Hand;
+        tip.SetToolTip(this, At(hover)?.Label);
+        Invalidate();
+    }
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        SetHover(At(e.Location)?.Key);
+        if (held != null && At(held) is { Slide: not null } slide)
+        {
+            Try(() => slide.Slide(Math.Clamp((e.X / zoom - slide.Area.Left) / slide.Area.Width, 0, 1)));
+            Invalidate();
+        }
+    }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); SetHover(null); }
+    private bool doublePress;
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button != MouseButtons.Left) return;
+        Focus();
+        focus = null;
+        var h = At(e.Location);
+        if (h == null) return;
+        SetHover(h.Value.Key);
+        Capture = true;
+        held = h.Value.Key;
+        doublePress = e.Clicks > 1;
+        if (h.Value.Slide != null) OnMouseMove(e);
+        Invalidate();
+    }
+    protected override void OnMouseCaptureChanged(EventArgs e)
+    {
+        base.OnMouseCaptureChanged(e);
+        if (!Capture) { held = null; Invalidate(); }
+    }
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (e.Button != MouseButtons.Left) return;
+        var target = At(e.Location);
+        bool match = held == target?.Key;
+        held = null;
+        Capture = false;
+        if (match && target is { Slide: null }) Run(target, doublePress || e.Clicks > 1);
+        if (!IsDisposed) Invalidate();
+    }
+    protected override void OnMouseDoubleClick(MouseEventArgs e)
+    {
+        base.OnMouseDoubleClick(e);
+        if (At(e.Location) is { Double: not null } action)
+        {
+            held = null;
+            Run(action, true);
+        }
+    }
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        if (Rect(deck).Contains(e.Location)) AdjustVolume(Math.Sign(e.Delta));
+        else if (!mini && page == Sheet.Themes) Cycle(-Math.Sign(e.Delta));
+    }
+    private void Cycle(int amount)
+    {
+        int index = Array.IndexOf(bank.Skins, skin);
+        SelectSkin(bank.Skins[(index + bank.Skins.Length + amount) % bank.Skins.Length]);
+    }
+    protected override bool ProcessCmdKey(ref Message msg, Keys key)
+    {
+        if (key == (Keys.Control | Keys.M)) { Mini(); return true; }
+        if (key == (Keys.Control | Keys.O)) { Try(PickFiles); return true; }
+        if (key == (Keys.Control | Keys.Space) || key == Keys.MediaPlayPause) { Try(() => TransportKey(Transport.Toggle)); return true; }
+        if (key == Keys.MediaNextTrack || key == Keys.MediaPreviousTrack)
+        {
+            Try(() => TransportKey(key == Keys.MediaNextTrack ? Transport.Next : Transport.Previous));
+            return true;
+        }
+        if (key is >= Keys.F1 and <= Keys.F6) { Go((Sheet)(key - Keys.F1)); return true; }
+        if (key == Keys.Escape)
+        {
+            if (mini) Mini();
+            else if (Preview) { bank.Set(prefs.Theme); Cue("back"); RecolorList(); Notify(T("미리보기 취소", "Preview closed")); }
+            else { focus = null; Focus(); Invalidate(); }
+            return true;
+        }
+        if ((key == Keys.Tab || key == (Keys.Tab | Keys.Shift)) && hits.Count > 0)
+        {
+            int delta = key == Keys.Tab ? 1 : -1;
+            int index = hits.FindIndex(h => h.Key == focus);
+            if (fileList.Focused)
+            {
+                Focus();
+                index = delta > 0 ? -1 : 0;
+            }
+            else if (fileList.Visible && (index + delta == hits.Count || (index <= 0 && delta < 0)))
+            { focus = null; fileList.Focus(); Invalidate(); return true; }
+            focus = hits[(index + delta + hits.Count) % hits.Count].Key;
+            Invalidate();
+            return true;
+        }
+        if (!fileList.Focused)
+        {
+            if (key is Keys.Enter or Keys.Space && At(focus) is { } button) { Run(button); return true; }
+            if (!mini && page == Sheet.Themes)
+            {
+                int step = key switch { Keys.Left => -1, Keys.Right => 1, Keys.Up => -7, Keys.Down => 7, _ => 0 };
+                if (step != 0) { focus = null; Cycle(step); return true; }
+                if (key == Keys.Enter) { SelectSkin(skin, true); return true; }
+            }
+            if (key == Keys.Space) { Try(() => TransportKey(Transport.Toggle)); return true; }
+            if (key is Keys.Left or Keys.Right)
+            {
+                Try(() => TransportKey(key == Keys.Left ? Transport.Back10 : Transport.Ahead10));
+                return true;
+            }
+            if (key is Keys.Up or Keys.Down) { AdjustVolume(key == Keys.Up ? 1 : -1); return true; }
+        }
+        return base.ProcessCmdKey(ref msg, key);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        const int wmHitTest = 0x84, client = 1, caption = 2;
+        base.WndProc(ref m);
+        if (m.Msg != wmHitTest || m.Result != client || prefs == null) return;
+        var p = PointToClient(new Point(unchecked((short)m.LParam.ToInt64()), unchecked((short)(m.LParam.ToInt64() >> 16))));
+        if (!mini && WindowState == FormWindowState.Normal)
+        {
+            int margin = Math.Min(ScalePixel(5), Math.Max(1, (int)(zoom * 5)));
+            bool top = p.Y < margin, bottom = p.Y >= ClientSize.Height - margin;
+            bool left = p.X < margin, right = p.X >= ClientSize.Width - margin;
+            if (top || bottom || left || right)
+            {
+                m.Result = top ? (left ? 13 : right ? 14 : 12) : bottom ? (left ? 16 : right ? 17 : 15) : left ? 10 : 11;
+                return;
+            }
+        }
+        if (p.Y < (mini ? 32 : 36) * zoom && At(p) == null) m.Result = caption;
+    }
+
+    protected override AccessibleObject CreateAccessibilityInstance() => new DeskAccess(this);
+    private sealed class DeskAccess(StudioForm form) : ControlAccessibleObject(form)
+    {
+        public override int GetChildCount() => form.hits.Count + (form.fileList.Visible ? 1 : 0);
+        public override AccessibleObject? GetChild(int index) => index < 0 ? null :
+            index < form.hits.Count ? new ButtonAccess(form, form.hits[index]) :
+            index == form.hits.Count && form.fileList.Visible ? form.fileList.AccessibilityObject : null;
+        public override AccessibleObject? HitTest(int x, int y) => form.At(form.PointToClient(new(x, y))) is { } h ?
+            new ButtonAccess(form, h) : base.HitTest(x, y);
+    }
+    private sealed class ButtonAccess(StudioForm form, Hotspot target) : AccessibleObject
+    {
+        public override AccessibleRole Role => target.Slide == null ? AccessibleRole.PushButton : AccessibleRole.Slider;
+        public override string? Name { get => target.Label; set { } }
+        public override AccessibleStates State => AccessibleStates.Focusable |
+            (form.focus == target.Key ? AccessibleStates.Focused : 0);
+        public override Rectangle Bounds => form.RectangleToScreen(form.Rect(target.Area));
+        public override AccessibleObject Parent => form.AccessibilityObject;
+        public override string DefaultAction => form.T("선택", "Select");
+        public override void DoDefaultAction() => form.Run(form.At(target.Key));
+    }
+}

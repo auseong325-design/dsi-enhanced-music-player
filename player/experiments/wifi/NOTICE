@@ -1,0 +1,18 @@
+DSi Music Wi-Fi — local developer build
+
+The optional DSi build uses BlocksDS, DSWiFi and its lwIP and Mbed TLS
+components. The ARM9 client builds the Mbed TLS 3.6.8 release separately.
+The Windows x64 application bundles the .NET runtime and Windows Desktop.
+The licenses directory includes the corresponding upstream notices.
+
+BlocksDS       https://blocksds.skylyrac.net/
+DSWiFi         https://github.com/blocksds/dswifi
+lwIP           https://savannah.nongnu.org/projects/lwip/
+Mbed TLS       https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-3.6.8
+.NET           https://github.com/dotnet/runtime
+Windows Desktop https://github.com/dotnet/winforms
+
+This companion is a local development package for the DSi Music project.
+Original player, theme and codec terms continue to apply. Check the project
+sources and third-party terms before redistribution. It includes no console
+firmware, system images, registration files or user media.
