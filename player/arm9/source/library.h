@@ -6,16 +6,20 @@
 
 typedef enum { LIB_HOME, LIB_TITLES, LIB_GROUPS, LIB_ALBUM, LIB_STARS, LIB_RECENT,
                LIB_KEYBOARD, LIB_RESULTS, LIB_LISTS } library_page_t;
-typedef enum { LIB_OK, LIB_PLAY, LIB_SCAN, LIB_ERROR } library_result_t;
+// LIB_FULL: the typed line cannot take that key. LIB_NAME: a playlist name
+// was accepted and the caller saves the queue as library_view()->query.
+typedef enum { LIB_OK, LIB_PLAY, LIB_SCAN, LIB_ERROR, LIB_FULL, LIB_NAME } library_result_t;
 typedef struct {
     library_page_t page;
     catalog_order_t order;
     int group, count, cursor, top;
-    int keyboard, key;
+    int keyboard, key;     // KBD_KO/KBD_EN/KBD_SYMBOL, focused keycap
     unsigned revision;
-    char query[97];
+    char query[97];        // search text, or the playlist name while naming
     bool searching;
     int matches;
+    bool shifted, composing, naming;
+    int caret;             // UTF-8 byte offset, just after an open syllable
 } library_view_t;
 
 void library_init(void);
@@ -31,7 +35,14 @@ void library_scroll(int top);
 library_result_t library_select(int pos);
 bool library_back(void); // true means leave the library
 bool library_step(void);
-const char *library_key(int idx);
+const char *library_key(int idx);   // text a keycap commits, "" for commands
+library_result_t library_type(int key); // a keycap without moving the focus
+void library_focus(int key);
+void library_caret(int at);
+// Playlist name on the same keyboard. The search and the page underneath
+// are kept as they were and come back with library_name_end.
+void library_name(void);
+void library_name_end(void);
 const char *library_result_name(int idx);
 void library_refresh(void);
 bool library_lists(void);

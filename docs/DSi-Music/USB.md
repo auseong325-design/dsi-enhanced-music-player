@@ -27,6 +27,8 @@
 
 세 화면은 가상 DSpico를 연결한 ROM의 모의 실행 예다. 실제 DSi와 DSpico에서 찍은 사진이나 전송 시간 측정값이 아니다.
 
+**PC 소리의 첫 부분**　PC에서 DSi로 보낼 때 소리를 잠깐 모아서 재생을 시작한다. PC가 전송을 시작하거나 재개하는 시점에 본체 처리까지 늦어지면 앞부분이 최대 약 30 ms 짧아질 수 있다. 화면이 바뀌면서 처음 몇 초간 음이 높아지는 문제를 줄이기 위한 처리다. 짧은 효과음의 첫 순간이 중요하면 USB 연결부터 마치고 PC에서 재생을 시작한다.
+
 ### 시작하지 못할 때 메뉴에 나오는 문구
 
 | 문구 | 뜻 |
@@ -79,17 +81,17 @@
 
 ## 설치와 범위
 
-통합본 `DSi-Music-0.54.0-alpha.1.zip`의 **SD** 폴더 안에 있는 **roms**와 **_dsimusic**을 카트리지 microSD 루트에 합치고, **PC** 폴더는 PC에 둔다. 카드 전용 `DSi-Music-0.54.0-alpha.1-SD.zip`에서는 두 폴더만 합친다. 0.53에서 갱신할 때는 `roms/dsi_music.nds`를 바꾸고 새 테마 폴더 `folder`, `soda`, `orbit`을 추가한다. 플레이어는 실행한 카드에서 설정과 테마를 읽으므로 DSpico에서 실행한다면 `_dsimusic/`을 카트리지 microSD에 둔다. 테마 파일이 없으면 내장 화면을 쓴다. USB 전용 구판은 보관해도 된다.
+통합본 `DSi-Music-0.54.0-alpha.2.zip`의 **SD** 폴더 안에 있는 **roms**와 **_dsimusic**을 카트리지 microSD 루트에 합치고, **PC** 폴더는 PC에 둔다. 카드 전용 `DSi-Music-0.54.0-alpha.2-SD.zip`에서는 두 폴더만 합친다. 0.53에서 갱신할 때는 `roms/dsi_music.nds`를 바꾸고 새 테마 폴더 `folder`, `soda`, `orbit`을 추가한다. 플레이어는 실행한 카드에서 설정과 테마를 읽으므로 DSpico에서 실행한다면 `_dsimusic/`을 카트리지 microSD에 둔다. 테마 파일이 없으면 내장 화면을 쓴다. USB 전용 구판은 보관해도 된다.
 
 이 시험판은 [DSpico 펌웨어의 USB 장치 명령](https://github.com/LNH-team/dspico-firmware/blob/472c9d8e9957ad18df367f14b9cc337b9b887e65/src/ntrCardRomGameUsb.cpp)을 사용한다. 카트리지 펌웨어 파일은 패키지에 포함하지 않는다. [공식 V1.3 회로도](https://github.com/LNH-team/dspico-hardware/blob/develop/dspico-pcb/docs/v1.3/DSpico-Schematics_V1-3.PDF)는 Micro-USB를 기준으로 한다. USB-C 변형판의 커넥터 모양만으로는 5 V 공급과 [USB-C 역할 감지](https://developerhelp.microchip.com/xwiki/bin/view/applications/usb/typec-features/cc-vconn-signals/) 회로 유무를 판단할 수 없다. **카트리지에 USB-C 이어폰을 직접 꽂아 듣는 기능과 USB 저장 장치 기능은 지원하지 않는다.**
 
-**알파판 검증 범위**　가상 DSpico와 모의 USB 호스트를 사용했다. 메뉴 선택 12초 뒤에 케이블을 연결하고 PC가 처음 세 번의 인식을 중단하는 상황에서 네 번째 연결로 소리가 돌아왔다. 별도 시험에서는 같은 부팅 상태에서 B로 해제하고 방향을 바꿨다. 양방향 총 10,586회 전송에서 누락이 없었고 해제한 뒤 다음 곡을 읽었다. PC 소리를 듣는 동안 덮개를 다시 열 때 생기던 짧은 무음도 이 시험 환경에서 수정했다.
+**alpha.2 연결 시험**　가상 DSpico와 모의 USB 호스트를 사용했다. 메뉴 선택 12초 뒤에 케이블을 연결하고 PC가 처음 세 번의 인식을 중단하는 상황에서 네 번째 연결로 소리가 돌아왔다. 별도 시험에서는 같은 부팅 상태에서 B로 해제하고 방향을 바꿨다. 양방향 총 10,585회 전송에서 누락이 없었고 해제한 뒤 다음 곡을 읽었다. PC 소리를 듣는 동안 덮개를 다시 열 때 생기던 짧은 무음도 이 시험 환경에서 수정했다.
 
 실제 Windows USB 인식, 재연결, 양방향 청음은 실기 확인이 필요하다. 문제를 제보할 때 본체·카트리지 모델과 실행 방법, 연결한 시점, 본체와 Windows에 나온 문구를 함께 적어 주세요.
 
 ## English quick start
 
-1. Back up the microSD first. From `DSi-Music-0.54.0-alpha.1.zip`, merge the `roms/` and `_dsimusic/` folders inside **SD/** into the card root, or use the card-only `DSi-Music-0.54.0-alpha.1-SD.zip`. When updating from 0.53, also add the `folder`, `soda` and `orbit` theme folders. Keep the **PC** folder with **DSi-Music.exe** on the Windows x64 PC. Eject the card and any RP2 boot drive, disconnect USB, then fit the microSD in DSpico and insert the cartridge while the DSi is off.
+1. Back up the microSD first. From `DSi-Music-0.54.0-alpha.2.zip`, merge the `roms/` and `_dsimusic/` folders inside **SD/** into the card root, or use the card-only `DSi-Music-0.54.0-alpha.2-SD.zip`. When updating from 0.53, also add the `folder`, `soda` and `orbit` theme folders. Keep the **PC** folder with **DSi-Music.exe** on the Windows x64 PC. Eject the card and any RP2 boot drive, disconnect USB, then fit the microSD in DSpico and insert the cartridge while the DSi is off.
 2. Start **roms/dsi_music.nds** from the DSpico in DSi (TWL) mode. The file list opens right away. There is no USB question, timer or button chord at launch.
 3. To send DSi sound to the PC, start a track first and close any document or video. Press **X → Y** in Files to open PC Link. **Y USB** appears only when the DSpico DLDI is identified. Press **Y**, choose a direction with **↑↓** and press **A**. When the DSi shows **Waiting for the PC**, connect the DSpico to the PC with a USB data cable.
 4. **Send DSi sound to the PC** keeps an internal SD queue playing, with L and R to skip. A cartridge track is buffered in memory first, up to 10 MiB, and repeats. Music keeps playing while it loads and B cancels. Plug USB-C headphones into the **PC**. Open **DSi-Music.exe → Connect → USB audio**, choose your headphones and press **Monitor on PC**. On the DSi, A plays or pauses, Up/Down adjusts volume and Left/Right seeks ten seconds.
@@ -98,4 +100,6 @@
 7. The player retries recognition up to three times. If **The PC did not recognize it** appears, replug the cable or try another port and data cable. After **USB session lost**, A retries and B releases. If **A console timer is in use** appears after Wi-Fi, release and relaunch the player. If **The cartridge is silent** stays after A, power-cycle the console. Wi-Fi and USB audio are not used together.
 8. If you see **RPI-RP2**, it is the DSpico bootloader. Copy nothing to it, eject it and start the ROM on the DSi first. This build does not expose cartridge storage or drive headphones directly. The screenshots come from a simulated DSpico. Physical USB recognition, reconnection and audio in both directions still need a hardware test.
 
-In an extra melonDS test, the simulated host waited 12 seconds and abandoned enumeration three times. The fourth attempt delivered stereo audio. A separate test released USB and switched direction without a reboot. All 10,586 simulated audio transfers completed, followed by the next track on the cartridge. These tests exercise the player code. The Windows driver and electrical connection still need to be checked on hardware.
+When streaming PC sound to the DSi, a delayed start or resume can trim roughly the first 30 ms of incoming audio. This avoids a pitch rise while the playback clock settles. For short sounds, connect the USB session before starting playback on the PC.
+
+In an extra alpha.2 melonDS test, the simulated host waited 12 seconds and abandoned enumeration three times. The fourth attempt delivered stereo audio. A separate test released USB and switched direction without a reboot. All 10,585 simulated audio transfers completed, followed by the next track on the cartridge. These tests exercise the player code. The Windows driver and electrical connection still need to be checked on hardware.

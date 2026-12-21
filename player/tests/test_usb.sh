@@ -43,3 +43,6 @@ echo "ARM7 filter PASS $(wc -c <arm.raw) bytes, all 65536 starting phases and 81
 "$bin"-objdump -d -M reg-names-raw ./mirror_trace >trace-obj.txt
 "$qemu" -cpu arm926 -one-insn-per-tb -d cpu,exec,nochain -D trace-full.txt ./mirror_trace >/dev/null
 python3 player/tests/arm7_cost.py trace-obj.txt trace-full.txt
+
+# Startup robustness of the receiver (prior case: test_receiver above).
+bash player/tests/usb/test_receiver_start.sh

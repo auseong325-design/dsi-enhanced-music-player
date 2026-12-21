@@ -1,5 +1,7 @@
 #include "library.h"
 #include "config.h"
+#include "keycaps.h"
+#include "typing.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,6 +13,10 @@ static uint16_t *matches;
 static unsigned match_cap;
 static int search_at, home_row;
 static unsigned seen_catalog, seen_collection;
+// The library as it was before a playlist name was typed over it, and the
+// letter page the symbol page returns to.
+static library_view_t parked;
+static int letters;
 static const char *const home[2][8] = {
     {"모든 곡", "가수", "앨범", "장르", "즐겨찾기", "최근 재생", "저장한 목록", "전체 다시 찾기"},
     {"All tracks", "Artists", "Albums", "Genres", "Favorites", "Recently played", "Playlists", "Rescan all"}
@@ -35,7 +41,7 @@ void library_refresh(void)
     case LIB_TITLES: view.count = catalog_count(); break;
     case LIB_STARS: view.count = collection_count(STARS); break;
     case LIB_RECENT: view.count = collection_count(HISTORY); break;
-    case LIB_KEYBOARD: view.count = 36; break;
+    case LIB_KEYBOARD: view.count = CAP_COUNT; break;
     case LIB_RESULTS: view.count = view.matches; break;
     case LIB_LISTS: view.count = saved_lists.count; break;
     }
@@ -60,6 +66,7 @@ static void change(library_page_t page, int cursor)
 
 bool library_lists(void)
 {
+    library_name_end();
     char dir[48];
     snprintf(dir,sizeof(dir),"%s_dsimusic/",config_root());
     if (!browser_lists(&saved_lists,dir)) return false;
@@ -70,6 +77,7 @@ bool library_lists(void)
 
 void library_home(void)
 {
+    library_name_end();
     view.searching = false;
     change(LIB_HOME, home_row);
 }
@@ -79,6 +87,8 @@ void library_init(void)
     catalog_init();
     collection_init();
     view = (library_view_t){0};
+    parked = (library_view_t){0};
+    letters = KBD_KO;
     home_row = 0;
     seen_catalog = catalog_status()->revision;
     seen_collection = collection_revision();
@@ -108,7 +118,7 @@ const char *library_heading(void)
     case LIB_STARS: return home[language_en][4];
     case LIB_RECENT: return home[language_en][5];
     case LIB_LISTS: return home[language_en][6];
-    case LIB_KEYBOARD: return TX("한글 초성 · 영문 검색","Song search");
+    case LIB_KEYBOARD: return view.naming ? TX("재생목록 이름","Playlist name") : TX("한글 초성 · 영문 검색","Song search");
     case LIB_RESULTS: return *view.query ? view.query : TX("검색 결과","Search results");
     }
     return "";
@@ -160,7 +170,9 @@ const char *library_row(int pos, int *count)
 static bool start_query(void)
 {
     unsigned n = catalog_count();
-    if (!music_query(&query,view.query)) return false;
+    // While a syllable is open at the end, it may still grow or split.
+    bool live = view.composing && view.caret == (int)strlen(view.query);
+    if (!(live ? music_query_live(&query,view.query) : music_query(&query,view.query))) return false;
     if (match_cap < n)
     {
         uint16_t *b = realloc(matches,n*sizeof(*b));
@@ -175,11 +187,41 @@ static bool start_query(void)
     return true;
 }
 
+static void keyboard_open(void)
+{
+    view.keyboard = letters = language_en ? KBD_EN : KBD_KO;
+    view.key = 10;
+    view.shifted = view.composing = false;
+    view.caret = (int)strlen(view.query);
+}
+
 void library_search(void)
 {
-    view.keyboard = language_en;
-    view.key = 0;
+    library_name_end();
+    keyboard_open();
     if (start_query()) change(LIB_KEYBOARD,0);
+}
+
+void library_name(void)
+{
+    if (view.naming) return;
+    parked = view;
+    keyboard_open();
+    view.naming = true;
+    view.searching = false;
+    view.page = LIB_KEYBOARD;
+    view.query[0] = 0;
+    view.caret = 0;
+    library_refresh();
+}
+
+void library_name_end(void)
+{
+    if (!view.naming) return;
+    unsigned revision = view.revision;
+    view = parked;
+    view.revision = revision;
+    library_refresh();
 }
 
 const char *library_result_name(int idx)
@@ -189,69 +231,127 @@ const char *library_result_name(int idx)
 
 const char *library_key(int idx)
 {
-    static const char *ko[] = {
-        "ㄱ","ㄴ","ㄷ","ㄹ","ㅁ","ㅂ","ㅅ","ㅇ",
-        "ㅈ","ㅊ","ㅋ","ㅌ","ㅍ","ㅎ","ㄲ","ㄸ",
-        "ㅃ","ㅆ","ㅉ","0","1","2","3","4",
-        "5","6","7","8","9","-",".","&"
-    };
-    static const char *en[] = {
-        "A","B","C","D","E","F","G","H",
-        "I","J","K","L","M","N","O","P",
-        "Q","R","S","T","U","V","W","X",
-        "Y","Z","'","(",")","+","!","&"
-    };
-    if (idx < 0 || idx >= 36) return "";
-    if (idx < 32) return view.keyboard ? en[idx] : ko[idx];
-    if (idx == 32) return view.keyboard ? TX("한글 X","KR X") : "ABC X";
-    if (idx == 33) return TX("띄우기","Space");
-    if (idx == 34) return TX("지움 Y","Del Y");
-    return TX("결과","Show");
+    return keycap_glyph(view.keyboard, view.shifted, idx);
 }
 
-static library_result_t press(int key)
+static library_result_t edit(int key)
 {
-    if (key < 0 || key >= 36) return LIB_ERROR;
-    if (key == 32) { view.keyboard ^= 1; view.revision++; return LIB_OK; }
-    if (key == 35) { change(LIB_RESULTS,0); return LIB_OK; }
-    size_t n = strlen(view.query);
-    if (key == 34)
-    {
-        if (n)
-        {
-            do { n--; } while (n && (view.query[n] & 0xc0) == 0x80);
-            view.query[n]=0;
-        }
-    }
+    library_view_t before = view;
+    type_edit_t e = {view.query, sizeof(view.query), view.caret, view.composing};
+    bool changed;
+    if (key == CAP_DEL) changed = type_erase(&e);
+    else if (key == CAP_LEFT || key == CAP_RIGHT) changed = type_step(&e, key == CAP_LEFT ? -1 : 1);
     else
     {
-        const char *part = key == 33 ? " " : library_key(key);
-        if (n + strlen(part) >= sizeof(view.query)) return LIB_ERROR;
-        strcpy(view.query+n,part);
+        changed = type_put(&e, keycap_glyph(view.keyboard, view.shifted, key));
+        if (!changed) return LIB_FULL;
+        view.shifted = false;  // one-shot
     }
-    if (!start_query())
+    view.caret = e.caret;
+    view.composing = e.composing;
+    if (!changed) return LIB_OK;
+    // The caret alone does not change the matches, an open syllable does.
+    bool text = strcmp(before.query, view.query) || before.composing != view.composing;
+    if (!view.naming && text && !start_query())
     {
-        view.query[n] = 0;
-        (void)start_query();
-        return LIB_ERROR;
+        // More than the search can fold (48 letters): keep the last line.
+        view = before;
+        if (!start_query()) library_home();
+        return LIB_FULL;
     }
+    view.revision++;
     return LIB_OK;
+}
+
+library_result_t library_type(int key)
+{
+    if (view.page != LIB_KEYBOARD || key < 0 || key >= CAP_COUNT) return LIB_ERROR;
+    switch (key)
+    {
+    case CAP_SHIFT:
+        view.shifted = !view.shifted;
+        break;
+    case CAP_LANGUAGE:
+        view.keyboard = letters = view.keyboard == KBD_KO ? KBD_EN : KBD_KO;
+        view.shifted = false;
+        break;
+    case CAP_SYMBOL:
+        view.keyboard = view.keyboard == KBD_SYMBOL ? letters : KBD_SYMBOL;
+        view.shifted = false;
+        break;
+    case CAP_OK:
+    {
+        type_edit_t e = {view.query, sizeof(view.query), view.caret, view.composing};
+        bool open = view.composing;
+        type_commit(&e);
+        view.composing = false;
+        if (view.naming) { view.revision++; return LIB_NAME; }
+        // The last syllable is final now: search for exactly what is shown.
+        if (open && query.open && !start_query()) return LIB_ERROR;
+        change(LIB_RESULTS,0);
+        return LIB_OK;
+    }
+    default:
+        return edit(key);
+    }
+    view.revision++;
+    return LIB_OK;
+}
+
+void library_focus(int key)
+{
+    if (view.page != LIB_KEYBOARD || key < 0 || key >= CAP_COUNT || key == view.key) return;
+    view.key = key;
+    view.revision++;
+}
+
+void library_caret(int at)
+{
+    if (view.page != LIB_KEYBOARD) return;
+    type_edit_t e = {view.query, sizeof(view.query), view.caret, view.composing};
+    bool open = view.composing;
+    type_seek(&e, at);
+    view.caret = e.caret;
+    view.composing = false;
+    if (open && !view.naming) (void)start_query();
+    view.revision++;
+}
+
+// Arrow keys follow the drawn rows: across a row with wrap-around, and up
+// or down to the key under the centre of the current one.
+static int row_of(int key)
+{
+    return key < CAP_SHIFT ? key / 10 : key < CAP_LANGUAGE ? 3 : 4;
+}
+
+static void keyboard_move(int dx, int dy)
+{
+    static const uint8_t first[] = {0, 10, 20, CAP_SHIFT, CAP_LANGUAGE, CAP_COUNT};
+    int k = view.key < 0 || view.key >= CAP_COUNT ? 0 : view.key, r = row_of(k);
+    if (dx)
+    {
+        int n = first[r+1] - first[r];
+        k = first[r] + ((k - first[r] + dx) % n + n) % n;
+    }
+    if (dy)
+    {
+        keycap_box_t box = keycap_box(k);
+        int x = box.x + box.w / 2, best = -1, gap = 1 << 30;
+        r = (r + (dy > 0 ? 1 : 4)) % 5;
+        for (int i = first[r]; i < first[r+1]; i++)
+        {
+            keycap_box_t b = keycap_box(i);
+            int d = x < b.x ? b.x - x : x >= b.x + b.w ? x - (b.x + b.w - 1) : 0;
+            if (d < gap) { gap = d; best = i; }
+        }
+        k = best;
+    }
+    view.key = k;
 }
 
 void library_move(int dx,int dy)
 {
-    if (view.page == LIB_KEYBOARD)
-    {
-        int k = view.key;
-        if (dx)
-        {
-            int width = k < 32 ? 8 : 4;
-            k = k - k%width + (k%width + dx + width)%width;
-        }
-        if (dy > 0) k = k < 24 ? k+8 : k < 32 ? 32+(k-24)/2 : (k-32)*2;
-        if (dy < 0) k = k >= 32 ? 24+(k-32)*2 : k >= 8 ? k-8 : 32+k/2;
-        view.key = k;
-    }
+    if (view.page == LIB_KEYBOARD) keyboard_move(dx, dy);
     else view.cursor += dx*8 + dy;
     library_refresh();
 }
@@ -293,7 +393,11 @@ static bool play(int pos)
 
 library_result_t library_select(int pos)
 {
-    if (view.page == LIB_KEYBOARD) return press(pos < 0 ? view.key : pos);
+    if (view.page == LIB_KEYBOARD)
+    {
+        if (pos >= 0) library_focus(pos);
+        return library_type(view.key);
+    }
     if (pos < 0) pos = view.cursor;
     if (pos < 0 || pos >= view.count) return LIB_ERROR;
     view.cursor = pos;
@@ -319,6 +423,8 @@ library_result_t library_select(int pos)
 
 bool library_back(void)
 {
+    // A playlist name is cancelled as a whole, back to the queue.
+    if (view.naming) { library_name_end(); return true; }
     if (view.page == LIB_HOME) return true;
     if (view.page == LIB_RESULTS) change(LIB_KEYBOARD,0);
     else if (view.page == LIB_ALBUM) change(LIB_GROUPS,view.group);
@@ -329,6 +435,8 @@ bool library_back(void)
 bool library_step(void)
 {
     if (catalog_busy()) catalog_step();
+    // A name is being typed: the parked search catches up afterwards.
+    if (view.naming) return catalog_busy();
     if (seen_catalog != catalog_status()->revision)
     {
         seen_catalog = catalog_status()->revision;

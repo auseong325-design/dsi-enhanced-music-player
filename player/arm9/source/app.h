@@ -17,7 +17,7 @@
 #include "profile.h"
 #include "library.h"
 
-#define APP_VERSION "0.54.0-alpha.1"
+#define APP_VERSION "0.54.0-alpha.2"
 
 typedef enum { MODE_BROWSER, MODE_PLAYER, MODE_SETTINGS, MODE_QUEUE, MODE_LIBRARY, MODE_READER, MODE_MOVIE } app_mode_t;
 
@@ -88,6 +88,10 @@ typedef enum {
     ACT_EQ_BAND,            // arg: band * 256 + (gain dB - EQ_MIN_DB); custom from then on
     ACT_EQ_SELECT,          // arg: band selected for the keys
     ACT_EQ_NUDGE,           // arg: dB step for the selected band
+    // Stylus keyboard (library search and playlist names)
+    ACT_LIBRARY_KEY,        // arg: keycap id, pressed without moving the focus
+    ACT_LIBRARY_FOCUS,      // arg: keycap id under the stylus
+    ACT_LIBRARY_CARET,      // arg: byte offset in the typed line
 } action_t;
 
 typedef struct {

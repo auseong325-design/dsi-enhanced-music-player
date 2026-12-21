@@ -90,6 +90,15 @@ static char notice_text[96];
 static void notice(const char *s)
 {
     snprintf(notice_text, sizeof(notice_text), "%s", s);
+    // A long playlist name may be cut: never inside a UTF-8 character.
+    size_t n = strlen(notice_text), end = n;
+    while (end && ((unsigned char)notice_text[end - 1] & 0xc0) == 0x80) end--;
+    if (end && (unsigned char)notice_text[end - 1] >= 0xc0)
+    {
+        unsigned c = (unsigned char)notice_text[end - 1];
+        size_t need = c >= 0xf0 ? 4 : c >= 0xe0 ? 3 : 2;
+        if (n - (end - 1) < need) notice_text[end - 1] = 0;
+    }
     notice_time = 3;
 }
 // Equalizer
@@ -727,6 +736,26 @@ static void menu_open(void)
     menu_add(TX("즐겨찾기 전환","Toggle favorite"), ACT_FAVORITE, 0);
 }
 
+// The keyboard accepted a playlist name. On any error the name stays on
+// the keyboard to be corrected; nothing existing is replaced.
+__attribute__((noinline)) static void save_named(void)
+{
+    char name[112], note[160];
+    export_result_t r = session_export_as(library_view()->query, name, sizeof(name));
+    if (r != EXPORT_SAVED)
+    {
+        notice(r == EXPORT_NAME ? TX("쓸 수 없는 이름이에요","That name is not allowed.") :
+               r == EXPORT_EXISTS ? TX("같은 이름의 목록이 있어요","That name is already taken.") :
+               TX("저장할 수 없어요","Cannot save."));
+        return;
+    }
+    library_name_end();
+    mode = MODE_QUEUE;
+    if (library_view()->page==LIB_LISTS && !library_lists()) library_home();
+    snprintf(note, sizeof(note), TX("보관함 · 저장한 목록 · %s","Library / Playlists / %s"), name);
+    notice(note);
+}
+
 static bool focused_song(song_t *song)
 {
     static char path[512];
@@ -860,8 +889,11 @@ void app_do(action_t act, int32_t arg)
         library_home();
         break;
     case ACT_LIBRARY_BACK:
-        if (library_back()) mode = MODE_BROWSER;
+    {
+        bool naming = library_view()->naming;
+        if (library_back()) mode = naming ? MODE_QUEUE : MODE_BROWSER;
         break;
+    }
     case ACT_LIBRARY_X:
         library_move(arg, 0);
         break;
@@ -872,13 +904,22 @@ void app_do(action_t act, int32_t arg)
         library_scroll(arg);
         break;
     case ACT_LIBRARY_SELECT:
+    case ACT_LIBRARY_KEY:
     {
-        library_result_t result = library_select(arg);
+        library_result_t result = act == ACT_LIBRARY_KEY ? library_type(arg) : library_select(arg);
         if (result == LIB_PLAY) mode = MODE_PLAYER;
         if (result == LIB_SCAN) app_do(ACT_SCAN, 0);
+        if (result == LIB_NAME) save_named();
+        if (result == LIB_FULL) notice(TX("더 입력할 수 없어요","The line is full."));
         if (result == LIB_ERROR) notice(TX("목록과 파일을 확인해 주세요","Check the list and the file."));
         break;
     }
+    case ACT_LIBRARY_FOCUS:
+        library_focus(arg);
+        break;
+    case ACT_LIBRARY_CARET:
+        library_caret(arg);
+        break;
     case ACT_SCAN:
         if (catalog_busy())
         {
@@ -976,18 +1017,15 @@ void app_do(action_t act, int32_t arg)
         queue_next();
         break;
     case ACT_QUEUE_EXPORT:
-    {
-        char name[40];
-        if (session_export(name, sizeof(name)))
+        // Name the playlist first. START with an empty line numbers it.
+        if (!player_queue_len()) notice(TX("저장할 수 없어요","Cannot save."));
+        else
         {
-            char note[92];
-            if (library_view()->page==LIB_LISTS && !library_lists()) library_home();
-            snprintf(note, sizeof(note), TX("보관함 · 저장한 목록 · %s","Library / Playlists / %s"), name);
-            notice(note);
+            queue_edit = false;
+            library_name();
+            mode = MODE_LIBRARY;
         }
-        else notice(TX("저장할 수 없어요","Cannot save."));
         break;
-    }
     case ACT_PLAY_PAUSE:
         player_toggle_pause();
         break;
@@ -1468,6 +1506,8 @@ void app_stats(uint32_t span, uint32_t ui_ticks)
 void app_model(app_model_t *m, bool with_status)
 {
     if (mode != MODE_QUEUE) queue_edit = false;
+    // Anything that left the keyboard (a panel, an error) drops the name.
+    if (mode != MODE_LIBRARY && library_view()->naming) library_name_end();
     m->queue_edit = queue_edit;
     m->library = library_view();
     m->menu = menu_items;

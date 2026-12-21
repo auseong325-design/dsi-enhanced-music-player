@@ -9,6 +9,7 @@
 #include "session.h"
 #include "lyrics.h"
 #include <unistd.h>
+#include <sys/stat.h>
 
 #include "test_sink.h"
 
@@ -380,6 +381,50 @@ static void sessions(void)
     assert(session_snapshot(&c) && c.queue_track == 1 && c.queue_crc && config_save(&c));
     char one[64], two[64];
     assert(session_export(one, sizeof(one)) && session_export(two, sizeof(two)) && strcmp(one,two));
+    // Typed playlist names stay in _dsimusic and never replace a file.
+    static const char *const refused[] = {
+        "a/b", "a\\b", "..", ".", "abc.", "   ", "CON", "con.txt", "Nul ", "COM1", "lpt9.m3u8",
+        "COM\xc2\xb9", "CONIN$", "a:b", "a*b", "a?b", "a|b", "a\"b", "<a>", "tab\there", "\x7f",
+        ".m3u8", "x\xff", "x\xe3\x84", "dot .", "a.M3U8."
+    };
+    char file[112];
+    for (size_t i = 0; i < sizeof(refused) / sizeof(*refused); i++)
+    {
+        assert(!session_name(refused[i], file, sizeof(file)));
+        assert(session_export_as(refused[i], file, sizeof(file)) == EXPORT_NAME && !*file);
+    }
+    static const char *const allowed[][2] = {
+        {"  봄 노래 ", "봄 노래.m3u8"}, {"Mix.M3U8", "Mix.m3u8"}, {"CONSOLE", "CONSOLE.m3u8"},
+        {"COM10", "COM10.m3u8"}, {"a.b", "a.b.m3u8"}, {".hidden", ".hidden.m3u8"},
+        {"[1] #+=·~", "[1] #+=·~.m3u8"}, {"LPT", "LPT.m3u8"}
+    };
+    for (size_t i = 0; i < sizeof(allowed) / sizeof(*allowed); i++)
+        assert(session_name(allowed[i][0], file, sizeof(file)) && !strcmp(file, allowed[i][1]));
+    assert(!session_name("abc", file, 8) && session_name("ab", file, 8));
+    assert(session_export_as("봄 노래", file, sizeof(file)) == EXPORT_SAVED && !strcmp(file, "봄 노래.m3u8"));
+    assert(session_export_as(" 봄 노래", file, sizeof(file)) == EXPORT_EXISTS && !*file);
+    FILE *taken = fopen("sd:/_dsimusic/Taken.m3u8", "wb");
+    assert(taken && fputs("keep\n", taken) >= 0 && !fclose(taken));
+    assert(session_export_as("Taken", file, sizeof(file)) == EXPORT_EXISTS);
+    char kept[8] = {0};
+    taken = fopen("sd:/_dsimusic/Taken.m3u8", "rb");
+    assert(taken && fread(kept, 1, sizeof(kept), taken) == 5 && !fclose(taken) && !strcmp(kept, "keep\n"));
+    char longest[97];
+    memset(longest, 'n', 96);
+    longest[96] = 0;
+    assert(session_export_as(longest, file, sizeof(file)) == EXPORT_SAVED && strlen(file) == 101);
+    char three[64];
+    assert(session_export_as("", three, sizeof(three)) == EXPORT_SAVED && !strncmp(three, "DSi-", 4) &&
+           strcmp(three, one) && strcmp(three, two));
+    struct stat saved;
+    assert(!stat("sd:/_dsimusic/봄 노래.m3u8", &saved) && saved.st_size > 20);
+    char made[160];
+    const char *const made_names[] = {"봄 노래.m3u8", "Taken.m3u8", file, three};
+    for (int i = 0; i < 4; i++)
+    {
+        snprintf(made, sizeof(made), "sd:/_dsimusic/%s", made_names[i]);
+        assert(!unlink(made));
+    }
     assert(player_remove(1));
     config_t other = c;
     assert(session_snapshot(&other) && other.queue_crc != c.queue_crc);
@@ -414,6 +459,7 @@ static void sessions(void)
     snprintf(path,sizeof(path),"sd:/_dsimusic/%s",two);
     assert(!unlink(path));
     assert(player_remove(1) && player_remove(0));
+    assert(session_export_as("Empty", file, sizeof(file)) == EXPORT_EMPTY);
     assert(!chdir(".."));
 }
 

@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -27,6 +28,22 @@ static bool control_ok=true;
 #define CHECK(cond, ...) do { checks++; if (!(cond)) { failures++; \
     fprintf(stderr,"FAIL %s:%d: %s -- ",__FILE__,__LINE__,#cond); \
     fprintf(stderr,__VA_ARGS__); fputc('\n',stderr); } } while (0)
+
+// Every open of this program, including those of files.twl.c, comes here.
+// libnds 1.23 (fat_open) opens an existing file for O_CREAT|O_EXCL unless
+// O_TRUNC is also given. NO_EXCL is a libc that never applies the flag.
+static enum { POSIX, LIBNDS, NO_EXCL } excl_model;
+static unsigned exclusive_opens;
+int open(const char *path, int flags, ...)
+{
+    va_list args;
+    va_start(args,flags);
+    int mode=flags&O_CREAT?va_arg(args,int):0;
+    va_end(args);
+    if ((flags&(O_CREAT|O_EXCL))==(O_CREAT|O_EXCL)) exclusive_opens++;
+    if (excl_model==NO_EXCL || (excl_model==LIBNDS && !(flags&O_TRUNC))) flags&=~O_EXCL;
+    return (int)syscall(SYS_openat,AT_FDCWD,path,flags,mode);
+}
 
 // ---- Player fixtures -------------------------------------------------------
 static int no_send(void *ctx, const unsigned char *p, size_t len)
@@ -542,6 +559,27 @@ static void test_existing(void)
     CHECK(upload_n("music/f2.mp3",12,theirs,sizeof theirs,(const uint8_t *)theirs)==LINK_MISMATCH,"f2 mismatch");
     CHECK(same_file("_dsimusic/wifi/rx00.part",old0,sizeof old0) &&
           same_file("_dsimusic/wifi/rx01.part",old1,sizeof old1) && parts()==2,"old parts after abort");
+
+    // The same when the libc opens an existing file despite O_EXCL. A taken
+    // slot, longer or shorter than the upload, is looked up and never opened.
+    unsigned char big[2000];
+    fill(big,sizeof big,10);
+    put_file("_dsimusic/wifi/rx00.part",big,sizeof big);
+    for (excl_model=POSIX; excl_model<=NO_EXCL; excl_model++)
+    {
+        char name[24];
+        int m=(int)excl_model;
+        snprintf(name,sizeof name,"music/model%d.mp3",m);
+        exclusive_opens=0;
+        CHECK(upload(name,theirs,sizeof theirs)==LINK_OK,"model %d upload",m);
+        CHECK(exclusive_opens==1,"model %d exclusive opens %u",m,exclusive_opens);
+        CHECK(same_file(name,theirs,sizeof theirs),"model %d bytes",m);
+        CHECK(same_file("_dsimusic/wifi/rx00.part",big,sizeof big) &&
+              same_file("_dsimusic/wifi/rx01.part",old1,sizeof old1) && parts()==2,"model %d old parts",m);
+        unlink(at(name));
+    }
+    excl_model=POSIX;
+    put_file("_dsimusic/wifi/rx00.part",old0,sizeof old0);
 
     // All 64 slots taken: refuse without touching any of them.
     char rel[64];

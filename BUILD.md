@@ -2,15 +2,17 @@
 
 [한국어](README.md) · [English](README.en.md) · [구성 요소와 고지 / Credits](distribution/CREDITS.md)
 
-이미 빌드한 파일은 [릴리스](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.1)에 있습니다. 사용자는 개발 도구를 설치하지 않아도 됩니다. 이 문서는 플레이어와 Windows 앱을 직접 만들 때 사용하세요.
+이미 빌드한 파일은 [릴리스](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.2)에 있습니다. 사용자는 개발 도구를 설치하지 않아도 됩니다. 이 문서는 플레이어와 Windows 앱을 직접 만들 때 사용하세요.
 
-The [release](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.1) contains ready-to-run files. These steps are for building from source. Use a clean checkout in a short path without spaces, such as `C:\src\dsimusic`. Run PowerShell commands from its root.
+The [release](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.2) contains ready-to-run files. These steps are for building from source. Use a clean checkout in a short path without spaces, such as `C:\src\dsimusic`. Run PowerShell commands from its root.
 
 ## 구성 · Components
 
 ```mermaid
 flowchart LR
-  R["Rust · queue, state, readers"] --> A["ARM9 · C, assembly and Rust"]
+  R["Rust · queue, state, readers"] --> A["DSi ARM9 · C, assembly and Rust"]
+  R -->|"Queue"| D["DS ARM9 · MP3, FLAC and built-in LCD skin"]
+  D --> DS["ds_music.nds · NTR + DLDI"]
   C["Audio and video decoders"] --> A
   A --> S["ARM7 · SPU"]
   A --> N["dsi_music.nds"]
@@ -48,6 +50,31 @@ python -X utf8 scripts/workspace.py reproduce
 ```
 
 Windows uses `wsl.exe -d Ubuntu`. On Linux, run the same handheld commands with `python3`. `build` runs host tests and ROM checks. `stage` creates the card-only ZIP. `reproduce` uses a Git checkout and compares the ROM, 34 theme files and two manifests against a rebuild from HEAD. Optional stress fixtures come from `player/tools/make_listening_tests.sh` and `player/tools/make_perf_tests.sh`.
+
+### DS / DS Lite · DS Music
+
+DS판은 `player/ntr/`에서 별도로 빌드합니다. 위의 도구를 설치한 뒤 WSL에서 아래를 실행하세요. `bash scripts/build_ds.sh`는 일반 DSi판이나 Windows 앱을 다시 빌드하지 않습니다. 생성물은 `artifacts/music/ds/ds_music.nds`와 `ds_music.sha256`입니다. [사용법](docs/DSi-Music/DS.md)에서 설치와 조작법을 확인하세요.
+
+Build the NTR target with GNU Make 4.3 or later in WSL. Prepare the Rust dependencies once before the offline build. The DS player shares its queue and some codec sources with the DSi player. It has separate ARM7 and ARM9 targets, mixer tables, linker maps and card settings.
+
+```bash
+cargo +nightly-2026-12-04 fetch --locked --manifest-path player/rust/queue/Cargo.toml
+cargo +nightly-2026-12-04 build -Z build-std=core --locked --release --target armv5te-none-eabi --manifest-path player/rust/queue/Cargo.toml --target-dir player/ntr/build/rust
+bash scripts/build_ds.sh
+bash scripts/test_ds.sh host
+python3 -X utf8 scripts/workspace.py stage-ds
+```
+
+`stage-ds` creates `artifacts/music/DS-Music-0.54.0-alpha.2-NTR.zip` with the ROM, quick start, illustrated guide and third-party notices. You can run it without the DSi or desktop build. Run `python3 -X utf8 scripts/workspace.py check` to verify the current outputs. No cartridge driver is distributed. The launcher supplies one at boot.
+
+The build checks the DS-only unit code, header CRC, six banner titles, memory layout, embedded notices and link map. The host run compares complete and partial screen rendering, with an optional ARMv5TE comparison using QEMU. For the native DS emulator suite, point `MELONDS_SOURCE` at a local Git checkout containing melonDS commit `068ef39083b4983819ee4ee25c748ff4be59f049`. The test uses generated audio and a temporary DLDI card.
+
+```bash
+export MELONDS_SOURCE=/path/to/melonDS
+bash scripts/test_ds.sh emulator
+```
+
+To regenerate the launcher art and filter tables, run `python3 player/ntr/tools/make_icon.py` and `python3 player/ntr/tools/gen_src_tables_ntr.py` from the checkout root. Rebuild the NTR ROM after changing an input.
 
 ## 2. Windows x64
 

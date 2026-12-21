@@ -15,7 +15,7 @@ gfx_clip_t gfx_clip_rect = { 0, 0, 256, 192 };
 // invalidated, or drawn directly in between, so the next present copies the
 // whole buffer and not only the area drawn since.
 static uint16_t *back[2];
-static bool present_all[2];
+static bool present_all[2], deferred[2];
 
 void gfx_bind(int s, gfx_surface_t *surf)
 {
@@ -35,6 +35,7 @@ void gfx_wipe(int s)
         return;
     memset(back[s], 0, 256 * 192 * sizeof(uint16_t));
     present_all[s] = true;
+    deferred[s] = false;
 }
 
 bool gfx_compose(int s, bool on)
@@ -45,7 +46,8 @@ bool gfx_compose(int s, bool on)
     if (screens[s].px != px)
     {
         screens[s].px = px;
-        screens[s].dx0 = screens[s].dx1 = 0;
+        if (!deferred[s]) screens[s].dx0 = screens[s].dx1 = 0;
+        if (on) deferred[s] = false;
         if (cur[s] == &screens[s])
             utext_redirect(s, px);
     }
@@ -57,6 +59,15 @@ bool gfx_compose(int s, bool on)
 void ui_test_draw(int s);
 void ui_test_present(int s, const uint16_t *px, int x0, int y0, int x1, int y1);
 #endif
+
+bool gfx_defer(int s)
+{
+    gfx_surface_t *d = &screens[s];
+    if (!d->px || (!present_all[s] && d->dx1 <= d->dx0)) return false;
+    deferred[s] = true;
+    gfx_compose(s, false);
+    return true;
+}
 
 bool gfx_present(int s)
 {

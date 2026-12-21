@@ -174,8 +174,14 @@ def player_documents(outputs):
         add_text(entries, "licenses/" + dest, ROOT / "player/experiments" / path)
     for name in LINK_NOTICES:
         add_text(entries, "licenses/" + name, outputs / name, outputs)
+    rom_notices(entries)
+    return entries
+
+
+def rom_notices(entries, root=ROOT, prefixes=None):
+    """Add the hashed ROM notices, or only those under the given package folders."""
     # An explicit, hashed list excludes local files accidentally left in the source tree.
-    for line in (DIST / "rom-notices.sha256").read_text("ascii").splitlines():
+    for line in (root / "distribution/rom-notices.sha256").read_text("ascii").splitlines():
         spec = re.fullmatch(r"([0-9a-f]{64})  (player/|distribution/licenses/)([A-Za-z0-9_./-]+)", line)
         if not spec or any(s in ("", ".", "..") for s in spec[3].split("/")):
             raise SystemExit("Malformed ROM notice list")
@@ -184,7 +190,9 @@ def player_documents(outputs):
         # their exact text in a binary package without creating dead hyperlinks.
         if spec[3].startswith("codecs/") and dest.endswith(".md"):
             dest = dest[:-3] + ".txt"
-        add_text(entries, dest, ROOT / spec[2] / spec[3])
+        if prefixes is not None and not dest.startswith(prefixes):
+            continue
+        add_text(entries, dest, root / spec[2] / spec[3], root)
         if entries[dest][1] != spec[1]:
             raise SystemExit(f"Upstream notice changed: {dest}")
     return entries
@@ -238,7 +246,122 @@ def stage_desktop(outputs):
     stage_archive(outputs, f"DSi-Music-{version}.zip", desktop_inventory(outputs, standard))
 
 
-def check_artifacts(outputs):
+DS_ROM = "ds_music.nds"
+# The DS edition links only MP3 (Helix) and FLAC (dr_flac), the fonts and the toolchain.
+DS_NOTICES = ("licenses/toolchain/", "licenses/fonts/", "licenses/codecs/helix/", "licenses/codecs/drflac/")
+DS_SHOTS = 8
+PNG = b"\x89PNG\r\n\x1a\n"
+
+
+def app_version(root=ROOT):
+    version = re.search(r'^#define APP_VERSION "([0-9][0-9.a-z-]+)"$',
+                        (root / "player/arm9/source/app.h").read_text("utf8"), re.M)
+    if not version:
+        raise SystemExit("Missing APP_VERSION")
+    return version[1]
+
+
+def ds_name(version):
+    return f"DS-Music-{version}-NTR.zip"
+
+
+def ds_rom(outputs, version):
+    """The NTR ROM from its own build folder. It never needs a DSi build."""
+    from check_ds import verify
+    folder = outputs / "ds"
+    digest = verify_manifest(folder, "ds_music.sha256", {DS_ROM})[DS_ROM]
+    entries = {}
+    add_text(entries, "roms/" + DS_ROM, folder / DS_ROM, folder)
+    if entries["roms/" + DS_ROM][1] != digest:
+        raise SystemExit("DS ROM changed after its manifest was checked")
+    verify((folder / DS_ROM).read_bytes(), version)
+    print(f"Checked DS ROM {version} with a 32 KiB DLDI stub:", digest)
+    return entries
+
+
+def ds_images(guide):
+    """Local links of the DS guide. Only its own screenshots may stay relative."""
+    images = []
+    for dest in re.findall(r"\]\(([^)#]+)", guide):
+        if "://" in dest:
+            continue
+        if not re.fullmatch(r"images/ds-[a-z0-9-]+\.png", dest):
+            raise SystemExit(f"Unexpected local link in DS.md: {dest}")
+        if dest not in images:
+            images.append(dest)
+    if len(images) != DS_SHOTS:
+        raise SystemExit(f"DS.md should show {DS_SHOTS} DS screenshots, found {len(images)}")
+    return sorted(images)
+
+
+def ds_documents(root, version):
+    vault, dist = root / "docs/DSi-Music", root / "distribution"
+    entries = {}
+    add_text(entries, "START.txt", dist / "DS-START.txt", root)
+    add_text(entries, "DS-Music.md", vault / "DS.md", root)
+    if not entries["START.txt"][0].read_text("utf8").startswith(f"DS Music {version} "):
+        raise SystemExit("DS-START.txt does not name the current version")
+    guide = entries["DS-Music.md"][0].read_text("utf8")
+    title = guide.split("\n", 1)[0].rstrip("\r")
+    if not title.startswith("# DS Music ") or not title.endswith(" " + version):
+        raise SystemExit("DS.md does not name the current version")
+    for dest in ds_images(guide):
+        add_text(entries, dest, vault / dest, root)
+        with (vault / dest).open("rb") as image:
+            if image.read(len(PNG)) != PNG:
+                raise SystemExit(f"Not a PNG screenshot: {dest}")
+    add_text(entries, "LICENSE.txt", root / "LICENSE", root)
+    add_text(entries, "NOTICE.txt", root / "NOTICE.txt", root)
+    add_text(entries, "CREDITS.md", dist / "CREDITS.md", root)
+    rom_notices(entries, root, DS_NOTICES)
+    if any(not any(dest.startswith(p) for dest in entries) for p in DS_NOTICES):
+        raise SystemExit("Missing DS notice folder")
+    return entries
+
+
+def ds_package(outputs, root=ROOT):
+    version = app_version(root)
+    entries = ds_rom(outputs, version)
+    entries.update(ds_documents(root, version))
+    return version, entries
+
+
+def stage_ds(outputs, root=ROOT):
+    version, entries = ds_package(outputs, root)
+    stage_archive(outputs, ds_name(version), entries)
+
+
+def ds_outputs(outputs):
+    return (outputs / "ds").exists() or any(outputs.glob("DS-Music-*-NTR.zip*"))
+
+
+def ds_only(outputs):
+    """True only if nothing but DS outputs exists; any DSi file keeps all DSi checks."""
+    return all(item.name == "ds" or re.fullmatch(r"DS-Music-.+-NTR\.zip(\.sha256)?", item.name)
+               for item in outputs.iterdir())
+
+
+def check_ds(outputs, root=ROOT):
+    """The ROM always; the guide, screenshots and notices only once a package exists."""
+    version = app_version(root)
+    name = ds_name(version)
+    if (outputs / name).exists() or (outputs / (name + ".sha256")).exists():
+        entries = ds_package(outputs, root)[1]
+        verify_manifest(outputs, name + ".sha256", {name})
+        print(f"Checked {len(entries)} DS package entries:", verify_archive(outputs / name, entries))
+    else:
+        ds_rom(outputs, version)
+
+
+def check_artifacts(outputs, root=ROOT):
+    ds = ds_outputs(outputs)
+    if not ds or not ds_only(outputs):
+        check_dsi_artifacts(outputs)
+    if ds:
+        check_ds(outputs, root)
+
+
+def check_dsi_artifacts(outputs):
     version, digests = check_standard(outputs)
     name = f"DSi-Music-{version}-SD.zip"
     if (outputs / name).exists() or (outputs / (name + ".sha256")).exists():
@@ -305,7 +428,7 @@ def main():
     private = () if SNAPSHOT else ("resume", "open", "backup-check")
     parser.add_argument("action", choices=(*private, "check", "build", "rust", "teak", "usb", "reproduce",
                                           "emulate", "emulate-video", "emulate-media", "emulate-formats", "emulate-labs", "emulate-all",
-                                          "emulate-usb", "emulate-usb-local", "desktop", "emulate-teak-dma", "stage", "stage-desktop", "gallery",
+                                          "emulate-usb", "emulate-usb-local", "desktop", "emulate-teak-dma", "stage", "stage-desktop", "stage-ds", "gallery",
                                           "wifi", "test-wifi", "test-desktop", "emulate-wifi", "emulate-wifi-local", "reproduce-desktop"))
     action = parser.parse_args().action
     if action == "resume":
@@ -326,6 +449,8 @@ def main():
         run(sys.executable, "scripts/test_desktop.py")
     elif action == "stage":
         stage_sd(ROOT / "artifacts/music")
+    elif action == "stage-ds":
+        stage_ds(ROOT / "artifacts/music")
     elif action == "open":
         uri = "obsidian://open?path=" + quote(str(VAULT / "Home.md"), safe="")
         if os.name == "nt":

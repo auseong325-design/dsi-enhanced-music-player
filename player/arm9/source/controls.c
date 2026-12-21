@@ -7,6 +7,12 @@
 #include "reader.h"
 #include "browser.h"
 #include "movie.h"
+#include "keycaps.h"
+
+static bool typing(const app_model_t *m)
+{
+    return m->mode == MODE_LIBRARY && m->library->page == LIB_KEYBOARD && !m->menu_count;
+}
 
 // Playback bindings never change the navigation or recovery keys. A, B,
 // X and Y keep their normal meanings in dialogs and outside the player.
@@ -173,18 +179,34 @@ static void handle_keys(const app_model_t *m, uint32_t down, uint32_t held, uint
         if (down & (KEY_B | KEY_X | KEY_START)) app_do(ACT_MENU, 0);
         return;
     }
+    if (typing(m))
+    {
+        // One key per frame: B or START may leave the keyboard. L, R, X, Y
+        // and START edit the line here, never the playback bindings.
+        if (rep & KEY_LEFT) app_do(ACT_LIBRARY_X,-1);
+        else if (rep & KEY_RIGHT) app_do(ACT_LIBRARY_X,1);
+        else if (rep & KEY_UP) app_do(ACT_LIBRARY_Y,-1);
+        else if (rep & KEY_DOWN) app_do(ACT_LIBRARY_Y,1);
+        else if (down & KEY_A) app_do(ACT_LIBRARY_SELECT,-1);
+        else if (down & KEY_B) app_do(ACT_LIBRARY_BACK,0);
+        else if (down & KEY_START) app_do(ACT_LIBRARY_KEY,CAP_OK);
+        else if (down & KEY_X) app_do(ACT_LIBRARY_KEY,CAP_LANGUAGE);
+        else if (rep & KEY_Y) app_do(ACT_LIBRARY_KEY,CAP_DEL);
+        else if (rep & KEY_L) app_do(ACT_LIBRARY_KEY,CAP_LEFT);
+        else if (rep & KEY_R) app_do(ACT_LIBRARY_KEY,CAP_RIGHT);
+        return;
+    }
     if (m->mode == MODE_LIBRARY)
     {
-        bool keyboard = m->library->page == LIB_KEYBOARD;
         if (rep & KEY_LEFT) app_do(ACT_LIBRARY_X,-1);
         if (rep & KEY_RIGHT) app_do(ACT_LIBRARY_X,1);
         if (rep & KEY_UP) app_do(ACT_LIBRARY_Y,-1);
         if (rep & KEY_DOWN) app_do(ACT_LIBRARY_Y,1);
         if (down & KEY_A) app_do(ACT_LIBRARY_SELECT,-1);
         if (down & KEY_B) app_do(ACT_LIBRARY_BACK,0);
-        if (down & KEY_X) app_do(keyboard ? ACT_LIBRARY_SELECT : ACT_MENU,keyboard ? 32 : 1);
-        if (down & KEY_Y) app_do(keyboard ? ACT_LIBRARY_SELECT : ACT_SEARCH,keyboard ? 34 : 0);
-        if (down & KEY_START) app_do(keyboard ? ACT_LIBRARY_SELECT : ACT_SHOW_SETTINGS,keyboard ? 35 : 1);
+        if (down & KEY_X) app_do(ACT_MENU,1);
+        if (down & KEY_Y) app_do(ACT_SEARCH,0);
+        if (down & KEY_START) app_do(ACT_SHOW_SETTINGS,1);
         return;
     }
     if ((down & KEY_START) && !(held & KEY_SELECT)) { app_do(ACT_SHOW_SETTINGS, -1); return; }
@@ -298,13 +320,14 @@ void app_controls(const app_model_t *m, uint32_t down, uint32_t held, uint32_t u
     bool keys = ((down | rep) & ~KEY_TOUCH) || (up & (KEY_L | KEY_R | KEY_SELECT));
     if (keys) ui_cancel_touch();
     bool select = ((down | held | up) & KEY_SELECT) != 0;
-    bool cancel = player_loading() && (down & (KEY_B | KEY_TOUCH));
+    // A tap on the keyboard is a key, not a request to cancel loading.
+    bool cancel = player_loading() && (down & (KEY_B | (typing(m) ? 0 : KEY_TOUCH)));
     bool closed_lock = m->prefs.lid_lock && (held & KEY_LID);
     bool viewer = m->mode == MODE_READER || m->mode == MODE_MOVIE;
 #ifdef MUSIC_WIFI
     viewer |= pc_visible();
 #endif
-    if (handle_shoulder(m, down, held, up, viewer || select || m->locked || closed_lock || cancel)) return;
+    if (handle_shoulder(m, down, held, up, viewer || typing(m) || select || m->locked || closed_lock || cancel)) return;
     if (closed_lock) { handle_select(0, 0, 0, true); return; }
     if (m->saver && (down & ~(KEY_LID | KEY_L | KEY_R)))
     {

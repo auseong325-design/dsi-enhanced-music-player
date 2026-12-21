@@ -4,13 +4,17 @@ from contextlib import redirect_stdout
 import hashlib
 from io import StringIO
 import json
+import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 
+import check_ds
 import gallery
 import workspace as ws
 
@@ -204,6 +208,254 @@ class LocalArtifacts(unittest.TestCase):
                 gallery.render_gallery(self.root, self.version, self.digests)
             self.assertEqual(body, output.read_text(encoding="utf8"))
             target.write_bytes(good)
+
+
+DS_VERSION = "9.8.7-alpha.3"
+DS_SHOTS = [f"images/ds-shot{i}.png" for i in range(1, 9)]
+DS_NOTICE_FILES = {  # source path: package path, or None when the DS edition must leave it out
+    "distribution/licenses/toolchain/libnds-LICENSE.txt": "licenses/toolchain/libnds-LICENSE.txt",
+    "distribution/licenses/toolchain/SOURCES.md": "licenses/toolchain/SOURCES.md",
+    "player/fonts/Galmuri-OFL.txt": "licenses/fonts/Galmuri-OFL.txt",
+    "player/codecs/helix/RPSL.txt": "licenses/codecs/helix/RPSL.txt",
+    "player/codecs/drflac/LICENSE.txt": "licenses/codecs/drflac/LICENSE.txt",
+    "player/codecs/helix_aac/README.md": None,
+    "player/codecs/vpx/LICENSE": None,
+    "distribution/licenses/kjmp2.txt": None,
+}
+
+
+def ds_rom(version=DS_VERSION, unit=0, area=15, name=b"Default (No interface)", io=b"DLDI",
+           stubs=1, title=("DS Music", "MP3 / FLAC"), notice=True):
+    """A small header-valid NTR image with the fields the package check reads."""
+    arm9, size = 0x4000, 0x200 + (1 << 15)
+    banner = arm9 + size
+    rom = bytearray(banner + 0x840 + 0x200)
+    rom[:16] = b"HOMEBREW\0\0\0\0####"
+    rom[0x12] = unit
+    struct.pack_into("<4I", rom, 0x20, arm9, 0x02000800, 0x02000000, size)
+    struct.pack_into("<I", rom, 0x68, banner)
+    stub = (check_ds.DLDI_MAGIC + bytes([1, 14, 0, area]) + name.ljust(48, b"\0") +
+            struct.pack("<8I", 0x02000b00, 0x02000b88, 0, 0, 0, 0, 0, 0) + io)
+    for i in range(stubs):
+        at = arm9 + 0x100 + i * 0x1000
+        rom[at:at + len(stub)] = stub
+    rom[banner:banner + 2] = b"\x01\x00"
+    for slot in range(6):
+        text = "\n".join((*title, "v" + version)).encode("utf-16le")
+        at = banner + 0x240 + 256 * slot
+        rom[at:at + len(text)] = text
+    struct.pack_into("<H", rom, banner + 2, check_ds.crc16(rom[banner + 0x20:banner + 0x840]))
+    tail = f"DS Music {version}\0".encode()
+    if notice:
+        tail += b"Helix DNA Client technology included.\0RPSL 1.0 source: Source.zip in DSi Music\0"
+    rom[banner + 0x840:banner + 0x840 + len(tail)] = tail
+    struct.pack_into("<H", rom, 0x15E, check_ds.crc16(rom[:0x15E]))
+    return bytes(rom)
+
+
+class DsPackage(unittest.TestCase):
+    """DS-only packaging from disposable fixtures. Never reads artifacts/music."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.src = Path(folder.name) / "src"
+        self.out = Path(folder.name) / "music"
+        self.archive = self.out / ws.ds_name(DS_VERSION)
+        files = {
+            "player/arm9/source/app.h": f'#pragma once\n#define APP_VERSION "{DS_VERSION}"\n',
+            "distribution/DS-START.txt": f"DS Music {DS_VERSION}  /  DS · DS Lite\nRead DS-Music.md\n",
+            "distribution/CREDITS.md": "# Credits\n",
+            "LICENSE": "RPSL test text\n",
+            "NOTICE.txt": "Notice test text\n",
+            "docs/DSi-Music/Guide.md": "DSi guide, not packaged\n",
+            "docs/DSi-Music/DS.md": f"# DS Music · DS / DS Lite · {DS_VERSION}\n\n"
+                                    "[Download](https://example.invalid/releases)\n\n" +
+                                    "".join(f"![shot]({shot})\n" for shot in DS_SHOTS) +
+                                    f"\nAgain: ![first]({DS_SHOTS[0]})\n",
+        }
+        for path in DS_NOTICE_FILES:
+            files[path] = f"license text of {path}\n"
+        for path, text in files.items():
+            self.write(self.src / path, text.encode())
+        for shot in [*DS_SHOTS, "images/ds-unused.png", "images/pc-player.png"]:
+            self.write(self.src / "docs/DSi-Music" / shot, ws.PNG + shot.encode())
+        self.notices = self.src / "distribution/rom-notices.sha256"
+        self.notices.write_bytes("".join(
+            f"{ws.digest_file(self.src / path)}  {path}\n" for path in DS_NOTICE_FILES).encode())
+        self.put_rom(ds_rom())
+        for private in ("ds/emulator/summary.txt", "ds/arm9.elf", "ds/dldi/driver.dldi"):
+            self.write(self.out / private, b"test-only sentinel")
+
+    @staticmethod
+    def write(path, data):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+    def put_rom(self, data):
+        self.write(self.out / "ds/ds_music.nds", data)
+        (self.out / "ds/ds_music.sha256").write_bytes(
+            f"{ws.digest_file(self.out / 'ds/ds_music.nds')}  ds_music.nds\n".encode())
+
+    def refused(self, pattern=None):
+        with self.assertRaisesRegex(SystemExit, pattern or ""):
+            ws.stage_ds(self.out, self.src)
+
+    def test_ds_only_package(self):
+        # A ROM alone needs neither DSi files nor the screenshots that come later.
+        shot = self.src / "docs/DSi-Music" / DS_SHOTS[2]
+        image = shot.read_bytes()
+        shot.unlink()
+        ws.check_artifacts(self.out, self.src)
+        self.refused("unsafe package input")
+        self.assertFalse(self.archive.exists())
+        shot.write_bytes(image)
+        ws.stage_ds(self.out, self.src)
+        known = self.archive.read_bytes()
+        ws.stage_ds(self.out, self.src)
+        self.assertEqual(self.archive.read_bytes(), known)
+        self.assertEqual((self.out / (self.archive.name + ".sha256")).read_text("ascii"),
+                         f"{ws.digest_file(self.archive)}  {self.archive.name}\n")
+        notices = {dest: src for src, dest in DS_NOTICE_FILES.items() if dest}
+        expect = {"roms/ds_music.nds": self.out / "ds/ds_music.nds",
+                  "START.txt": self.src / "distribution/DS-START.txt",
+                  "DS-Music.md": self.src / "docs/DSi-Music/DS.md",
+                  **{shot: self.src / "docs/DSi-Music" / shot for shot in DS_SHOTS},
+                  "LICENSE.txt": self.src / "LICENSE", "NOTICE.txt": self.src / "NOTICE.txt",
+                  "CREDITS.md": self.src / "distribution/CREDITS.md",
+                  **{dest: self.src / src for dest, src in notices.items()}}
+        with zipfile.ZipFile(self.archive) as z:
+            self.assertCountEqual(z.namelist(), expect)
+            self.assertEqual(z.namelist()[0], "roms/ds_music.nds")
+            for dest, source in expect.items():
+                self.assertEqual(z.read(dest), source.read_bytes(), dest)
+        self.assertEqual(sorted(p.name for p in self.out.iterdir()),
+                         sorted(["ds", self.archive.name, self.archive.name + ".sha256"]))
+        ws.check_artifacts(self.out, self.src)
+        with zipfile.ZipFile(self.archive, "a") as z:
+            z.writestr("roms/driver.dldi", b"extra")
+        with self.assertRaises(SystemExit):
+            ws.check_artifacts(self.out, self.src)
+        # A regenerated checksum must not allow extra files either.
+        (self.out / (self.archive.name + ".sha256")).write_bytes(
+            f"{ws.digest_file(self.archive)}  {self.archive.name}\n".encode())
+        with self.assertRaisesRegex(SystemExit, "inventory"):
+            ws.check_artifacts(self.out, self.src)
+
+    def test_refuse_wrong_rom(self):
+        self.archive.parent.mkdir(exist_ok=True)
+        self.archive.write_bytes(b"last good package")
+        for rom, reason in [
+            (ds_rom(unit=3), "unit code"),
+            (ds_rom(area=14), "32 KiB"),
+            (ds_rom(name=b"R4 driver", io=b"R4TF"), "patched"),
+            (ds_rom(stubs=2), "exactly one DLDI"),
+            (ds_rom(stubs=0), "exactly one DLDI"),
+            (ds_rom(version="9.8.6"), "program version"),
+            (ds_rom(title=("DSi Music", "Player / USB / Wi-Fi")), "DS title"),
+            (ds_rom(notice=False), "notice"),
+            (ds_rom()[:0x100], "truncated"),
+            (ds_rom()[:0x15E] + b"\0\0" + ds_rom()[0x160:], "header CRC"),
+        ]:
+            self.put_rom(rom)
+            self.refused(reason)
+            with self.assertRaisesRegex(SystemExit, reason):
+                ws.check_artifacts(self.out, self.src)
+        self.assertEqual(self.archive.read_bytes(), b"last good package")
+
+    def test_refuse_rom_manifest(self):
+        good = (self.out / "ds/ds_music.sha256").read_bytes()
+        digest = good.split()[0]
+        for manifest in (b"", good * 2, good + digest + b"  ds_music2.nds\n",
+                         good.replace(b"ds_music.nds", b"../ds/ds_music.nds"), b"0" * 64 + b"  ds_music.nds\n"):
+            (self.out / "ds/ds_music.sha256").write_bytes(manifest)
+            self.refused()
+        (self.out / "ds/ds_music.sha256").unlink()
+        self.refused("Missing build manifest")
+        self.put_rom(ds_rom())
+        (self.out / "ds/ds_music.nds").write_bytes(ds_rom(version="9.8.6"))
+        self.refused("changed")
+        (self.out / "ds/ds_music.nds").unlink()
+        self.refused("changed")
+        self.assertFalse(self.archive.exists())
+
+    def test_refuse_documents(self):
+        guide = self.src / "docs/DSi-Music/DS.md"
+        start = self.src / "distribution/DS-START.txt"
+        shot = self.src / "docs/DSi-Music" / DS_SHOTS[3]
+        for target, change, reason in [
+            (start, lambda b: b.replace(DS_VERSION.encode(), b"9.8.6"), "DS-START"),
+            (guide, lambda b: b.replace(DS_VERSION.encode(), b"9.8.6"), "DS.md does not name"),
+            (guide, lambda b: b + b"[guide](Guide.md)\n", "Unexpected local link"),
+            (guide, lambda b: b + b"![pc](images/pc-player.png)\n", "Unexpected local link"),
+            (guide, lambda b: b + b"![up](../ds-shot1.png)\n", "Unexpected local link"),
+            (guide, lambda b: b + b"![more](images/ds-unused.png)\n", "8 DS screenshots"),
+            (guide, lambda b: b.replace(DS_SHOTS[5].encode(), DS_SHOTS[4].encode()), "8 DS screenshots"),
+            (shot, lambda b: b"GIF89a" + b, "Not a PNG"),
+            (shot, None, "unsafe package input"),
+            (self.src / "player/codecs/helix/RPSL.txt", lambda b: b + b"changed", "Upstream notice changed"),
+            (self.src / "player/codecs/drflac/LICENSE.txt", None, "unsafe package input"),
+            (self.notices, lambda b: b + b"0" * 64 + b"  player/codecs/../../LICENSE\n", "Malformed"),
+            (self.notices, lambda b: b"".join(line for line in b.splitlines(True) if b"/drflac/" not in line),
+             "Missing DS notice folder"),
+            (self.src / "LICENSE", None, "unsafe package input"),
+            (self.src / "player/arm9/source/app.h", lambda b: b.replace(b"APP_VERSION", b"APP_NAME"), "APP_VERSION"),
+        ]:
+            original = target.read_bytes()
+            if change:
+                target.write_bytes(change(original))
+            else:
+                target.unlink()
+            self.refused(reason)
+            target.write_bytes(original)
+        ws.stage_ds(self.out, self.src)
+
+    def test_refuse_symlink_input(self):
+        link = self.src / "docs/DSi-Music" / DS_SHOTS[0]
+        link.unlink()
+        try:
+            os.symlink(self.src / "docs/DSi-Music/images/ds-unused.png", link)
+        except OSError:
+            self.skipTest("symbolic links need extra rights on this machine")
+        self.refused("unsafe package input")
+
+    def test_dsi_checks_stay_strict(self):
+        # Any DSi output next to the DS build still requires the full DSi checks.
+        ws.stage_ds(self.out, self.src)
+        dsi = mock.patch.object(ws, "check_dsi_artifacts", side_effect=SystemExit("DSi checked"))
+        for stray in ("dsi_music.nds", "dsi_music.sha256", "player-files.sha256", "themes/aqua/theme.ini",
+                      "PC/DSi-Music.exe", "DSi-Music-9.8.7-alpha.3-SD.zip", "experiments/wifi/dsi_music_wifi.nds",
+                      "tmp_unfinished/DSi-Music-9.8.7-alpha.3.zip"):
+            self.write(self.out / stray, b"stray")
+            with dsi, self.assertRaisesRegex(SystemExit, "DSi checked"):
+                ws.check_artifacts(self.out, self.src)
+            if "/" in stray:
+                shutil.rmtree(self.out / Path(stray).parts[0])
+            else:
+                (self.out / stray).unlink()
+            with dsi:
+                ws.check_artifacts(self.out, self.src)
+        # Without DS outputs the DSi checks run as before.
+        shutil.rmtree(self.out / "ds")
+        for name in (self.archive.name, self.archive.name + ".sha256"):
+            (self.out / name).unlink()
+        with self.assertRaisesRegex(SystemExit, "Missing build manifest"):
+            ws.check_artifacts(self.out, self.src)
+
+    def test_repository_ds_inputs(self):
+        # The DS subset keeps the names and bytes of the same notices in the DSi packages.
+        full = ws.rom_notices({})
+        subset = ws.rom_notices({}, prefixes=ws.DS_NOTICES)
+        self.assertEqual(subset, {k: v for k, v in full.items() if k.startswith(ws.DS_NOTICES)})
+        for prefix in ws.DS_NOTICES:
+            self.assertTrue(any(name.startswith(prefix) for name in subset), prefix)
+        self.assertTrue({"licenses/codecs/helix/RPSL.txt", "licenses/codecs/drflac/LICENSE.txt",
+                         "licenses/fonts/Galmuri-OFL.txt", "licenses/toolchain/SOURCES.md"} <= set(subset))
+        self.assertFalse(any("/vpx/" in n or "/helix_aac/" in n or "kjmp2" in n for n in subset))
+        images = ws.ds_images((ws.VAULT / "DS.md").read_text("utf8"))
+        self.assertEqual(len(images), ws.DS_SHOTS)
+        self.assertTrue(all(re.fullmatch(r"images/ds-[a-z0-9-]+\.png", image) for image in images))
+        self.assertTrue((ws.DIST / "DS-START.txt").read_text("utf8").startswith(f"DS Music {ws.app_version()} "))
 
 
 if __name__ == "__main__":

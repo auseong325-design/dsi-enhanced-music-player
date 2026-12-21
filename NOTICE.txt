@@ -1,13 +1,13 @@
-DSi Music 0.54.0-alpha.1  |  Alpha build  |  개발 중인 알파판
+DSi Music 0.54.0-alpha.2  |  Alpha build  |  개발 중인 알파판
 Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.
 
 Source and license
-The original DSi Music handheld program in this distribution is offered at
+The original DSi Music and DS Music handheld programs are offered at
 no charge under the RealNetworks Public Source License 1.0 (RPSL). See
 LICENSE.txt in the binary package or LICENSE at the root of the source.
 The complete player source, including the Helix port, its modifications,
 scripts and build instructions, accompanies this build as Source.zip.
-Download Source.zip alongside either installation package. If you distribute
+Download Source.zip alongside the installation package. If you distribute
 this build externally, make the corresponding source publicly available at
 no charge throughout deployment and for at least twelve months from first
 deployment, whichever is longer (RPSL sections 2.1 and 4).

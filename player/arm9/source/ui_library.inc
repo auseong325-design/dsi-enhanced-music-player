@@ -20,30 +20,32 @@ static const char *catalog_state(void)
     }
 }
 
+#include "ui_type.inc"
+
 static void draw_library_top(const app_model_t *m)
 {
     const library_view_t *v = m->library;
     const catalog_status_t *s = catalog_status();
     uint32_t key = hi(hi(hi(hi(503, v->revision), s->phase), s->found), s->skipped);
+    if (v->page==LIB_KEYBOARD && v->naming) key=hi(key,m->np.count);
     if (!changed(TOP, 1, key)) return;
+    if (v->page==LIB_KEYBOARD) { type_top(m); return; }
+    region_set(TOP,2,false); // Draw a fresh keyboard panel when we come back.
     rect(TOP, 0, 16, 256, 176, T->bg);
     char detail[96];
-    bool keys = v->page == LIB_KEYBOARD;
-    if (v->page==LIB_LISTS) snprintf(detail,sizeof(detail),TX("%d개","%d items"),v->count);
-    else snprintf(detail,sizeof(detail),TX("%d곡","%d tracks"), keys || v->page==LIB_RESULTS ? v->matches : catalog_count());
+    if (v->page==LIB_LISTS)
+        snprintf(detail,sizeof(detail),TX("%d개",v->count==1 ? "%d item" : "%d items"),v->count);
+    else
+    {
+        int count=v->page==LIB_RESULTS ? v->matches : catalog_count();
+        snprintf(detail,sizeof(detail),TX("%d곡",count==1 ? "%d track" : "%d tracks"),count);
+    }
     text(TOP, FONT_16, 10, 24, 173, library_heading(), T->text);
     text_right(TOP, FONT_12, 182, 27, 64, detail, T->accent);
     rrect(TOP, 8, 49, 240, 89, T->panel);
     rect(TOP, 8, 51, 3, 85, T->accent);
     song_t song;
-    if (keys)
-    {
-        if (!v->matches) text_center(TOP, FONT_12, 16, 86, 224,
-                                     v->searching ? TX("검색 중","Searching") : TX("일치하는 곡이 없어요","No matches"), T->sub);
-        for (int i = 0; i < 4 && i < v->matches; i++)
-            text(TOP, FONT_12, 20, 58 + i*20, 217, library_result_name(i), i ? T->sub : T->text);
-    }
-    else if (v->page==LIB_LISTS)
+    if (v->page==LIB_LISTS)
     {
         int ignored;
         text(TOP, FONT_16, 18, 58, 218, v->count ? library_row(v->cursor,&ignored) : TX("저장한 목록이 없어요","No playlists yet"), T->text);
@@ -73,35 +75,18 @@ static void draw_library_top(const app_model_t *m)
     }
     if (v->page==LIB_LISTS) snprintf(detail,sizeof(detail),"M3U · M3U8 · CUE");
     else if (s->phase == CAT_IDLE) snprintf(detail,sizeof(detail),TX("아래에서 전체 다시 찾기를 선택하세요","Select Rescan all to find music."));
-    else snprintf(detail,sizeof(detail),TX("%s  %u곡 · 제외 %u","%s  %u tracks  ·  skipped %u"),catalog_state(),s->found,s->skipped);
+    else snprintf(detail,sizeof(detail),TX("%s  %u곡 · 제외 %u",s->found==1 ? "%s  %u track  ·  skipped %u" : "%s  %u tracks  ·  skipped %u"),catalog_state(),s->found,s->skipped);
     text(TOP, FONT_12, 10, 147, 236, detail, T->sub);
     text(TOP, FONT_12, 10, 169, 236,
-         keys ? TX("X 전환   Y 지움   START 결과","X Keys   Y Del   START Results") :
          v->searching ? TX("검색 중 · 잠시만 기다려 주세요","Searching. Please wait.") : TX("A 선택   B 뒤로   X 메뉴   Y 검색","A Select   B Back   X Menu   Y Find"), T->accent);
 }
 
 static void draw_library(const app_model_t *m)
 {
     const library_view_t *v = m->library;
+    if (v->page==LIB_KEYBOARD) { type_deck(m); return; }
     if (!changed(BOT, 1, hi(hi(31,v->revision),catalog_status()->phase))) return;
     rect(BOT,0,22,256,170,T->bg);
-    if (v->page == LIB_KEYBOARD)
-    {
-        button(BOT, "pill46", 3, 26, 46, 14, false, TX("◀ 뒤로","◀ Back"));
-        rrect(BOT,54,23,198,21,T->panel);
-        text(BOT,FONT_12,59,28,188,*v->query ? v->query : TX("초성 · 영문 · 숫자","ABC · Korean · 123"), *v->query ? T->text : T->sub);
-        for (int i=0; i<36; i++)
-        {
-            int x=i<32 ? (i%8)*32 : (i-32)*64;
-            int y=i<32 ? 48+(i/8)*28 : 160;
-            int w=i<32 ? 32 : 64;
-            bool sel=i==v->key, apply=i==35;
-            rrect(BOT,x+2,y+1,w-4,25,T->line);
-            rrect(BOT,x+2,y,w-4,24,sel ? T->accent : apply ? T->accent_dark : T->panel);
-            text_center(BOT,FONT_12,x+2,y+6,w-4,library_key(i),(sel||apply) ? T->on_accent : T->text);
-        }
-        return;
-    }
     button(BOT,"pill46",2,25,46,14,false,TX("◀ 뒤로","◀ Back"));
     text(BOT,FONT_12,54,26,94,library_heading(),T->text);
     button(BOT,"pill48",152,25,48,14,false,TX("검색 Y","Find Y"));
@@ -135,20 +120,99 @@ static void draw_library(const app_model_t *m)
     }
 }
 
+// The keyboard is modal. Back sits at the left of the header; the rest of
+// the header is inert and nothing reaches the tabs below it.
+enum { HIT_NONE = -1, HIT_BACK = -2, HIT_LINE = -3 };
+
+static int keyboard_hit(int px, int py)
+{
+    if (py < CAP_HEADER) return px < CAP_BACK_WIDTH ? HIT_BACK : HIT_NONE;
+    if (py < CAP_INPUT_BOTTOM) return px >= 4 && px < 252 ? HIT_LINE : HIT_NONE;
+    for (int i = 0; i < CAP_COUNT; i++)
+    {
+        keycap_box_t b = keycap_box(i);
+        if (px >= b.x && px < b.x + b.w && py >= b.y && py < b.y + b.h) return i;
+    }
+    return HIT_NONE;
+}
+
+static int keyboard_width(const char *s, int from, int to)
+{
+    char part[sizeof(((library_view_t *)0)->query)];
+    memcpy(part, s + from, to - from);
+    part[to - from] = 0;
+    return utext_width_font(FONT_16, part);
+}
+
+// The boundary nearest to a tap, laid out as type_input draws the line:
+// the text ends at the caret, the rest follows the caret 4 px later.
+static int keyboard_caret_at(const library_view_t *v, int px)
+{
+    const int x = 31, w = 207;
+    int n = (int)strlen(v->query), caret = v->caret < 0 ? 0 : v->caret > n ? n : v->caret;
+    while (caret > 0 && ((uint8_t)v->query[caret] & 0xc0) == 0x80) --caret;
+    int first = 0;
+    if (keyboard_width(v->query, 0, caret) > w - 5)
+    {
+        while (first < caret && keyboard_width(v->query, first, caret) > w - 5)
+        {
+            first++;
+            while (((uint8_t)v->query[first] & 0xc0) == 0x80) first++;
+        }
+    }
+    int width = keyboard_width(v->query, first, caret);
+    int best = caret, gap = abs(px - (x + width + 1));
+    for (int i = first; i <= n;)
+    {
+        int edge = i < caret ? x + keyboard_width(v->query, first, i) :
+                   i > caret ? x + width + 4 + keyboard_width(v->query, caret, i) : -1000;
+        if (edge > -1000 && abs(px - edge) < gap) { gap = abs(px - edge); best = i; }
+        if (i == n) break;
+        i++;
+        while (((uint8_t)v->query[i] & 0xc0) == 0x80) i++;
+    }
+    return best;
+}
+
+// A key is pressed when the stylus lifts. Sliding moves the focus to the
+// key underneath; leaving the keys, or starting elsewhere, presses nothing.
+static app_action_t touch_keyboard(const app_model_t *m, uint32_t down, uint32_t held,
+                                   uint32_t up, int px, int py)
+{
+    int hit = keyboard_hit(px, py);
+    if (down & KEY_TOUCH)
+    {
+        library_touch = true;
+        library_drag = hit == HIT_NONE;
+        library_y = hit;
+        return hit >= 0 ? act(ACT_LIBRARY_FOCUS, hit) : act(ACT_NONE, 0);
+    }
+    if (!library_touch) return act(ACT_NONE, 0);
+    if (up & KEY_TOUCH)
+    {
+        library_touch = false;
+        if (library_drag || hit != library_y) return act(ACT_NONE, 0);
+        if (hit == HIT_BACK) return act(ACT_LIBRARY_BACK, 0);
+        if (hit == HIT_LINE) return act(ACT_LIBRARY_CARET, keyboard_caret_at(m->library, px));
+        return act(ACT_LIBRARY_SELECT, hit);
+    }
+    if ((held & KEY_TOUCH) && !library_drag && hit != library_y)
+    {
+        if (hit < 0 || library_y < 0) { library_drag = true; return act(ACT_NONE, 0); }
+        library_y = hit;
+        return act(ACT_LIBRARY_FOCUS, hit);
+    }
+    return act(ACT_NONE, 0);
+}
+
 static app_action_t touch_library(const app_model_t *m, uint32_t down, uint32_t held,
                                   uint32_t up, int px, int py)
 {
     const library_view_t *v=m->library;
-    bool keyboard=v->page==LIB_KEYBOARD;
+    if (v->page==LIB_KEYBOARD) return touch_keyboard(m, down, held, up, px, py);
     if (down & KEY_TOUCH)
     {
         if (py<42 && px<52) return act(ACT_LIBRARY_BACK,0);
-        if (keyboard)
-        {
-            if (py>=48 && py<160) return act(ACT_LIBRARY_SELECT, ((py-48)/28)*8+px/32);
-            if (py>=160) return act(ACT_LIBRARY_SELECT,32+px/64);
-            return act(ACT_NONE,0);
-        }
         if (py<42) return px>=203 ? act(ACT_MENU,1) : px>=150 ? act(ACT_SEARCH,0) : act(ACT_LIBRARY_HOME,0);
         library_touch=true;
         library_drag=false;

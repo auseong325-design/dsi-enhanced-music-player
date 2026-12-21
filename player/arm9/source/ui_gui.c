@@ -31,6 +31,7 @@
 #include "lyrics.h"
 #include "media.h"
 #include "skin.h"
+#include "session.h"
 #include "ui.h"
 #include "ui_text.h"
 #include "eq.h"
@@ -234,6 +235,8 @@ static bool page_shown;         // The read check covers the bottom screen
 static bool bottom_buffered;    // The bottom screen has a back buffer
 static bool bottom_wipe;        // ui_repaint(): blank the LCD bitmap before a direct page
 
+static unsigned key_redraw;
+
 static void bottom_begin(void)
 {
     gfx_compose(BOT, true);
@@ -241,6 +244,7 @@ static void bottom_begin(void)
 
 static void bottom_end(void)
 {
+    key_redraw = 0;
     if (gfx_present(BOT))
         bottom_wipe = false;    // Every pixel was replaced
     gfx_compose(BOT, false);
@@ -373,10 +377,22 @@ static void draw_title(int x, int y, int w, const char *title)
         stext(TOP, FONT_16, x, y, w, title, T->text);
         return;
     }
+    // Keep the last word intact if the second line still fits in full.
+    // Without spaces, utext_fit already ends at a character boundary.
+    int second = n;
+    if (title[n] != ' ')
+    {
+        int start = n;
+        while (start > 0 && title[start - 1] != ' ') --start;
+        if (start > 1 && title[start + utext_fit(FONT_16, title + start, w)] == 0)
+            n = second = start;
+    }
+    while (n > 0 && title[n - 1] == ' ') --n;
+    while (title[second] == ' ') ++second;
     char first[160];
     snprintf(first, sizeof(first), "%.*s", n, title);
     stext(TOP, FONT_16, x, y, w, first, T->text);
-    stext(TOP, FONT_16, x, y + 18, w, title + n, T->text);
+    stext(TOP, FONT_16, x, y + 18, w, title + second, T->text);
 }
 
 static void format_lines(const track_info_t *info, const app_model_t *m, char *l1, char *l2, size_t len)
@@ -602,6 +618,9 @@ static void draw_top_lyrics(const app_model_t *m)
     }
 }
 
+// Keyboard, rotated reader and video bar never use this scratch line together.
+static uint16_t strip[16*256] __attribute__((aligned(4)));
+
 #include "ui_library.inc"
 #include "analyzer.h"
 #include "ui_analysis.inc"
@@ -692,6 +711,9 @@ static void draw_tabs(const app_model_t *m)
     // The four highlight phases last several VBlanks each. Cache a phase
     // like the rest of the strip, including the return to an unlit tab.
     uint32_t tab = hi(hi(hi(10, m->mode), m->locked), flash + 1);
+    bool keys=m->mode==MODE_LIBRARY && m->library->page==LIB_KEYBOARD;
+    if (keys)
+        tab=hi(hi(hi(tab,m->library->keyboard),m->library->shifted),m->library->naming);
     if (!changed(BOT, 0, hs(tab, m->notice ? m->notice : "")))
         return;
     fill(BOT, 0, 0, 256, TAB_H, T->button);
@@ -704,10 +726,16 @@ static void draw_tabs(const app_model_t *m)
     }
     if (m->notice)
     {
-        rect(BOT, 0, 0, 256, TAB_H, T->accent_dark);
-        text_center(BOT, FONT_12, 2, 5, 252, m->notice, T->on_accent);
+        // On the keyboard the Back area remains live, even after a refused
+        // file name. Never cover that target with the error message.
+        int x=0;
+        if (keys) { type_banner(m); x=CAP_BACK_WIDTH; }
+        rect(BOT, x, 0, 256-x, TAB_H, T->accent_dark);
+        text_center(BOT, FONT_12, x+2, 5, 252-x, m->notice,
+                    keys ? type_ink(T->accent_dark) : T->on_accent);
         return;
     }
+    if (keys) { type_banner(m); return; }
     const char *names[] = { TX("재생","Player"), TX("목록","Files"), TX("대기열","Queue"), TX("설정","Settings") };
     for (int i = 0; i < 4; i++)
     {
@@ -917,16 +945,18 @@ static void draw_list(const app_model_t *m)
         else if (i > 0)
             rect(BOT, 4, y, 236, 1, use_skin ? T->line : T->bg);
         bool now = !e->dir && strcmp(browser_path(br, idx), playing) == 0;
-        uint16_t c = now ? T->accent_dark : sel ? T->sel_text : T->text;
+        // Current and selected can be the same row. Always pair a
+        // selection bitmap with its own ink. The triangle marks playback.
+        uint16_t c = sel ? T->sel_text : T->text;
         if (e->dir)
-            icon_folder(BOT, 5, y + ty, 11, T->accent);
+            icon_folder(BOT, 5, y + ty, 11, sel ? T->sel_text : T->accent);
         else
         {
             unsigned kind = music_view_kind(e->name);
             const char *glyph = kind==FILE_PICTURE || kind==FILE_PHOTO_PC ? "I" :
                                 kind==FILE_BOOK ? "B" : kind==FILE_COMIC ? "C" : kind == FILE_DOCUMENT ? "M" : kind >= FILE_AVI ? "▶" : kind >= FILE_PAGES ? "P" :
                                 kind == FILE_MD ? "M" : kind ? "T" : now ? "▶" : "♪";
-            text(BOT, FONT_12, 5, y + ty, 12, glyph, now ? T->accent_dark : sel ? T->sel_text : T->sub);
+            text(BOT, FONT_12, 5, y + ty, 12, glyph, sel || now ? c : T->sub);
         }
         text(BOT, FONT_12, 19, y + ty, 221, e->name, c);
     }
@@ -1030,8 +1060,9 @@ static void draw_queue(const app_model_t *m)
         bool now = k == playing;
         char num[16];
         snprintf(num, sizeof(num), "%d", k + 1);
-        text_right(BOT, FONT_12, 0, y + ty, 22, now ? "▶" : num, now ? T->accent_dark : T->sub);
-        text(BOT, FONT_12, 26, y + ty, 216, name, now ? T->accent_dark : sel ? T->sel_text : T->text);
+        uint16_t ink = sel ? T->sel_text : T->text;
+        text_right(BOT, FONT_12, 0, y + ty, 22, now ? "▶" : num, sel || now ? ink : T->sub);
+        text(BOT, FONT_12, 26, y + ty, 216, name, ink);
     }
     if (gfx_chrome(BOT) == NULL)
         rect(BOT, 246, LIST_Y, 10, 192 - LIST_Y, T->bg);
@@ -1180,6 +1211,8 @@ static void draw_bottom(const app_model_t *m)
     int mode = m->mode * 4 + (m->list_flow != 0) + (m->eq_page ? 2 : 0);
     if (m->menu_count) mode += 100;
     if (m->theme_cursor >= 0) mode += 200;
+    // The keyboard replaces the tab strip and uses its own row cache.
+    if (m->mode==MODE_LIBRARY && m->library->page==LIB_KEYBOARD) mode+=400;
     bool repaint = use_chrome(BOT, m->menu_count ? "bot_settings" : bottom_chrome(m));
     if (mode != last_mode || repaint || !region_ok(BOT, 7))
     {
@@ -1342,6 +1375,7 @@ void ui_cancel_touch(void)
 void ui_repaint(void)
 {
     ui_cancel_touch();
+    key_redraw = 0;
     // A composed bottom screen is replaced in one pass by the next draw.
     // Blanking it here showed a black frame on every wake, panel and
     // language change.
@@ -1362,7 +1396,7 @@ void ui_fatal(const char *msg)
 
 bool ui_busy(void)
 {
-    return (theme_tiles_pending && !player_loading() && player_background_ready()) ||
+    return key_redraw || (theme_tiles_pending && !player_loading() && player_background_ready()) ||
            library_touch || seek_drag || list_touch || sb_drag || q_touch || flow_touch || pressed || (flow_on && flow_moving()) ||
            eq_drag >= 0;
 }
@@ -1436,6 +1470,17 @@ void ui_draw(const app_model_t *m)
     theme_tiles_pending = false;
     bottom_begin();
     draw_bottom(m);
+#ifdef REG_VCOUNT
+    // Even when composition began in VBlank, the LCD can be reading a
+    // key by the time the copy starts. Keep the previous complete frame.
+    // Keep input and decoding running and bound the delay under heavy load.
+    if (key_redraw < 3 && m->mode==MODE_LIBRARY && m->library->page==LIB_KEYBOARD &&
+        !m->menu_count && REG_VCOUNT < 192 && gfx_defer(BOT))
+    {
+        ++key_redraw;
+        return;
+    }
+#endif
     bottom_end();
 }
 
@@ -1777,6 +1822,9 @@ app_action_t ui_touch(const app_model_t *m, uint32_t down, uint32_t held, uint32
         int item = ((py - 29) / 40) * 2 + (px >= 128);
         return item < m->menu_count ? act(ACT_MENU_GO, item) : act(ACT_MENU, 0);
     }
+    // The stylus keyboard replaces the tab strip and takes every touch.
+    if (m->mode == MODE_LIBRARY && m->library->page == LIB_KEYBOARD)
+        return touch_library(m, down, held, up, px, py);
     // Tabs
     if ((down & KEY_TOUCH) && py < TAB_H)
     {
