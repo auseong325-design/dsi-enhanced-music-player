@@ -116,7 +116,8 @@ class LocalArtifacts(unittest.TestCase):
         self.assertFalse(gallery.desktop_views(self.root, installed))
         shutil.copytree(self.build / "desktop-captures", folder)
         shots = gallery.desktop_views(self.root, installed)
-        self.assertEqual(len(shots), 28)
+        # Korean and English for every installed theme (tools/themes.txt).
+        self.assertEqual(len(shots), 2 * len(installed))
         for name, encoded in shots.items():
             self.assertEqual(base64.b64decode(encoded.split(",")[1]), (folder / (name + ".png")).read_bytes())
         (folder / "prism-en.png").write_bytes(b"broken")

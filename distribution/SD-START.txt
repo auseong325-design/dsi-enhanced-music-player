@@ -1,32 +1,45 @@
-DSi Music 0.53.0-dev.2  /  개발 중인 시험판  /  Development preview
+DSi Music 0.54.0-alpha.1  /  개발 중인 알파판  /  Public alpha
 Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.
 RPSL 1.0  /  Source.zip  /  LICENSE.txt  /  NOTICE.txt
 
-DSi Music 0.53.0-dev.2  /  SD
+DSi Music 0.54.0-alpha.1  /  SD
 
 처음 설치하는 분
   1. PC에 카드 내용을 백업합니다.
-  2. roms와 _dsimusic 두 폴더를 기존 FAT32 카드 루트에 합칩니다.
+  2. roms와 _dsimusic 두 폴더를 기존 FAT32 카드 루트에 합칩니다. 테마 폴더는 17개입니다.
      이 두 폴더 외의 안내문과 고지는 PC에 두세요. RPI-RP2에는 복사하지 마세요.
   3. MP3나 FLAC 파일을 넣고 카드를 안전하게 제거합니다.
-  4. TWL 모드에서 roms/dsi_music.nds를 실행합니다. DSpico를 쓰면 B로 일반 재생에 들어갑니다.
+  4. DSpico나 TWiLight Menu++ 등에서 DSi(TWL) 모드로 roms/dsi_music.nds를 실행합니다.
+     DS·DS Lite와 DS 모드는 지원하지 않습니다. 실행하면 바로 파일 목록이 열립니다.
      방향키로 곡을 고르고 A로 재생합니다. START는 설정, X는 메뉴입니다.
 
 이전 버전을 쓰던 분
-  0.52의 기본 테마 14개가 모두 있으면 ROM 하나만 교체하세요.
-  _dsimusic.cfg, _dsimusic/wifi/와 수정한 테마, 음악 파일은 보존하세요.
-  Windows x64 앱은 통합판에 들어 있습니다. 펌웨어 변경은 필요 없습니다.
+  roms/dsi_music.nds를 바꾸고 새 테마 폴더 folder, soda, orbit을 _dsimusic/themes/에 복사하세요.
+  _dsimusic.cfg, _dsimusic/wifi/와 수정한 테마, 보관함 기록, 음악 파일은 보존하세요.
+  Wi-Fi 재생바와 음량을 정확하게 쓰려면 Windows 앱도 0.54로 바꾸세요. 펌웨어 변경은 필요 없습니다.
+
+PC 연결
+  Wi-Fi: 파일 목록에서 X → Y → A. USB: DSpico에서 실행했을 때만 X → Y → Y,
+  ↑↓로 방향을 고르고 A를 누른 뒤 안내가 나오면 USB 데이터 케이블을 연결합니다.
+  끝낼 때는 B를 누르고 "해제 완료"를 확인한 뒤 케이블을 뽑습니다.
 
 설치·조작·실기 확인 범위는 QuickStart.ko.md, 제작자와 고지는 CREDITS.md를 보세요.
+이 알파판은 PC와 에뮬레이터에서 시험했고 실제 DSi의 Wi-Fi 접속과 USB 청음은 확인 전입니다.
 
 English
 
-Back up the card first. Merge roms and _dsimusic into the root of a FAT32 card.
+Back up the card first. Merge roms and _dsimusic (17 theme folders) into the root of a FAT32 card.
 Keep the documentation on the PC. Do not write anything to RPI-RP2.
-Copy some MP3 or FLAC files, eject the card, and launch roms/dsi_music.nds in TWL mode.
-Press B at the DSpico prompt for normal playback. Select a track, then press A.
+Copy some MP3 or FLAC files, eject the card, and launch roms/dsi_music.nds in DSi (TWL) mode
+from a DSpico or a launcher such as TWiLight Menu++. DS, DS Lite and DS mode are unsupported.
+The file list opens right away. Select a track, then press A.
 START opens settings. X opens the menu. To switch to English on first use, press START, X, X, A.
 
-If all 14 stock themes from 0.52 are present, replace just the ROM. Keep _dsimusic.cfg,
-_dsimusic/wifi/, your custom themes and music. No firmware update is needed.
-The full ZIP contains the Windows x64 application. See QuickStart.en.md and CREDITS.md.
+Updating: replace roms/dsi_music.nds and add the folder, soda and orbit theme folders.
+Keep _dsimusic.cfg, _dsimusic/wifi/, your custom themes, library data and music.
+Update the Windows app as well for precise Wi-Fi seeking and volume. No firmware update is needed.
+
+PC link: X, Y, then A for Wi-Fi. With a DSpico only, X, Y, Y opens USB audio. Choose a direction
+with Up/Down, press A, then attach the USB data cable when prompted. Press B and wait for
+"Released. Safe to unplug." before removing the cable.
+See QuickStart.en.md and CREDITS.md. Tested on a PC and in emulation only.

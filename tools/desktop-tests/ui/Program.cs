@@ -12,9 +12,12 @@ internal static class Program
     private static string output = "";
     private static string settings = "";
     private static StudioForm form = null!;
-    private static readonly string[] skins = "crystal matte pulse tape lagoon matrix berry arcade metro stride ion pop studio prism".Split(' ');
+    private static string[] skins = [];
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
     private static T Read<T>(string name) => (T)typeof(StudioForm).GetField(name, Private)!.GetValue(form)!;
+    private static object? Call(string name, params object?[] args) =>
+        typeof(StudioForm).GetMethods(Private | BindingFlags.Public).Single(m => m.Name == name && m.GetParameters().Length == args.Length)
+            .Invoke(form, args);
     private static Preferences Prefs => Read<Preferences>("prefs");
     private static string Id => Read<ThemeBank>("bank").Current.Id;
     private static List<Hotspot> Hits => Read<List<Hotspot>>("hits");
@@ -65,8 +68,18 @@ internal static class Program
                 Check(!area.IntersectsWith(Files.Bounds), "List overlaps " + h.Key);
             }
         }
+        // A slider shares no area with another control: a press near its end
+        // would otherwise reach the wrong one. Checked on every rendered view.
+        foreach (var slider in Hits.Where(h => h.Slide != null))
+            foreach (var other in Hits.Where(h => h.Key != slider.Key))
+            {
+                var common = RectangleF.Intersect(slider.Area, other.Area);
+                Check(common.Width < .1f || common.Height < .1f,
+                      $"Slider {slider.Key} {slider.Area} overlaps {other.Key} {other.Area} in {name}");
+            }
         if (name != null) bmp.Save(Path.Combine(output, name + ".png"), ImageFormat.Png);
     }
+    private static string RowText(object row, string field) => (string)row.GetType().GetProperty(field)!.GetValue(row)!;
 
     private static StudioForm Open(TestLink link)
     {
@@ -84,23 +97,18 @@ internal static class Program
         Check(Id == "crystal" && Prefs.LastPage == Sheet.Themes, "First launch");
         Check(!Active("read.skin") && !Active("write.skin"), "No peer");
         Click("skin.lagoon");
-        Check(Id == "lagoon" && Prefs.Theme == "crystal", "Preview only");
+        Check(Id == "lagoon" && Prefs.Theme == "lagoon" && Preferences.Read(settings).Theme == "lagoon", "One click applies and saves");
         Key(Keys.Escape);
-        Check(Id == "crystal", "Esc must restore");
+        Check(Id == "lagoon", "Esc keeps the applied skin");
         Key(Keys.Right);
+        Check(Preferences.Read(settings).Theme == skins[(Array.IndexOf(skins, "lagoon") + 1) % skins.Length], "Arrow applies");
         Key(Keys.Enter);
-        Check(Preferences.Read(settings).Theme == "matte", "Enter should save");
         Click("skin.tape", true);
         Check(Preferences.Read(settings).Theme == "tape", "Double click");
-        Click("skin.berry");
-        Click("undo.skin");
-        Check(Id == "tape", "Revert");
         foreach (var id in skins)
         {
             Click("skin." + id);
-            Check(Id == id, "Preview " + id);
-            Click("save.skin");
-            Check(Preferences.Read(settings).Theme == id, "Apply " + id);
+            Check(Id == id && Preferences.Read(settings).Theme == id, "Apply " + id);
             // Capture the actual idle window after the notification and hover have cleared.
             typeof(StudioForm).GetField("messageUntil", Private)!.SetValue(ui, 0L);
             SendMessage(ui.Handle, 0x2a3, 0, 0);
@@ -117,12 +125,12 @@ internal static class Program
         GC.WaitForPendingFinalizers();
         uint after = GetGuiResources(Process.GetCurrentProcess().Handle, 0);
         Check(after <= handles + 18, $"GDI handles grew from {handles} to {after}");
-        Console.WriteLine($"PASS 28 additional changes, GDI handles {handles} -> {after}");
+        Console.WriteLine($"PASS {2 * skins.Length} additional changes, GDI handles {handles} -> {after}");
         Click("motion");
         Click("sound");
         Click("skin.berry");
         Click("nav.Music");
-        Check(!Prefs.Motion && !Prefs.Sound && Id == "prism", "Switching page discards preview");
+        Check(!Prefs.Motion && !Prefs.Sound && Id == "berry" && Preferences.Read(settings).Theme == "berry", "Skin stays applied on another page");
         Render("music-empty");
         Click("nav.Devices");
         Render("wifi");
@@ -156,7 +164,7 @@ internal static class Program
         Check(LinkMessages.English("2건 완료 · 1건 실패 · 파일 크기가 바뀌었습니다. 목록을 새로 고쳐 주세요.")
               .Contains("1 failed · The file size changed."), "English failure summary");
         ui.Close();
-        Console.WriteLine("PASS 14 skin previews, mouse/double-click, keyboard, cancel, apply, language, mini");
+        Console.WriteLine($"PASS {skins.Length} one-step skins, mouse/double-click, keyboard, language, mini");
     }
 
     private static void Caption(TestLink link)
@@ -173,7 +181,10 @@ internal static class Program
             SendMessage(ui.Handle, message, message == 0x201 ? 1 : 0, Center(key));
         void Geometry(bool mini)
         {
-            string[] names = mini ? ["mini", "_", "x"] : ["go.themes", "go.Wi-Fi", "go.USB", "lang", "mini", "_", "[]", "x"];
+            // The skin name shows only on wide windows. Left to right, no overlap.
+            string[] names = mini ? ["mini", "_", "x"] :
+                new[] { "go.themes", "layout", "scale", "go.Wi-Fi", "go.USB", "lang", "mini", "_", "[]", "x" }
+                    .Where(k => k != "go.themes" || Active(k)).ToArray();
             var controls = names.Select(key => Hits.Single(h => h.Key == key)).ToArray();
             float z = Read<float>("zoom");
             for (int i = 0; i < controls.Length; ++i)
@@ -230,10 +241,10 @@ internal static class Program
         Console.WriteLine("PASS title geometry, 2 languages, 4 sizes, cancel, maximize, mini, restore, minimize, close");
     }
 
-    private static void Transfer(TestLink link, string temp)
+    private static void Transfer(TestLink link, string temp, string? fixtures)
     {
         using var ui = Open(link);
-        Check(Id == "prism" && Prefs.English && !Prefs.Sound && !Prefs.Motion, "Restart preferences");
+        Check(Id == "berry" && Prefs.English && !Prefs.Sound && !Prefs.Motion && Prefs.Version == Preferences.Current, "Restart preferences");
         Click("lang");
         link.Connect(null);
         Render();
@@ -242,10 +253,11 @@ internal static class Program
         Render();
         Click("read.skin");
         Check(Id == "studio" && Prefs.Theme == "studio", "Mirror from DSi");
+        link.Last = "";
         Click("skin.lagoon");
+        Check(link.Last == "" && Prefs.Theme == "lagoon", "PC skin never goes to the DSi by itself");
         Click("write.skin");
-        Check(link.Last == "lagoon" && Prefs.Theme == "studio", "Independent DSi apply");
-        Click("save.skin");
+        Check(link.Last == "lagoon", "Explicit DSi apply");
         Render("linked");
         Click("nav.Receive");
         Check(Files.Items.Count == 3 && Files.Visible && link.Last == "browse/music", "Browse");
@@ -257,19 +269,22 @@ internal static class Program
         Click("receive"); Check(link.Last == "receive/2", "Receive");
         Click("transport.1"); Check(link.Last == "Toggle", "Remote playback");
         Click("mode.3"); Check(link.Last == "Louder", "Remote volume");
-        string[] paths = ["별빛.mp3", "읽을 거리.txt", "여름.png"];
-        paths = paths.Select(file => Path.Combine(temp, file)).ToArray();
-        foreach (string file in paths) File.WriteAllText(file, "fixture");
+        string? demo = fixtures == null ? null : Path.Combine(fixtures, "illustrations");
+        bool illustrated = Directory.Exists(demo);
+        string[] paths = ["여름의 시작.mp3", "여행 일기.html", "저녁 항구.png"];
+        paths = paths.Select(file => Path.Combine(illustrated ? demo! : temp, file)).ToArray();
+        if (!illustrated) foreach (string file in paths) File.WriteAllText(file, "fixture");
         ui.Import([.. paths, paths[0]], Sheet.Send);
         Render("send");
         Click("send.selected"); Check(link.Last == "auto/1", "Selected send");
         Click("send"); Check(link.Last == "auto/3", "Batch send");
-        link.Report(link.View with { Busy = true, Completed = 82, Total = 128, Transfer = "별빛.mp3", BytesPerSecond = 78490 });
+        link.Report(link.View with { Busy = true, Completed = 82, Total = 128, Transfer = Path.GetFileName(paths[0]), BytesPerSecond = 78490 });
         Render("transfer");
         Click("cancel.all");
         Check(link.Last == "cancel", "Cancel");
         link.Report(link.View with { Busy = false });
         Prefs.Export = @"C:\Music\DSi Media";
+        if (illustrated) paths[0] = Path.Combine(demo!, "여름 방학.mp4");
         ui.Import(paths, Sheet.Convert);
         Render("convert");
         foreach (var size in new[] { new Size(850, 536), new Size(1540, 968) })
@@ -286,6 +301,707 @@ internal static class Program
         Check(Read<Source>("source") == Source.Local && !Active("write.skin"), "Disconnect");
         ui.Close();
         Console.WriteLine("PASS saved settings, legacy peer, two-way skin controls, transfer queue, remote, small/large layouts");
+    }
+
+    // 0.53 settings carry over; new values start at their defaults; bad values reset alone.
+    private static void Migration(string temp)
+    {
+        string old = Path.Combine(temp, "old.json");
+        File.WriteAllText(old, """{"Theme":"tape","Sound":false,"Motion":true,"Volume":40,"English":true,"LastPage":1,"Width":1200,"Height":700,"Unknown":5}""");
+        var p = Preferences.Read(old);
+        Check(p.Version == Preferences.Current && p.Theme == "tape" && !p.Sound && p.Volume == 40 && p.English &&
+              p.LastPage == Sheet.Send && p.Width == 1200 && p.Scale == 0 && !p.Library && p.LastFolder == "", "0.53 settings");
+        File.WriteAllText(old, """{"Version":2,"Theme":"","Scale":133,"Library":true,"Width":-5,"Height":99999,"LastFolder":null}""");
+        p = Preferences.Read(old);
+        Check(p.Theme == "crystal" && p.Scale == 0 && p.Library && p.Width == 0 && p.Height == 0 && p.LastFolder == "", "Out of range values");
+        File.WriteAllText(old, """{"Version":2,"Scale":125}""");
+        Check(Preferences.Read(old).Scale == 125, "Valid scale");
+        File.WriteAllText(old, "{ broken");
+        Check(Preferences.Read(old).Theme == "crystal", "Broken file");
+        Console.WriteLine("PASS settings migration from 0.53, invalid values and broken files");
+    }
+
+    // Scale steps, Ctrl shortcuts, window growth, layout toggle and the remote sliders.
+    private static void Controls(TestLink link)
+    {
+        using var ui = Open(link);
+        float dpi = ui.DeviceDpi / 96f;
+        Check(ui.ScalePercent == 0 && !ui.LibraryLayout, "Defaults");
+        ui.SetScale(75);
+        Render("scale-75");
+        Check(Math.Abs(Read<float>("zoom") - .75f * dpi) < .01f && !ui.ScaleLimited && Preferences.Read(settings).Scale == 75, "75%");
+        Key(Keys.Control | Keys.Oemplus);
+        Check(ui.ScalePercent == 90, "Ctrl + steps up");
+        Key(Keys.Control | Keys.OemMinus); Key(Keys.Control | Keys.OemMinus);
+        Check(ui.ScalePercent == 75, "Ctrl - steps down and stops");
+        ui.ClientSize = new Size(1060, 660);
+        ui.SetScale(150);
+        Render("scale-150");
+        var area = Screen.FromControl(ui).WorkingArea;
+        // Borderless window: the outer size is the client size.
+        bool roomy = area.Width >= (int)(884 * 1.5f * dpi) + 2 && area.Height >= (int)(562 * 1.5f * dpi) + 2;
+        Check(roomy ? ui.EffectiveScalePercent == 150 && !ui.ScaleLimited : ui.ScaleLimited, $"150% grows or reports the limit {ui.ClientSize}");
+        ui.MinimumSize = Size.Empty;
+        ui.ClientSize = new Size(900, 560);
+        Render("scale-limited");
+        Check(ui.ScaleLimited && ui.EffectiveScalePercent < 150, "Small window limits the scale");
+        Key(Keys.Control | Keys.D0);
+        Check(ui.ScalePercent == 0 && !ui.ScaleLimited && Preferences.Read(settings).Scale == 0, "Ctrl 0 = Auto");
+        Check(Throws<ArgumentOutOfRangeException>(() => ui.SetScale(80)), "Unknown scale");
+        ui.ClientSize = new Size(1060, 660);
+        Key(Keys.Control | Keys.L);
+        Check(ui.LibraryLayout && Preferences.Read(settings).Library, "Library layout saved");
+        Render("layout-library");
+        Click("mini");
+        Check(!ui.LibraryLayout, "Mini has no library layout");
+        ui.SetScale(125);
+        Check(ui.Size.Width >= (int)(320 * 1.25f * dpi) - 2 || ui.ScaleLimited || ui.Size.Width == Screen.FromControl(ui).WorkingArea.Width,
+              "Mini follows the scale " + ui.Size);
+        ui.SetScale(0);
+        ui.ToggleLayout();
+        Check(!Read<bool>("mini") && !ui.LibraryLayout && !Preferences.Read(settings).Library, "Toggle from mini");
+        ui.ClientSize = new Size(1060, 660);
+        Render();
+        Console.WriteLine("PASS scale Auto/75-150 %, Ctrl +/-/0, window growth, limit, layout toggle and mini");
+
+        // Remote sliders: the pointer value shows at once; the DSi sees one value
+        // per interval and the final value on release, never one per mouse move.
+        link.Connect("crystal");
+        Render();
+        Check(Read<Source>("source") == Source.Wifi && ui.CanSeek && ui.CanVolume, "Remote source");
+        Check(Math.Abs(ui.DisplayProgress - 83000 / 248000d) < 1e-6 && Math.Abs(ui.DisplayVolume - 35 / 41d) < 1e-6, "Remote display");
+        link.Seeks.Clear();
+        var timer = Stopwatch.StartNew();
+        for (int i = 0; i <= 60; i++) ui.SliderSeek(i / 60d);
+        bool quick = timer.ElapsedMilliseconds < StudioForm.RemoteInterval;
+        Check(ui.DisplayProgress == 1 && (!quick || link.Seeks.Count == 1), $"Throttled seeks {link.Seeks.Count}");
+        Thread.Sleep(StudioForm.RemoteInterval + 20);
+        ui.SliderSeek(.5);
+        Check(link.Seeks[^1] == (uint)Math.Round(.5 * 247999), "Seek after the interval");
+        ui.SliderSeek(.25);
+        int before = link.Seeks.Count;
+        Call("FinishSlide");
+        Check(link.Seeks.Count == before + 1 && link.Seeks[^1] == (uint)Math.Round(.25 * 247999), "Final value on release");
+        Check(Math.Abs(ui.DisplayProgress - .25) < .001, "Hold the released value");
+        link.Volumes.Clear();
+        link.Report(link.View with { Volume = LinkView.Mute });
+        Check(ui.DisplayMuted && ui.DisplayVolume == 0, "DSi mute");
+        ui.SliderVolume(.5);
+        Call("FinishSlide");
+        Check(link.Volumes.Count >= 1 && link.Volumes[^1] == StudioForm.RemoteDecibels(.5) && link.Volumes[^1] > LinkView.Mute && !ui.DisplayMuted,
+              "Volume slider unmutes the DSi");
+        Check(StudioForm.RemoteDecibels(0) == LinkView.Mute && StudioForm.RemoteDecibels(1) == 0 &&
+              StudioForm.RemoteRatio(-41) == 0 && StudioForm.RemoteRatio(0) == 1, "dB mapping");
+        link.Report(link.View with { Busy = true });
+        Check(!ui.CanSeek && !ui.CanVolume, "No slider during a transfer");
+        int count = link.Seeks.Count;
+        ui.SliderSeek(.9);
+        Check(link.Seeks.Count == count, "Ignored during a transfer");
+        link.Report(link.View with { Busy = false });
+        link.Stop();
+        Render();
+        Check(Read<Source>("source") == Source.Local && !ui.CanSeek, "Local without a song");
+        bool mutedBefore = true;
+        typeof(StudioForm).GetField("muted", Private)!.SetValue(ui, mutedBefore);
+        ui.SliderVolume(.4);
+        Call("FinishSlide");
+        Check(Prefs.Volume == 40 && !Read<bool>("muted") && Preferences.Read(settings).Volume == 40, "Local volume unmutes and saves");
+        ui.Close();
+        Console.WriteLine("PASS remote seek/volume throttle, final value, hold, mute release, transfer lock, local volume");
+    }
+
+    private static bool Throws<E>(Action action) where E : Exception
+    {
+        try { action(); return false; }
+        catch (E) { return true; }
+        catch (TargetInvocationException e) when (e.InnerException is E) { return true; }
+    }
+
+    // Library search, folder import, playlists, sending a selection and restart.
+    private static void Library(TestLink link, string temp)
+    {
+        string root = Path.Combine(temp, "라이브러리");
+        string album = Path.Combine(root, "여름 앨범");
+        string hidden = Path.Combine(root, "숨김");
+        Directory.CreateDirectory(album);
+        Directory.CreateDirectory(hidden);
+        new DirectoryInfo(hidden).Attributes |= FileAttributes.Hidden;
+        string[] names = ["10 Ocean.mp3", "2 바다.flac", "1 Intro.MP3", "notes.txt"];
+        foreach (var n in names) File.WriteAllText(Path.Combine(album, n), "fixture");
+        File.WriteAllText(Path.Combine(hidden, "secret.mp3"), "fixture");
+        File.WriteAllText(Path.Combine(root, "single.flac"), "fixture");
+        var found = StudioForm.AudioBelow(root);
+        Check(found.Length == 4 && found.All(f => !f.Contains("숨김")), "Folder scan " + string.Join(", ", found));
+        Check(Path.GetFileName(found[1]) == "1 Intro.MP3" && Path.GetFileName(found[2]) == "2 바다.flac" &&
+              Path.GetFileName(found[3]) == "10 Ocean.mp3", "Natural order " + string.Join(", ", found.Select(Path.GetFileName)));
+
+        using (var ui = Open(link))
+        {
+            var scan = ui.ImportFolder(root);
+            WaitFor(() => scan.IsCompleted, "Folder import");
+            Render("library");
+            Check(Prefs.LastPage == Sheet.Music && Files.Items.Count == 4, $"Imported folder {Prefs.LastPage} {Files.Items.Count} {Read<string>("status")}");
+            ui.Import([album], Sheet.Music);
+            Check(ui.UseWaitCursor, "A dropped folder is read on a worker");
+            WaitFor(() => !ui.UseWaitCursor, "Dropped folder");
+            Check(Files.Items.Count == 4, "Dropped folder adds no duplicates");
+            Call("SetMusicFilter", "바다");
+            Check(ui.MusicFilter == "바다" && Files.Items.Count == 1, "Search by name");
+            Call("SetMusicFilter", "여름 OCEAN");
+            Check(Files.Items.Count == 1, "All terms, any case, folder name");
+            Key(Keys.Escape);
+            Check(ui.MusicFilter == "" && Files.Items.Count == 4, "Esc clears the search");
+            Call("SetMusicFilter", "flac");
+            Check(Files.Items.Count == 2, "Format");
+            ui.ClearSearch();
+
+            string list = Path.Combine(temp, "목록", "여름.m3u8");
+            Directory.CreateDirectory(Path.GetDirectoryName(list)!);
+            StudioForm.WritePlaylist(list, found.Take(3));
+            string text = File.ReadAllText(list);
+            Check(text.StartsWith("#EXTM3U") && text.Contains(@"..\라이브러리\여름 앨범\1 Intro.MP3") && !text.Contains(root), "Relative M3U8");
+            File.AppendAllText(list, "missing.mp3\r\nhttp://example.invalid/stream.mp3\r\n" + new Uri(found[3]).AbsoluteUri + "\r\n");
+            var (songs, missing) = StudioForm.ReadPlaylist(list);
+            Check(songs.Length == 4 && missing == 2 && songs[3] == found[3], "Read M3U8 " + songs.Length + "/" + missing);
+            string legacy = Path.Combine(temp, "목록", "old.m3u");
+            System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+            File.WriteAllBytes(legacy, System.Text.Encoding.GetEncoding(949).GetBytes(@"..\라이브러리\여름 앨범\2 바다.flac" + "\r\n"));
+            if (System.Globalization.CultureInfo.CurrentCulture.TextInfo.ANSICodePage == 949)
+                Check(StudioForm.ReadPlaylist(legacy).Songs.Length == 1, "CP949 M3U");
+            // A song beside the playlist whose name starts with # or a space.
+            string sharp = Path.Combine(temp, "목록", "#1 hits.mp3"), spaced = Path.Combine(temp, "목록", " lead.flac");
+            File.WriteAllText(sharp, "fixture");
+            File.WriteAllText(spaced, "fixture");
+            string beside = Path.Combine(temp, "목록", "옆.m3u8");
+            StudioForm.WritePlaylist(beside, [sharp, spaced]);
+            var back = StudioForm.ReadPlaylist(beside);
+            Check(back.Missing == 0 && back.Songs.SequenceEqual([sharp, spaced]),
+                  "Names that start with # or a space: " + string.Join(" | ", back.Songs));
+            Files.ClearSelected();
+            var opened = (Task)Call("OpenPlaylist", list)!;
+            WaitFor(() => opened.IsCompleted, "Open playlist");
+            Check(Files.SelectedItems.Count == 4 && Files.Items.Count == 4, "Playlist selects its songs");
+
+            // Without a connection the selection waits on the Send page.
+            Files.ClearSelected();
+            Files.SetSelected(0, true); Files.SetSelected(1, true);
+            link.Last = "";
+            ui.SendSelection();
+            Check(link.Last == "" && Prefs.LastPage == Sheet.Send && Files.Items.Count == 2, "Queued without a connection");
+            link.Connect(null);
+            Click("nav.Music");
+            Files.ClearSelected();
+            Files.SetSelected(2, true);
+            ui.SendSelection();
+            Check(link.Last == "music/1", "Send selection over Wi-Fi " + link.Last);
+            link.Stop();
+            Files.SetSelected(3, true);
+            Call("RemoveSelected");
+            Check(File.Exists(found[0]) && File.Exists(found[3]) && Files.Items.Count == 2, "Delete removes list entries, never files");
+            ui.Close();
+        }
+        string library = Path.Combine(Path.GetDirectoryName(settings)!, "library.m3u8");
+        Check(File.Exists(library), "Library saved");
+        Restart(link, library, found);
+        using (var ui = Open(link))
+        {
+            Click("nav.Music");
+            Check(Files.Items.Count == 2, "Library restored after restart");
+            Tags(ui, temp);
+            ui.Close();
+        }
+        LargeRestart(link, Path.Combine(temp, "5000"));
+        File.Delete(library);
+        Console.WriteLine("PASS folder import, natural order, hidden skip, search, M3U8/M3U, send selection, restart");
+    }
+
+    // The saved library across restarts: a song on a drive that isn't connected,
+    // a file larger than a hand-written playlist, a file that can't be read, and
+    // saving soon after a change instead of only on exit.
+    private static void Restart(TestLink link, string library, string[] found)
+    {
+        string away = found[1] + ".away";
+        File.Move(found[1], away);
+        File.WriteAllText(library, "#" + new string('x', 5 << 20) + "\r\n" + File.ReadAllText(library));
+        using (var ui = Open(link))
+        {
+            Click("nav.Music");
+            Check(Files.Items.Count == 2, $"A song that is away now stays in the library ({Files.Items.Count} of 2)");
+            ui.Import([found[3]], Sheet.Music);
+            Check(Files.Items.Count == 3, "Added beside the song that is away");
+            WaitFor(() => File.ReadAllText(library).Contains("10 Ocean"), "Library saved soon after a change");
+            Check(File.ReadAllText(library).Contains("1 Intro"), "The song that is away was dropped from the saved library");
+            WaitFor(() => !ui.TagsPending, "Tags after restart");
+            var sizes = Files.Items.Cast<object>().Select(r => RowText(r, "Size")).ToArray();
+            Check(sizes.Count(t => t == "—") == 1 && sizes.All(t => t.Length > 0), "Sizes from the worker: " + string.Join(" | ", sizes));
+            ui.Close();
+        }
+        File.Move(away, found[1]);
+        using (var ui = Open(link))
+        {
+            Click("nav.Music");
+            Check(Files.Items.Count == 3, "Library after the drive returned");
+            Files.ClearSelected();
+            Files.SelectedIndex = 2;
+            Call("RemoveSelected");
+            ui.Close();
+        }
+        // A library that can't be read at start is kept beside the new one.
+        string before = File.ReadAllText(library);
+        var locked = File.Open(library, FileMode.Open, FileAccess.Read, FileShare.None);
+        using (var ui = Open(link))
+        {
+            locked.Dispose();
+            Click("nav.Music");
+            Check(Files.Items.Count == 0, "Unreadable library");
+            ui.Import([found[3]], Sheet.Music);
+            WaitFor(() => File.Exists(library + ".unread"), "Unread library kept");
+            Check(File.ReadAllText(library + ".unread") == before, "Unread library content");
+            ui.Close();
+        }
+        File.Move(library + ".unread", library, true);
+        Console.WriteLine("PASS library restart: absent song kept, large file, unreadable file kept, saved after a change, sizes");
+    }
+
+    // Start with 5000 saved songs sorted by title: the list is there at once,
+    // the window stays responsive while tags arrive, and the selection follows
+    // its song through the final re-sort.
+    private static void LargeRestart(TestLink link, string big)
+    {
+        var watch = Stopwatch.StartNew();
+        using var ui = Open(link);
+        long opened = watch.ElapsedMilliseconds;
+        Check(Prefs.LastPage == Sheet.Music && Files.Items.Count == StudioForm.MusicLimit && ui.MusicSort == 1,
+              $"5000 songs restored {Files.Items.Count} sort {ui.MusicSort}");
+        Files.ClearSelected();
+        Files.SelectedIndex = 1234;
+        string chosen = RowText(Files.SelectedItem!, "Path");
+        long longest = 0, last = watch.ElapsedMilliseconds;
+        while (ui.TagsPending && watch.Elapsed.TotalSeconds < 120)
+        {
+            Application.DoEvents();
+            long now = watch.ElapsedMilliseconds;
+            longest = Math.Max(longest, now - last);
+            last = now;
+            Thread.Sleep(5);
+        }
+        Application.DoEvents();
+        Check(!ui.TagsPending && longest < 400, $"Window blocked for {longest} ms while reading tags after a restart");
+        Check(Files.SelectedItems.Count == 1 && RowText(Files.SelectedItem!, "Path") == chosen, "Selection follows its song through the re-sort");
+        Check(ui.TrackInfo(Path.Combine(big, "0050.mp3")).Title == "곡 50" &&
+              RowText(Files.Items[0], "Path") == Path.Combine(big, "0001.mp3"), "Sorted by title after the tags: " + RowText(Files.Items[0], "Path"));
+        Check(Files.Items.Cast<object>().All(r => RowText(r, "Size").Length > 0), "Sizes filled in by the worker");
+        // Typing in the search box refills the list for every key.
+        watch.Restart();
+        foreach (string text in new[] { "곡", "곡 4", "곡 45", "" }) Call("SetMusicFilter", text);
+        long typed = watch.ElapsedMilliseconds;
+        Check(Files.Items.Count == StudioForm.MusicLimit && typed < 1500, $"Four searches over 5000 songs took {typed} ms");
+        Console.WriteLine($"PASS restart with 5000 songs: window in {opened} ms, longest gap {longest} ms, selection kept, four searches {typed} ms");
+        ui.SortMusic(0);
+        Call("SelectAllRows");
+        Call("RemoveSelected");
+        Key(Keys.F6);
+        ui.Close();
+    }
+
+    private static nint Param(Point p) => (p.X & 0xffff) | ((p.Y & 0xffff) << 16);
+    // A point on a hotspot; fractions below 0 or above 1 lie beyond its ends.
+    private static Point On(string key, float fraction)
+    {
+        var h = Hits.FirstOrDefault(x => x.Key == key);
+        Check(h.Key != null, "Missing slider " + key + " / " + string.Join(", ", Hits.Select(x => x.Key)));
+        float z = Read<float>("zoom");
+        return new((int)Math.Round((h.Area.X + h.Area.Width * fraction) * z), (int)((h.Area.Y + h.Area.Height * .5f) * z));
+    }
+    // Press, move and release with real window messages and pixel coordinates.
+    // After every step the slider must show the pointer, clamped to its ends.
+    private static void Drag(string key, Func<double> shown, params float[] path)
+    {
+        var form0 = form;
+        for (int i = 0; i < path.Length; i++)
+        {
+            var p = On(key, path[i]);
+            int message = i == 0 ? 0x201 : i == path.Length - 1 ? 0x202 : 0x200;
+            SendMessage(form0.Handle, message, message == 0x202 ? 0 : 1, Param(p));
+            Application.DoEvents();
+            double want = Math.Clamp(path[i], 0, 1);
+            if (message != 0x202)
+            {
+                Check(Read<string>("held") == key, $"{key} lost the pointer at {path[i]}");
+                Check(Math.Abs(shown() - want) < .02, $"{key} shows {shown():0.000}, pointer {want:0.000}");
+            }
+        }
+        Check(Read<string?>("held") == null && Read<double?>("dragSeek") == null && Read<double?>("dragVolume") == null,
+              "Release ends the drag " + key);
+        Render();
+    }
+
+    // Both layouts with the real Windows player: layout switch by click, scale by
+    // keyboard and menu, then seek, seek.top and volume by pointer drags.
+    private static void Pointer(TestLink link, string fixtures)
+    {
+        using var ui = Open(link);
+        var mp3 = Path.Combine(fixtures, "track.mp3");
+        ui.Import([mp3], Sheet.Music);
+        Render(); // the saved page may be another one; hit areas follow the paint
+        Files.ClearSelected();
+        Files.SelectedIndex = 0;
+        Click("music.play");
+        WaitFor(() => !Read<bool>("loading") && Read<bool>("playing"), "Open for drag tests");
+        var player = Read<System.Windows.Media.MediaPlayer>("player");
+        double total = player.NaturalDuration.TimeSpan.TotalSeconds;
+        foreach (bool library in new[] { false, true })
+        {
+            if (ui.LibraryLayout != library) Click("layout");
+            Check(ui.LibraryLayout == library && Preferences.Read(settings).Library == library, "Layout by click");
+            Render(library ? "drag-library" : "drag-ds");
+            Drag("seek", () => ui.DisplayProgress, .2f, .7f, -3f, 1.6f, .55f, .55f);
+            Check(Read<bool>("playing") && !Read<bool>("scrubbing"), "Playback resumes after the drag");
+            WaitFor(() => Math.Abs(player.Position.TotalSeconds - .55 * total) < 2.5, "Seek by drag " + player.Position);
+            if (!library)
+            {
+                Drag("seek.top", () => ui.DisplayProgress, .3f, .1f, .35f, .35f);
+                WaitFor(() => Math.Abs(player.Position.TotalSeconds - .35 * total) < 2.5, "Top seek " + player.Position);
+            }
+            typeof(StudioForm).GetField("muted", Private)!.SetValue(ui, true);
+            Drag("volume", () => ui.DisplayVolume, .5f, -1f, 2f, .8f, .8f);
+            Check(Math.Abs(Prefs.Volume - 80) <= 1 && !Read<bool>("muted") && Math.Abs(player.Volume - Prefs.Volume / 100.0) < 1e-6 &&
+                  Preferences.Read(settings).Volume == Prefs.Volume, $"Volume by drag {Prefs.Volume}");
+            // Scale: keyboard and the title menu. The drag must still hit the same fractions.
+            Key(Keys.Control | Keys.Oemplus);
+            int stepped = ui.ScalePercent;
+            Check(stepped > 0, "Ctrl + from Auto");
+            Click("scale");
+            var menu = Read<ContextMenuStrip>("menu");
+            Check(menu.Items.Count == 1 + StudioForm.ScaleSteps.Length && menu.Items[0].Text is "자동" or "Auto", "Scale menu");
+            menu.Items[1 + Array.IndexOf(StudioForm.ScaleSteps, 90)].PerformClick();
+            menu.Close();
+            Render(library ? "drag-library-90" : "drag-ds-90");
+            Check(ui.ScalePercent == 90 && Preferences.Read(settings).Scale == 90, "Scale from the menu");
+            Drag("seek", () => ui.DisplayProgress, .4f, .45f);
+            Key(Keys.Control | Keys.D0);
+            Check(ui.ScalePercent == 0, "Back to Auto");
+        }
+        // A seek drag on one song never seeks the song that replaces it.
+        var flac = Path.Combine(fixtures, "track.flac");
+        SendMessage(ui.Handle, 0x201, 1, Param(On("seek", .2f)));
+        Application.DoEvents();
+        Check(Read<string>("held") == "seek" && Read<bool>("scrubbing"), "Local seek drag");
+        Call("PlayLocal", flac);
+        WaitFor(() => !Read<bool>("loading") && Read<bool>("playing"), "Second song");
+        SendMessage(ui.Handle, 0x200, 1, Param(On("seek", .9f)));
+        Application.DoEvents();
+        SendMessage(ui.Handle, 0x202, 0, Param(On("seek", .9f)));
+        Application.DoEvents();
+        var second = Read<System.Windows.Media.MediaPlayer>("player");
+        Check(Read<string?>("held") == null && !Read<bool>("scrubbing") && second.Position.TotalSeconds < 10,
+              $"A seek drag moved to the next song {second.Position}");
+        Click("transport.1");
+        Click("layout");
+        Check(!ui.LibraryLayout, "DS layout again");
+        Key(Keys.F6);
+        ui.Close();
+        File.Delete(Path.Combine(Path.GetDirectoryName(settings)!, "library.m3u8"));
+        Console.WriteLine("PASS layout clicks, scale keys and menu, seek/seek.top/volume pointer drags in both layouts");
+    }
+
+    // Wi-Fi sliders by pointer: one value per interval while moving, the last on release.
+    private static void RemoteDrag(TestLink link)
+    {
+        using var ui = Open(link);
+        link.Connect("crystal");
+        Render();
+        foreach (bool library in new[] { false, true })
+        {
+            if (ui.LibraryLayout != library) Click("layout");
+            link.Seeks.Clear();
+            link.Volumes.Clear();
+            var timer = Stopwatch.StartNew();
+            Drag("seek", () => ui.DisplayProgress, .1f, .2f, .3f, .4f, .5f, .6f, .7f, .8f, .9f, .25f, .25f);
+            long elapsed = timer.ElapsedMilliseconds;
+            Check(link.Seeks.Count >= 2 && link.Seeks.Count <= 3 + elapsed / StudioForm.RemoteInterval, $"Seeks {link.Seeks.Count} in {elapsed} ms");
+            Check(Math.Abs(link.Seeks[^1] - .25 * 247999) < 248000 * .02, "Final seek " + link.Seeks[^1]);
+            Check(Math.Abs(ui.DisplayProgress - .25) < .02, "Released value stays visible");
+            if (!library)
+            {
+                Drag("seek.top", () => ui.DisplayProgress, .6f, .65f);
+                Check(Math.Abs(link.Seeks[^1] - .65 * 247999) < 248000 * .02, "Top seek on DSi " + string.Join(",", link.Seeks));
+            }
+            link.Report(link.View with { Volume = LinkView.Mute });
+            Render();
+            Drag("volume", () => ui.DisplayVolume, .3f, .9f, .6f, .6f);
+            Check(link.Volumes.Count >= 1 && Math.Abs(link.Volumes[^1] - StudioForm.RemoteDecibels(.6)) <= 1 && !ui.DisplayMuted,
+                  "Volume drag unmutes the DSi " + string.Join(",", link.Volumes));
+            Render(library ? "remote-library" : "remote-ds");
+        }
+        Click("layout");
+        link.Stop();
+        ui.Close();
+        Console.WriteLine("PASS Wi-Fi seek/seek.top/volume pointer drags, throttle, final value, unmute in both layouts");
+    }
+
+    // A drag stays with the source, the DSi and the song it began on. Real
+    // pointer messages: the button is still down when the other side changes.
+    private static void StaleDrag(TestLink link)
+    {
+        using var ui = Open(link);
+        void Pointer(int message, string key, float fraction)
+        {
+            SendMessage(ui.Handle, message, message == 0x202 ? 0 : 1, Param(On(key, fraction)));
+            Application.DoEvents();
+        }
+        string? Held() => (string?)typeof(StudioForm).GetField("held", Private)!.GetValue(ui);
+        link.Connect("crystal");
+        Render();
+        // 1. DSi volume drag, then the connection is lost: the PC volume must not move.
+        int local = Prefs.Volume;
+        link.Volumes.Clear();
+        Pointer(0x201, "volume", .9f);
+        Check(Held() == "volume" && link.Volumes.Count == 1, "DSi volume drag");
+        link.Stop();
+        Application.DoEvents();
+        Check(Read<Source>("source") == Source.Local && Held() == null && Read<double?>("dragVolume") == null,
+              "A lost connection ends the drag");
+        Pointer(0x200, "volume", .1f);
+        Pointer(0x202, "volume", .1f);
+        Check(Prefs.Volume == local && Preferences.Read(settings).Volume == local,
+              $"A DSi volume drag changed the PC volume {local} -> {Prefs.Volume}");
+        // 2. PC volume drag, then a DSi connects: its volume must not move.
+        Render();
+        Pointer(0x201, "volume", .5f);
+        Check(Math.Abs(Prefs.Volume - 50) <= 1 && Held() == "volume", "PC volume drag");
+        link.Volumes.Clear();
+        link.Connect("crystal");
+        Application.DoEvents();
+        Check(Read<Source>("source") == Source.Wifi && Held() == null, "A new connection ends the PC drag");
+        Pointer(0x200, "volume", .2f);
+        Pointer(0x202, "volume", .2f);
+        Check(link.Volumes.Count == 0, "A PC volume drag reached the DSi: " + string.Join(",", link.Volumes));
+        // 3. DSi seek drag, then the DSi starts the next song.
+        Render();
+        link.Seeks.Clear();
+        Pointer(0x201, "seek", .3f);
+        int sent = link.Seeks.Count;
+        Check(sent == 1 && Held() == "seek", "DSi seek drag");
+        link.Report(link.View with { Track = "다음 곡", PositionMs = 2000, DurationMs = 100000 });
+        Application.DoEvents();
+        Check(Held() == null && Math.Abs(ui.DisplayProgress - .02) < .001, $"A new song ends the seek drag {ui.DisplayProgress:0.000}");
+        Thread.Sleep(StudioForm.RemoteInterval + 20);
+        Pointer(0x200, "seek", .8f);
+        Pointer(0x202, "seek", .8f);
+        Check(link.Seeks.Count == sent, "A seek for the previous song reached the next one: " + string.Join(",", link.Seeks));
+        // 4. A released position is not shown over another song.
+        Render();
+        Pointer(0x201, "seek", .5f);
+        Pointer(0x202, "seek", .5f);
+        Check(Math.Abs(link.Seeks[^1] - .5 * 99999) < 2000, "Seek on the new song " + link.Seeks[^1]);
+        link.Report(link.View with { PositionMs = 1000 });
+        Check(Math.Abs(ui.DisplayProgress - .5) < .02, "Released value held until the DSi confirms it");
+        link.Report(link.View with { Track = "셋째 곡", PositionMs = 0 });
+        Check(ui.DisplayProgress == 0, $"A held position was shown over another song {ui.DisplayProgress:0.000}");
+        // 5. A volume drag is for the DSi, not for one song.
+        Render();
+        link.Volumes.Clear();
+        Pointer(0x201, "volume", .3f);
+        link.Report(link.View with { Track = "넷째 곡" });
+        Thread.Sleep(StudioForm.RemoteInterval + 20);
+        Pointer(0x200, "volume", .7f);
+        Check(Held() == "volume", "A volume drag continues over a song change");
+        Pointer(0x202, "volume", .7f);
+        Check(Math.Abs(link.Volumes[^1] - StudioForm.RemoteDecibels(.7)) <= 1, "Volume after the song change " + string.Join(",", link.Volumes));
+        // 6. Another DSi: the held volume of the first one is gone.
+        link.Report(link.View with { Peer = "192.168.0.9", Volume = -30 });
+        Check(Math.Abs(ui.DisplayVolume - StudioForm.RemoteRatio(-30)) < 1e-6, "A held volume was shown for another DSi");
+        link.Stop();
+        ui.Close();
+        Console.WriteLine("PASS drags end with their connection, source or song; nothing reaches the other side");
+    }
+
+    // An MP3 with an ID3v2.3 tag (UTF-8 text frames) and no audio.
+    private static void Tagged(string path, string title, string artist, string album)
+    {
+        var body = new List<byte>();
+        foreach (var (id, text) in new[] { ("TIT2", title), ("TPE1", artist), ("TALB", album) })
+        {
+            byte[] data = [3, .. System.Text.Encoding.UTF8.GetBytes(text)];
+            body.AddRange(System.Text.Encoding.ASCII.GetBytes(id));
+            body.AddRange([(byte)(data.Length >> 24), (byte)(data.Length >> 16), (byte)(data.Length >> 8), (byte)data.Length, 0, 0]);
+            body.AddRange(data);
+        }
+        body.AddRange(new byte[32]);
+        int n = body.Count;
+        byte[] header = [(byte)'I', (byte)'D', (byte)'3', 3, 0, 0, (byte)(n >> 21 & 127), (byte)(n >> 14 & 127), (byte)(n >> 7 & 127), (byte)(n & 127)];
+        File.WriteAllBytes(path, [.. header, .. body, .. new byte[64]]);
+    }
+
+    // Tags for the library columns and sorting; 5000 songs without blocking the window.
+    private static void Tags(StudioForm ui, string temp)
+    {
+        Call("SelectAllRows");
+        Call("RemoveSelected");
+        string folder = Path.Combine(temp, "태그");
+        Directory.CreateDirectory(folder);
+        Tagged(Path.Combine(folder, "a.mp3"), "Zebra", "가수B", "Album 2");
+        Tagged(Path.Combine(folder, "b.mp3"), "apple", "가수A", "Album 1");
+        File.WriteAllText(Path.Combine(folder, "c.mp3"), "no tag");
+        var scan = ui.ImportFolder(folder);
+        WaitFor(() => scan.IsCompleted && !ui.TagsPending, "Tag index");
+        Check(ui.TrackInfo(Path.Combine(folder, "a.mp3")) == ("Zebra", "가수B", "Album 2") &&
+              ui.TrackInfo(Path.Combine(folder, "c.mp3")) == ("c", "", ""), "TrackInfo " + ui.TrackInfo(Path.Combine(folder, "a.mp3")));
+        string Order() => string.Join(" ", Files.Items.Cast<object>().Select(r => Path.GetFileNameWithoutExtension((string)r.GetType().GetProperty("Path")!.GetValue(r)!)));
+        Check(Order() == "a b c", "Library order " + Order());
+        ui.SortMusic(1);
+        Check(ui.MusicSort == 1 && !ui.MusicDescending && Order() == "b c a", "Title " + Order());
+        ui.SortMusic(1);
+        Check(ui.MusicDescending && Order() == "a c b" && Preferences.Read(settings).Descending, "Title descending " + Order());
+        ui.SortMusic(2);
+        Check(!ui.MusicDescending && Order() == "b a c", "Artist, untagged last " + Order());
+        ui.SortMusic(3);
+        Check(Order() == "b a c" && Preferences.Read(settings).Sort == 3, "Album " + Order());
+        Call("SetMusicFilter", "가수A");
+        Check(Order() == "b", "Search by tag");
+        ui.ClearSearch();
+        ui.SortMusic(0);
+        Check(Order() == "a b c" && Preferences.Read(settings).Sort == 0, "Back to library order");
+        Check(Throws<ArgumentOutOfRangeException>(() => ui.SortMusic(4)), "Unknown sort");
+        Call("SelectAllRows");
+        Call("RemoveSelected");
+
+        string big = Path.Combine(temp, "5000");
+        Directory.CreateDirectory(big);
+        for (int i = 0; i < StudioForm.MusicLimit; i++)
+            if (i % 50 == 0) Tagged(Path.Combine(big, $"{i:0000}.mp3"), "곡 " + i, "가수 " + i % 7, "앨범");
+            else File.WriteAllBytes(Path.Combine(big, $"{i:0000}.mp3"), [0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0, 0, 0, 0]);
+        ui.SortMusic(1);
+        var timer = Stopwatch.StartNew();
+        scan = ui.ImportFolder(big);
+        // The one step that fills the list is timed apart from the gaps while
+        // the worker reads tags, where every batch must stay short.
+        long longest = 0, last = 0, filling = -1;
+        while ((!scan.IsCompleted || ui.TagsPending) && timer.Elapsed.TotalSeconds < 120)
+        {
+            bool before = scan.IsCompleted;
+            Application.DoEvents();
+            long now = timer.ElapsedMilliseconds;
+            if (!before && scan.IsCompleted) filling = now - last;
+            else if (before) longest = Math.Max(longest, now - last);
+            last = now;
+            Thread.Sleep(5);
+        }
+        Check(!ui.TagsPending && Files.Items.Count == StudioForm.MusicLimit, $"5000 songs {Files.Items.Count}");
+        Check(filling < 1000, $"Filling the list took {filling} ms");
+        Check(longest < 400, $"Window blocked for {longest} ms while reading tags");
+        Check(ui.TrackInfo(Path.Combine(big, "0050.mp3")).Title == "곡 50", "Tag in a large library");
+        Console.WriteLine($"PASS tags, sort by title/artist/album both ways, 5000 songs in {timer.ElapsedMilliseconds} ms, list filled in {filling} ms, longest gap while reading {longest} ms");
+        // The 5000 songs and the title order stay for LargeRestart.
+    }
+
+    // Captures for the gallery: practical layout, USB boot there, and a search.
+    // With the fixtures of scripts/test_desktop.py the list holds real MP3
+    // files and one of them plays (muted) with its cover and a position.
+    private static void Captures(TestLink link, string temp, string? fixtures)
+    {
+        using var ui = Open(link);
+        string folder = Path.Combine(temp, "캡처 음악");
+        Directory.CreateDirectory(folder);
+        // Invented titles, artists and albums: no real recordings or names.
+        // scripts/test_desktop.py makes the same six as audio files.
+        (string File, string Title, string Artist, string Album)[] songs =
+        [
+            ("01 summer.mp3", "여름의 시작", "파란 오후", "작은 라디오 2008"),
+            ("02 blue.mp3", "Blue Hour", "Paper Lantern", "Night Bus"),
+            ("03 sea.mp3", "바다 위의 라디오", "파란 오후", "작은 라디오 2008"),
+            ("04 drive.mp3", "Night Drive", "Paper Lantern", "Night Bus"),
+            ("05 rain.mp3", "빗소리 정류장", "모래시계", "창가의 오후"),
+            ("06 stars.mp3", "Starlit Arcade", "Pixel Garden", "8-Bit Holiday")
+        ];
+        string? real = fixtures == null ? null : Path.Combine(fixtures, "gallery");
+        bool audio = real != null && songs.All(t => File.Exists(Path.Combine(real, t.File)));
+        if (audio) folder = real!;
+        else foreach (var t in songs) Tagged(Path.Combine(folder, t.File), t.Title, t.Artist, t.Album);
+        var scan = ui.ImportFolder(folder);
+        WaitFor(() => scan.IsCompleted && !ui.TagsPending, "Capture tags");
+        Check(Files.Items.Count == songs.Length && ui.TrackInfo(Path.Combine(folder, songs[2].File)) == (songs[2].Title, songs[2].Artist, songs[2].Album),
+              "Capture songs " + Files.Items.Count);
+        if (!ui.LibraryLayout) Click("layout");
+        Files.ClearSelected();
+        Files.SelectedIndex = 2;
+        // The same views in English for the English guide. Korean afterwards.
+        void Idle()
+        {
+            typeof(StudioForm).GetField("messageUntil", Private)!.SetValue(ui, 0L);
+            SendMessage(ui.Handle, 0x2a3, 0, 0);
+        }
+        void English(string name, Action? arrange = null)
+        {
+            Click("lang");
+            Check(Prefs.English, "English for " + name);
+            arrange?.Invoke();
+            Idle();
+            Render(name);
+            Click("lang");
+            Check(!Prefs.English && !Preferences.Read(settings).English, "Korean again after " + name);
+        }
+        ui.SortMusic(2);
+        Render("library-sorted");
+        ui.SortMusic(0);
+        Click("nav.Devices");
+        if (Active("device.usb")) Click("device.usb");
+        typeof(StudioForm).GetField("attached", Private)!.SetValue(ui, DSiMusic.UsbPresence.Boot);
+        Render("library-usb-boot");
+        English("library-usb-boot-en");
+        typeof(StudioForm).GetField("attached", Private)!.SetValue(ui, DSiMusic.UsbPresence.None);
+        Click("nav.Themes");
+        Render("library-skins");
+        Click("nav.Music");
+        Files.ClearSelected();
+        Files.SelectedIndex = 2;
+        Render();
+        if (audio)
+        {
+            // Muted by the test window. The third song plays from 42 %.
+            Click("music.play");
+            WaitFor(() => !Read<bool>("loading") && Read<bool>("playing"), "Capture playback");
+            var player = Read<System.Windows.Media.MediaPlayer>("player");
+            double total = player.NaturalDuration.TimeSpan.TotalSeconds;
+            Check(player.IsMuted && total > 120 && Read<string>("localTitle") == songs[2].Title, $"Capture song {total:0} s");
+            Call("SeekLocal", .42);
+            WaitFor(() => player.Position.TotalSeconds >= .42 * total, "Capture position " + player.Position);
+            WaitFor(() => Read<object?>("coverRequest") == null, "Capture cover");
+            Check(Read<Bitmap?>("albumArt") != null && ui.DisplayProgress is > .4 and < .5, "Cover and position for the capture");
+        }
+        Idle();
+        Render("library-view");
+        English("library-view-en");
+        English("music-search-en", () =>
+        {
+            Call("SetMusicFilter", "night");
+            Render();
+            Check(Files.Items.Count == 2 && Active("clear.filter"), "English search shown " + Files.Items.Count);
+        });
+        Call("SetMusicFilter", "바다");
+        Render();
+        Check(Files.Items.Count == 1 && Active("clear.filter"), "Search shown");
+        Idle();
+        Render("music-search");
+        Click("clear.filter");
+        Check(ui.MusicFilter == "" && Files.Items.Count == songs.Length, "Clear by click");
+        if (audio)
+        {
+            Check(Read<bool>("playing"), "Still playing after the captures");
+            Click("transport.1");
+        }
+        Click("layout");
+        Click("nav.Music");
+        Call("SelectAllRows");
+        Call("RemoveSelected");
+        Check(Files.Items.Count == 0 && Read<object?>("player") == null, "Capture list cleared");
+        Key(Keys.F6);
+        ui.Close();
+        File.Delete(Path.Combine(Path.GetDirectoryName(settings)!, "library.m3u8"));
+        Check(!Prefs.English, "Captures leave the Korean interface");
+        Console.WriteLine("PASS captures: library view, music search and USB boot in Korean and English, sorted view, skins" +
+                          (audio ? ", real MP3 playback with cover" : ""));
     }
 
     private static void WaitFor(Func<bool> ready, string reason)
@@ -391,11 +1107,22 @@ internal static class Program
                 Check(!limited.View.Paired && limited.View.LastResult.Length > 0, "Broken registration");
                 Console.WriteLine("PASS unified and legacy card recognition, bad registration isolation");
             }
+            using (var bank = new ThemeBank()) skins = bank.Skins.Select(s => s.Id).ToArray();
+            Migration(tmp);
             using var link = new TestLink(@"C:\Music\DSi Inbox");
             Gallery(link);
             Caption(link);
-            Transfer(link, tmp);
-            if (args.Length > 1) AudioAndMedia(link, tmp, Path.GetFullPath(args[1]));
+            Transfer(link, tmp, args.Length > 1 ? Path.GetFullPath(args[1]) : null);
+            Controls(link);
+            Library(link, tmp);
+            RemoteDrag(link);
+            StaleDrag(link);
+            Captures(link, tmp, args.Length > 1 ? Path.GetFullPath(args[1]) : null);
+            if (args.Length > 1)
+            {
+                Pointer(link, Path.GetFullPath(args[1]));
+                AudioAndMedia(link, tmp, Path.GetFullPath(args[1]));
+            }
             return 0;
         }
         catch (Exception error)

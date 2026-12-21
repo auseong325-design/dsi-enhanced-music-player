@@ -226,6 +226,34 @@ static int segment_hit(int px, int x, int w, int n)
 static bool flow_on;            // The 3D cover flow is on screen
 static bool page_shown;         // The read check covers the bottom screen
 
+// The tabs, lists, settings, menus and panels of the bottom screen are
+// composed off screen and shown in one pass (gfx.h). They are redrawn on
+// touch, in place they blinked whenever the LCD scanned a region between its
+// clear and its redraw. The reader and the movie view keep drawing to the
+// LCD bitmap: they present whole pages and frames themselves.
+static bool bottom_buffered;    // The bottom screen has a back buffer
+static bool bottom_wipe;        // ui_repaint(): blank the LCD bitmap before a direct page
+
+static void bottom_begin(void)
+{
+    gfx_compose(BOT, true);
+}
+
+static void bottom_end(void)
+{
+    if (gfx_present(BOT))
+        bottom_wipe = false;    // Every pixel was replaced
+    gfx_compose(BOT, false);
+}
+
+// Before a page that draws on the bottom LCD bitmap itself.
+static void bottom_direct(void)
+{
+    if (!bottom_wipe) return;
+    bottom_wipe = false;
+    utext_clear(BOT);
+}
+
 // ---------------------------------------------------------------------------
 // Top screen
 
@@ -661,7 +689,10 @@ static const app_mode_t tab_modes[] = { MODE_PLAYER, MODE_BROWSER, MODE_QUEUE, M
 static void draw_tabs(const app_model_t *m)
 {
     int flash = tab_flash(m);
-    if (!changed(BOT, 0, hs(hi(hi(10, m->mode), m->locked), m->notice ? m->notice : "")))
+    // The four highlight phases last several VBlanks each. Cache a phase
+    // like the rest of the strip, including the return to an unlit tab.
+    uint32_t tab = hi(hi(hi(10, m->mode), m->locked), flash + 1);
+    if (!changed(BOT, 0, hs(tab, m->notice ? m->notice : "")))
         return;
     fill(BOT, 0, 0, 256, TAB_H, T->button);
     if (m->locked)
@@ -1277,6 +1308,10 @@ void ui_init(void)
     media_init();
     uit_init();
     flow_init();
+    // One allocation for the whole run, before anything can fragment the
+    // heap. Without it the bottom screen is drawn in place as before.
+    gfx_set_buffer(BOT, aligned_alloc(32, 256 * 192 * sizeof(uint16_t)));
+    bottom_buffered = gfx_compose(BOT, false);
 }
 
 void ui_boot(const char *text_)
@@ -1307,7 +1342,12 @@ void ui_cancel_touch(void)
 void ui_repaint(void)
 {
     ui_cancel_touch();
-    uit_repaint();
+    // A composed bottom screen is replaced in one pass by the next draw.
+    // Blanking it here showed a black frame on every wake, panel and
+    // language change.
+    uit_repaint(bottom_buffered);
+    gfx_wipe(BOT);
+    bottom_wipe = bottom_buffered;
     diag_top = false;
     page_shown = false;
     invalidate(TOP);
@@ -1352,10 +1392,11 @@ void ui_draw(const app_model_t *m)
         flow_on = want_flow;
         flow_show(want_flow);
     }
-    if (m->saver) { draw_saver(m); return; }
+    if (m->saver) { bottom_direct(); draw_saver(m); return; }
     if (m->mode == MODE_READER || m->mode == MODE_MOVIE)
     {
         if (diag_top) { uit_clear(TOP); diag_top = false; }
+        bottom_direct();
         if (m->mode == MODE_READER) draw_reader(m);
         else draw_movie(m);
         return;
@@ -1363,10 +1404,20 @@ void ui_draw(const app_model_t *m)
 #ifdef MUSIC_WIFI
     if (pc_visible())
     {
+        // Reopening the lid repaints both displays. Leave time to drain
+        // the live input between displays, before its 32 ms burst limit.
+#ifdef MUSIC_USB
+        if (pico_usb_speaker()) pico_usb_pump();
+#endif
         use_chrome(BOT,"bot_settings");
         media_update(m,true);
         draw_top(m);
+#ifdef MUSIC_USB
+        if (pico_usb_speaker()) pico_usb_pump();
+#endif
+        bottom_begin();
         draw_pc(m);
+        bottom_end();
         theme_tiles_pending=false;
         return;
     }
@@ -1383,7 +1434,9 @@ void ui_draw(const app_model_t *m)
     motion_clock(m);
     draw_top(m);
     theme_tiles_pending = false;
+    bottom_begin();
     draw_bottom(m);
+    bottom_end();
 }
 
 void ui_startup(const app_model_t *m)

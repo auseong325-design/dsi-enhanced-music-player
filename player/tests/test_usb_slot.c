@@ -23,7 +23,7 @@ static usb_input_t speaker[2] __attribute__((section(".test_audio"),aligned(32))
 static volatile usb_input_t *const q=&speaker[0];
 static uint32_t rom,events[4],status,word;
 static int speaker_mode,stall_read,armed[2]={-1,-1};
-static unsigned reads,arms,opens,stall_polls,subs[4],nsubs;
+static unsigned reads,arms,opens,stall_polls,subs[4],nsubs,committed;
 static int pos,end,enabled,stall,clock_stop;
 static unsigned ops,blocks,waits;
 static void (*request_cb)(uint32_t,void*);
@@ -72,6 +72,8 @@ static void control(const uint8_t *cmd)
 {
     if (cmd[0]!=0xe8) return;
     subs[nsubs++&3]=cmd[1];
+    if (cmd[1]==12) committed=cmd[2];
+    if (!speaker_mode) return;
     if (cmd[1]==13) { assert(cmd[2]==0x01 && cmd[3]==1 && cmd[7]==192); opens++; }
     if (cmd[1]==16 && cmd[2]&0x7f)
     {
@@ -129,7 +131,7 @@ uint32_t *mock_rom(void)
         else
         {
             assert((rom&0x7f3f0000)==0x20000000);
-            if (speaker_mode) control(cmd);
+            control(cmd);
             rom=0;
         }
         timer_data[2]+=4;
@@ -207,6 +209,8 @@ static void speaker_start(bool enumerate)
     {
         request_cb(bad[i],NULL);
         pico_usb_step();
+        // A close is always answered, so the ARM9 never waits in vain.
+        if (bad[i]==USB_CLOSE) { assert(word==(uint32_t)USB_END<<28); word=0; }
         assert(!ops && !enabled && !timer_cr[2] && !word);
     }
     assert(decoy_intact() && q->stamp==0x5a5a5a5au);
@@ -309,8 +313,10 @@ static void ea_stall(void)
     stall_read=1;
     complete_only(0x3000c001);
     assert(!dma_cr[3]);
-    if (clock_stop) assert(stall_polls>=2048 && stall_polls<2058);
-    else assert(stall_polls>=2 && stall_polls<6);
+    // The detach that follows finds the bus busy: four refused commands,
+    // one status read each, and no second wait.
+    if (clock_stop) assert(stall_polls>=2048 && stall_polls<2062);
+    else assert(stall_polls>=2 && stall_polls<10);
     lost(300,epoch_of(s));
 }
 
@@ -348,7 +354,7 @@ static void speaker_recover(void)
     assert((q->stamp&INPUT_INDEX)==100 && epoch_of(q->stamp)==epoch_of(s));
     e=epoch_of(q->stamp);
     push(1,0,1);
-    assert(status==USB_WAIT && epoch_of(q->stamp)!=e && !(q->stamp&INPUT_INDEX));
+    assert(status==USB_HOST && epoch_of(q->stamp)!=e && !(q->stamp&INPUT_INDEX));
     push(0x40000000,0x00090001,2);
     assert(status==USB_READY);
     push(0x40000001,0x010b0001,2);
@@ -363,9 +369,112 @@ static void speaker_recover(void)
     lost(r,epoch_of(s));
 }
 
+static unsigned last(unsigned back) { return subs[(nsubs-back)&3]; }
+
+static void quiet_frames(unsigned n)
+{
+    while (n--)
+    {
+        pico_usb_vblank();
+        pos=end=0;
+        pico_usb_step();
+    }
+}
+
+// Mode 10: what a failed enumeration needs from the service loop.
+static void recover(void)
+{
+    timer_data[2]=0xff00;
+    pico_usb_init();
+    request_cb(USB_REQUEST,NULL);
+    pico_usb_step();
+    assert(enabled && status==USB_WAIT && ops==4 && !(word&1023));
+    // No host yet: the pull-up stays on and nothing is toggled.
+    quiet_frames(600);
+    assert(status==USB_WAIT && nsubs==3 && !(word&1023));
+    // Late hotplug. The address is committed by the card IRQ alone, as when
+    // an internal SD transfer keeps the main loop away for many frames.
+    push(1,0,1);
+    assert(status==USB_HOST);
+    push(0x40000000,0x00050025,2);
+    assert(last(1)==2 && !committed);
+    events[0]=0x30000080; pos=0; end=1;
+    line_cb();
+    assert(pos==end && last(1)==12 && committed==0x25);
+    // The host stops after a reset (Windows: descriptor request failed).
+    // Leave the bus, return, and report each cycle.
+    for (unsigned n=1;n<=UAC_REPLUGS;n++)
+    {
+        push(1,0,1);
+        push(3,0,1);
+        assert(status==USB_WAIT);
+        unsigned before=nsubs;
+        quiet_frames(UAC_STUCK-1);
+        assert(nsubs==before);
+        quiet_frames(1);
+        assert(nsubs==before+1 && last(1)==5 && status==USB_REPLUG && (word&1023)==n);
+        quiet_frames((UAC_DETACH<<(n-1))-1);
+        assert(nsubs==before+1 && status==USB_REPLUG);
+        quiet_frames(1);
+        assert(nsubs==before+3 && last(2)==14 && last(1)==4 && status==USB_WAIT && (word&1023)==n);
+    }
+    push(1,0,1);
+    push(3,0,1);
+    unsigned before=nsubs;
+    quiet_frames(2000);
+    assert(nsubs==before && status==USB_WAIT && (word&1023)==UAC_REPLUGS);
+    // A dead cartridge: the pull-up is dropped on the way out, the cause is
+    // named, and nothing else is sent until the ARM9 acknowledges.
+    stall=1;
+    events[0]=1; pos=0; end=1;
+    line_cb();
+    pico_usb_step();
+    assert(status==USB_LOST && (word&511)==USB_LOST_CARD && !enabled && !timer_cr[2]);
+    unsigned old=ops;
+    request_cb(USB_REQUEST,NULL);
+    quiet_frames(100);
+    assert(ops==old && status==USB_LOST);
+    // The slot does not go back to DLDI while the cartridge is silent.
+    request_cb(USB_CLOSE,NULL);
+    pico_usb_step();
+    assert(status==USB_LOST && (word&511)==(USB_LOST_CARD|USB_LOST_FINAL) && !timer_cr[2] && ops==old);
+    // It answers again: retry is possible, after the detach gap.
+    stall=0;
+    request_cb(USB_CLOSE,NULL);
+    pico_usb_step();
+    assert(status==USB_END && ops>old && last(1)==14 && !timer_cr[2]);
+    request_cb(USB_REQUEST,NULL);
+    old=ops;
+    pico_usb_step();
+    assert(ops==old+4 && enabled && status==USB_WAIT && last(3)==14 && last(2)==1 && last(1)==17);
+    // A clean release, then an immediate new session has to wait.
+    request_cb(USB_CLOSE,NULL);
+    pico_usb_step();
+    assert(status==USB_END && !enabled && last(4)==18 && last(3)==5 && last(2)==8 && last(1)==15);
+    request_cb(USB_REQUEST,NULL);
+    old=ops;
+    unsigned frames=0;
+    while (!enabled && frames<1000) { pico_usb_step(); frames++; }
+    assert(frames==USB_GAP+1 && ops==old+4 && status==USB_WAIT);
+    // Removal is reported as such and stays closed.
+    REG_SCFG_MC=9;
+    events[0]=1; pos=0; end=1;
+    line_cb();
+    pico_usb_step();
+    assert(status==USB_LOST && (word&511)==USB_LOST_SLOT && !enabled);
+    old=ops;
+    request_cb(USB_CLOSE,NULL);
+    pico_usb_step();
+    assert(status==USB_LOST && (word&511)==(USB_LOST_SLOT|USB_LOST_FINAL) && ops==old);
+    request_cb(USB_REQUEST,NULL);
+    quiet_frames(100);
+    assert(ops==old && !enabled);
+}
+
 int main(int argc,char **argv)
 {
     int mode=argc>1 ? atoi(argv[1]):0;
+    if (mode==10) { recover(); puts("USB recovery PASS: late hotplug, IRQ address commit, 3 re-attach cycles, fault cause, probe, retry gap, removal"); return 0; }
     if (mode==6) { speaker_normal(); puts("USB speaker PASS: rejected requests, 5096 OUT packets, 64-slot wrap, close"); return 0; }
     if (mode==7) { child(dma_at_start); dma_in_stream(); puts("USB speaker PASS: DMA owner kept at start and mid-stream"); return 0; }
     if (mode==8) { child(ea_timeout); clock_stop=1; ea_stall(); puts("USB speaker PASS: 0xEA timeout and frozen clock"); return 0; }
@@ -389,6 +498,25 @@ int main(int argc,char **argv)
     if (mode==1)
     {
         assert(!ops && !enabled && status==USB_LOST && dma_cr[3]==DMA_BUSY);
+        assert((word&511)==USB_LOST_BUSY);
+        // Nothing reached the cartridge: the slot goes back without a probe.
+        request_cb(USB_CLOSE,NULL);
+        pico_usb_step();
+        assert(status==USB_END && !ops && !timer_cr[2] && dma_cr[3]==DMA_BUSY);
+        // A foreign timer 2 owner (the radio) is refused and kept the same way.
+        dma_cr[3]=0;
+        timer_cr[2]=TIMER_ENABLE;
+        request_cb(USB_REQUEST,NULL);
+        pico_usb_step();
+        assert(!ops && !enabled && status==USB_LOST && (word&511)==USB_LOST_BUSY && timer_cr[2]==TIMER_ENABLE);
+        request_cb(USB_CLOSE,NULL);
+        pico_usb_step();
+        assert(status==USB_END && !ops && timer_cr[2]==TIMER_ENABLE);
+        // Once it is free the next attempt starts normally.
+        timer_cr[2]=0;
+        request_cb(USB_REQUEST,NULL);
+        pico_usb_step();
+        assert(enabled && status==USB_WAIT && ops==4);
         return 0;
     }
     assert(enabled && status==USB_WAIT && ops==4);

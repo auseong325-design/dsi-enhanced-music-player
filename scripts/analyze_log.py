@@ -37,7 +37,7 @@ def parse(data):
         row = dict(zip(columns, fields))
         if columns == LEGACY_HEADER:
             row.update(window_min_frames=None, window_ui_us=None)
-        if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-dev(?:\.[0-9]+)?)?", row["version"]):
+        if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-(?:dev|alpha)(?:\.[0-9]+)?)?", row["version"]):
             raise ValueError(f"{line}행 버전 오류")
         for k in columns[4:]:
             if k in ("interval_min_frames", "window_min_frames") and row[k] == "":

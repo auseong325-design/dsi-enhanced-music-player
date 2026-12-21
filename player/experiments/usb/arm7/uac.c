@@ -13,7 +13,7 @@
 #define LAST 0x80000000u
 enum { IDLE, DATA_IN, STATUS_IN, STATUS_OUT, ASSIGN };
 enum {
-    INIT=1, BEGIN_ADDRESS=2, DISCONNECT=5, CLOSE_ALL=8, STALL=9,
+    INIT=1, BEGIN_ADDRESS=2, CONNECT=4, DISCONNECT=5, CLOSE_ALL=8, STALL=9,
     FINISH_ADDRESS=12, OPEN=13, CLEAR_EVENTS=14, DEINIT=15, XFER=16,
     ENABLE_IRQ=17, DISABLE_IRQ=18
 };
@@ -58,24 +58,71 @@ static bool cmd(unsigned sub,unsigned ep)
     return pico_control(CMD(sub,ep,0),0);
 }
 
+// A bus reset voids the address, configuration and every transfer, also a
+// SETUP that was still waiting. Session facts stay.
 static void reset(uac_t *d)
 {
-    *d=(uac_t){.speaker=d->speaker};
+    *d=(uac_t){.speaker=d->speaker,.inited=d->inited,.host=d->host,
+               .replugs=d->replugs,.detached=d->detached};
     pico_resync();
 }
 
 bool uac_start(uac_t *d,bool speaker)
 {
-    d->speaker=speaker;
-    reset(d);
-    return cmd(CLEAR_EVENTS,0) && cmd(INIT,0) && cmd(ENABLE_IRQ,0);
+    *d=(uac_t){.speaker=speaker};
+    pico_resync();
+    if (!cmd(CLEAR_EVENTS,0)) return false;
+    // INIT turns the D+ pull-up on at once. From this command on, every way
+    // out has to detach again, including a timeout of INIT itself.
+    d->inited=true;
+    return cmd(INIT,0) && cmd(ENABLE_IRQ,0);
 }
 
-void uac_stop(uac_t *d)
+// An attached device that no longer answers endpoint 0 is what a host shows
+// as a failed descriptor request. Detach first and keep going after a
+// failed step. USB register commands are only sent after an INIT.
+bool uac_stop(uac_t *d)
 {
-    if (cmd(DISABLE_IRQ,0) && cmd(DISCONNECT,0) && cmd(CLOSE_ALL,0))
-        (void)cmd(DEINIT,0);
+    bool clean=true;
+    if (d->inited)
+    {
+        clean=cmd(DISABLE_IRQ,0);
+        clean=cmd(DISCONNECT,0) && clean;
+        clean=cmd(CLOSE_ALL,0) && clean;
+        clean=cmd(DEINIT,0) && clean;
+    }
+    *d=(uac_t){.speaker=d->speaker};
+    pico_resync();
+    return clean;
+}
+
+bool uac_probe(void)
+{
+    return cmd(CLEAR_EVENTS,0);
+}
+
+// Windows disables a port after three failed descriptor requests and waits
+// for the device to leave. A cable that stays in never produces that edge,
+// so make it here: pull-up off, a pause the hub can debounce, pull-up on.
+// An addressed, awake device is only waiting for its driver and is left alone.
+bool uac_watch(uac_t *d)
+{
+    if (!d->inited || d->cfg) return true;
+    if (d->detached)
+    {
+        if (--d->detached) return true;
+        reset(d);
+        d->host=0;
+        return cmd(CLEAR_EVENTS,0) && cmd(CONNECT,0);
+    }
+    if (d->quiet<0xffff) d->quiet++;
+    if (!d->host || d->quiet<UAC_STUCK || d->replugs>=UAC_REPLUGS ||
+        (d->address && !d->suspended)) return true;
+    unsigned attempt=++d->replugs;
+    bool ok=cmd(DISCONNECT,0);
     reset(d);
+    d->detached=(uint16_t)(UAC_DETACH<<(attempt-1));
+    return ok;
 }
 
 // Preload the alternate 512-byte cartridge buffer while preparing the
@@ -188,6 +235,7 @@ static bool setup(uac_t *d,unsigned type,unsigned request,unsigned value,unsigne
     {
         if (d->alt && !cmd(CLOSE_ALL,0)) return false;
         d->cfg=(uint8_t)value;
+        if (value) d->replugs=0;
         d->alt=0;
         d->pending=false;
         pico_resync();
@@ -254,25 +302,53 @@ static bool complete(uac_t *d,unsigned ep,unsigned size)
     return true;
 }
 
-// Optional bounded IRQ fast path. Only a full ISO packet can rotate
-// the endpoint banks. Defer even the second word of SETUP
-// to the main loop. The audio for the next upload is ready in WRAM.
+bool uac_urgent(const uac_t *d)
+{
+    return !d->buffered && !d->deferred && !d->detached &&
+           ((d->pending && d->alt && !d->suspended) || d->control==ASSIGN);
+}
+
+// Optional bounded IRQ fast path. Only a full ISO packet can rotate the
+// endpoint banks, and only the empty status packet of SET_ADDRESS commits
+// the new address: the host may use it 2 ms later, while the main loop can
+// be held up far longer by an internal SD transfer. Everything else,
+// including the second word of a SETUP, is left to the main loop.
 bool uac_rearm(uac_t *d,bool *more)
 {
     *more=true;
-    if (!d->pending || !d->alt || d->suspended || d->buffered)
-        return true;
+    if (!uac_urgent(d)) return true;
     if (!pico_dequeue(&d->early)) return false;
+    uint32_t event=d->early&~LAST;
     unsigned ep=d->speaker?OUT:ISO;
-    if ((d->early&~LAST)==(0x30000000u|(USB_PACKET<<8)|ep))
+    if (d->pending && d->alt && !d->suspended && event==(0x30000000u|(USB_PACKET<<8)|ep))
     {
         *more=!(d->early&LAST);
         return complete(d,ep,USB_PACKET);
+    }
+    if (d->control==ASSIGN && event==(0x30000000u|EP0_IN))
+    {
+        *more=!(d->early&LAST);
+        return complete(d,EP0_IN,0);
     }
     d->buffered=true;
     return true;
 }
 
+static bool answer(uac_t *d)
+{
+    uint32_t first=d->held[0],second=d->held[1];
+    d->deferred=false;
+    d->quiet=0;
+    unsigned type=((first>>22)&0x80)|((second>>24)&127);
+    return setup(d,type,(second>>16)&255,second&65535,first&65535,(first>>16)&8191);
+}
+
+// The queue is in bus order. A SETUP with newer events behind it may already
+// be history: the host reset the port or abandoned the transfer and sent
+// another request, and the cartridge dropped every endpoint 0 transfer at
+// that moment. Answering it anyway would arm stale data for the next
+// transfer, so read on first. Usually nothing follows and the answer goes
+// out at once.
 bool uac_event(uac_t *d,bool *more)
 {
     uint32_t first,second;
@@ -288,17 +364,31 @@ bool uac_event(uac_t *d,bool *more)
     {
         if (!*more || !pico_dequeue(&second)) return false;
         *more=!(second&LAST);
-        unsigned type=((first>>22)&0x80)|((second>>24)&127);
-        return setup(d,type,(second>>16)&255,second&65535,first&65535,(first>>16)&8191);
+        d->held[0]=first;
+        d->held[1]=second&~LAST;
+        d->deferred=true;
+        d->waited=0;
+        d->control=IDLE;
     }
-    if ((first>>28)==3) return complete(d,first&255,(first>>8)&8191);
-    if (first==1 || first==2) reset(d);
+    else if ((first>>28)==3)
+    {
+        // Endpoint 0 completions ahead of a waiting SETUP belong to the
+        // transfer it replaced.
+        unsigned ep=first&255;
+        if (!(d->deferred && !(ep&127)) && !complete(d,ep,(first>>8)&8191)) return false;
+    }
+    else if (first==1 || first==2)
+    {
+        reset(d);
+        if (d->host<255) d->host++;
+    }
     else if (first==3) { d->suspended=true; pico_resync(); }
     else if (first==4)
     {
         d->suspended=false;
-        if (d->alt && !d->pending) return d->speaker?arm_out(d):send_next(d);
+        if (d->alt && !d->pending && !(d->speaker?arm_out(d):send_next(d))) return false;
     }
     else if (!first) *more=false;
+    if (d->deferred && (!*more || ++d->waited>=8)) return answer(d);
     return true;
 }

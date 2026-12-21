@@ -4,8 +4,17 @@ set -euo pipefail
 kind=${1:?usb, wifi or unified}
 dest=${2:?evidence directory}
 if [[ $kind == usb || $kind == unified ]]; then
-    for symbol in pico_usb_choose pico_cache_run receiver_pump; do
-        grep -Eq "[[:space:]]$symbol$" player/build/arm9.map
+    for symbol in pico_usb_input pico_usb_poll usb_gate_close player_reopen receiver_pump; do
+        grep -Eq "[[:space:]]$symbol$" player/build/arm9.map || { echo "Missing $symbol" >&2; exit 1; }
+    done
+    # USB is reached from the PC panel only. No launch-time chooser, modal
+    # picker or separate speaker loop may come back.
+    if grep -Eq '[[:space:]](pico_usb_choose|pico_usb_pick|pico_cache_run|pico_speaker_run|usb_menu_open)$' player/build/arm9.map; then
+        echo 'Launch-time USB chooser linked' >&2
+        exit 1
+    fi
+    for symbol in uac_watch uac_urgent uac_probe; do
+        grep -Eq "[[:space:]]$symbol$" player/build/arm7.map || { echo "Missing $symbol" >&2; exit 1; }
     done
     grep -Eq '[[:space:]]pico_read$' player/build/arm7.map
     grep -Eq '[[:space:]]uac_event$' player/build/arm7.map
@@ -15,8 +24,12 @@ if [[ $kind == usb || $kind == unified ]]; then
     # Both of the SDK's disk entry points (status, initialize) must reach
     # the reservation gate. Refuse a new SDK with a different access path.
     [ "$(grep -Ec '[[:space:]]blx?[[:space:]].*<__wrap_dldiGetInternal>' disassembly.txt)" -eq 2 ]
-    if grep -Eq '[[:space:]]blx?[[:space:]].*<(dldiGetInternal|__dldiGetInternal_from_arm)>' disassembly.txt; then
-        echo 'Unexpected direct DLDI call' >&2
+    # The gate itself forwards to the SDK while the slot is not lent out.
+    # Nothing else may reach the real entry point.
+    direct=$(awk '/^[0-9a-f]+ <.*>:$/ { fn=$2 }
+        /[[:space:]]b(l|lx)?[[:space:]].*<(dldiGetInternal|__dldiGetInternal_from_arm)>/ { print fn }' disassembly.txt)
+    if [ "$direct" != '<__wrap_dldiGetInternal>:' ]; then
+        echo "Unexpected direct DLDI call: ${direct:-none from the gate}" >&2
         exit 1
     fi
     echo "Slot-1 reservation gate PASS"

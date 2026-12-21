@@ -94,6 +94,16 @@ uint16_t *utext_fb(int screen)
     return fb[screen];
 }
 
+uint16_t *utext_own(int screen)
+{
+    return fb_own[screen];
+}
+
+void utext_forget(int screen)
+{
+    memset(slots[screen], 0, sizeof(slots[screen]));
+}
+
 void utext_clear(int screen)
 {
     uint32_t *p = (uint32_t *)fb[screen];
@@ -175,6 +185,11 @@ int utext_width(const char *s)
 int utext_height(int font)
 {
     return (int)fonts[font].height;
+}
+
+int utext_rise(int font)
+{
+    return fonts[font].y_shift;
 }
 
 int utext_fit(int font, const char *s, int w)

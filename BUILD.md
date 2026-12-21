@@ -2,9 +2,9 @@
 
 [한국어](README.md) · [English](README.en.md) · [구성 요소와 고지 / Credits](distribution/CREDITS.md)
 
-이미 빌드한 파일은 [릴리스](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.53.0-dev.2)에 있습니다. 사용자는 개발 도구를 설치하지 않아도 됩니다. 이 문서는 플레이어와 Windows 앱을 직접 만들 때 사용하세요.
+이미 빌드한 파일은 [릴리스](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.1)에 있습니다. 사용자는 개발 도구를 설치하지 않아도 됩니다. 이 문서는 플레이어와 Windows 앱을 직접 만들 때 사용하세요.
 
-The [release](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.53.0-dev.2) contains ready-to-run files. These steps are for building from source. Use a clean checkout in a short path without spaces, such as `C:\src\dsimusic`. Run PowerShell commands from its root.
+The [release](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.1) contains ready-to-run files. These steps are for building from source. Use a clean checkout in a short path without spaces, such as `C:\src\dsimusic`. Run PowerShell commands from its root.
 
 ## 구성 · Components
 
@@ -14,7 +14,7 @@ flowchart LR
   C["Audio and video decoders"] --> A
   A --> S["ARM7 · SPU"]
   A --> N["dsi_music.nds"]
-  T["Fourteen theme packs"] --> SD["SD package"]
+  T["Seventeen theme packs"] --> SD["SD package"]
   N --> SD
   T --> P["DSi-Music.exe"]
   E["Python conversion engine"] --> P
@@ -47,7 +47,7 @@ python -X utf8 scripts/workspace.py stage
 python -X utf8 scripts/workspace.py reproduce
 ```
 
-Windows uses `wsl.exe -d Ubuntu`. On Linux, run the same handheld commands with `python3`. `build` runs host tests and ROM checks. `stage` creates the card-only ZIP. `reproduce` uses a Git checkout and compares the ROM, 28 theme files and two manifests against a rebuild from HEAD. Optional stress fixtures come from `player/tools/make_listening_tests.sh` and `player/tools/make_perf_tests.sh`.
+Windows uses `wsl.exe -d Ubuntu`. On Linux, run the same handheld commands with `python3`. `build` runs host tests and ROM checks. `stage` creates the card-only ZIP. `reproduce` uses a Git checkout and compares the ROM, 34 theme files and two manifests against a rebuild from HEAD. Optional stress fixtures come from `player/tools/make_listening_tests.sh` and `player/tools/make_perf_tests.sh`.
 
 ## 2. Windows x64
 

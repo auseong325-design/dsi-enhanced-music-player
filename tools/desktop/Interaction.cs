@@ -65,7 +65,7 @@ internal sealed partial class StudioForm
     }
     private void SetHover(string? next)
     {
-        if (next == hover) return;
+        if (next == hover || Sliding) return;
         hover = next;
         Cursor = hover == null ? Cursors.Default : Cursors.Hand;
         tip.SetToolTip(this, At(hover)?.Label);
@@ -74,13 +74,18 @@ internal sealed partial class StudioForm
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        SetHover(At(e.Location)?.Key);
+        // A captured slider follows the pointer anywhere, also outside the window,
+        // and its value is clamped to the track. Hover stays on the slider.
         if (held != null && At(held) is { Slide: not null } slide)
         {
-            Try(() => slide.Slide(Math.Clamp((e.X / zoom - slide.Area.Left) / slide.Area.Width, 0, 1)));
-            Invalidate();
+            Try(() => slide.Slide(SlideRatio(slide, e.X)));
+            InvalidateDeck();
+            return;
         }
+        SetHover(At(e.Location)?.Key);
     }
+    private float SlideRatio(Hotspot slide, int x) =>
+        slide.Area.Width <= 0 || zoom <= 0 ? 0 : Math.Clamp((x / zoom - slide.Area.Left) / slide.Area.Width, 0, 1);
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); SetHover(null); }
     private bool doublePress;
     protected override void OnMouseDown(MouseEventArgs e)
@@ -101,7 +106,7 @@ internal sealed partial class StudioForm
     protected override void OnMouseCaptureChanged(EventArgs e)
     {
         base.OnMouseCaptureChanged(e);
-        if (!Capture) { held = null; Invalidate(); }
+        if (!Capture) { held = null; FinishSlide(); Invalidate(); }
     }
     protected override void OnMouseUp(MouseEventArgs e)
     {
@@ -109,9 +114,13 @@ internal sealed partial class StudioForm
         if (e.Button != MouseButtons.Left) return;
         var target = At(e.Location);
         bool match = held == target?.Key;
+        var slider = held != null && At(held) is { Slide: not null } s ? s : (Hotspot?)null;
+        // The release point counts, also without a move message before it.
+        if (slider is { } last) Try(() => last.Slide!(SlideRatio(last, e.X)));
         held = null;
         Capture = false;
-        if (match && target is { Slide: null }) Run(target, doublePress || e.Clicks > 1);
+        if (slider != null) FinishSlide();
+        if (match && target is { Slide: null } && slider == null) Run(target, doublePress || e.Clicks > 1);
         if (!IsDisposed) Invalidate();
     }
     protected override void OnMouseDoubleClick(MouseEventArgs e)
@@ -126,17 +135,30 @@ internal sealed partial class StudioForm
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
-        if (Rect(deck).Contains(e.Location)) AdjustVolume(Math.Sign(e.Delta));
+        string? key = At(e.Location)?.Key;
+        if ((ModifierKeys & Keys.Control) != 0) StepScale(Math.Sign(e.Delta));
+        else if (key != null && key.StartsWith("volume")) AdjustVolume(Math.Sign(e.Delta));
+        else if (key != null && key.StartsWith("seek")) Try(() => TransportKey(e.Delta > 0 ? Transport.Ahead10 : Transport.Back10));
+        else if (Rect(deck).Contains(e.Location)) AdjustVolume(Math.Sign(e.Delta));
         else if (!mini && page == Sheet.Themes) Cycle(-Math.Sign(e.Delta));
     }
     private void Cycle(int amount)
     {
         int index = Array.IndexOf(bank.Skins, skin);
-        SelectSkin(bank.Skins[(index + bank.Skins.Length + amount) % bank.Skins.Length]);
+        SelectSkin(bank.Skins[(index + bank.Skins.Length + amount) % bank.Skins.Length], false);
     }
     protected override bool ProcessCmdKey(ref Message msg, Keys key)
     {
         if (key == (Keys.Control | Keys.M)) { Mini(); return true; }
+        if (key is (Keys.Control | Keys.Oemplus) or (Keys.Control | Keys.Add) or (Keys.Control | Keys.Shift | Keys.Oemplus))
+        { Try(() => StepScale(1)); return true; }
+        if (key is (Keys.Control | Keys.OemMinus) or (Keys.Control | Keys.Subtract)) { Try(() => StepScale(-1)); return true; }
+        if (key is (Keys.Control | Keys.D0) or (Keys.Control | Keys.NumPad0)) { Try(() => SetScale(0)); return true; }
+        if (key == (Keys.Control | Keys.L)) { ToggleLayout(); return true; }
+        if (key == (Keys.Control | Keys.F)) { Try(SearchMusic); return true; }
+        if (key == (Keys.Control | Keys.Shift | Keys.O)) { ImportFolder(); return true; }
+        if (key == (Keys.Control | Keys.S)) { Try(SavePlaylist); return true; }
+        if (key == (Keys.Control | Keys.Shift | Keys.S)) { Try(SendSelection); return true; }
         if (key == (Keys.Control | Keys.O)) { Try(PickFiles); return true; }
         if (key == (Keys.Control | Keys.Space) || key == Keys.MediaPlayPause) { Try(() => TransportKey(Transport.Toggle)); return true; }
         if (key == Keys.MediaNextTrack || key == Keys.MediaPreviousTrack)
@@ -148,6 +170,7 @@ internal sealed partial class StudioForm
         if (key == Keys.Escape)
         {
             if (mini) Mini();
+            else if (page == Sheet.Music && musicFilter.Length > 0) ClearSearch();
             else if (Preview) { bank.Set(prefs.Theme); Cue("back"); RecolorList(); Notify(T("미리보기 취소", "Preview closed")); }
             else { focus = null; Focus(); Invalidate(); }
             return true;
@@ -172,7 +195,7 @@ internal sealed partial class StudioForm
             if (key is Keys.Enter or Keys.Space && At(focus) is { } button) { Run(button); return true; }
             if (!mini && page == Sheet.Themes)
             {
-                int step = key switch { Keys.Left => -1, Keys.Right => 1, Keys.Up => -7, Keys.Down => 7, _ => 0 };
+                int step = key switch { Keys.Left => -1, Keys.Right => 1, Keys.Up => -ThemeColumns, Keys.Down => ThemeColumns, _ => 0 };
                 if (step != 0) { focus = null; Cycle(step); return true; }
                 if (key == Keys.Enter) { SelectSkin(skin, true); return true; }
             }

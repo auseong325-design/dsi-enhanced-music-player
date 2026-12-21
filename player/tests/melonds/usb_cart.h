@@ -1,6 +1,10 @@
 // A synthetic Slot-1 peripheral for the homebrew test only. The core and
 // the .nds on disk stay unchanged. This models the E8..EB interface, not
 // the physical RP2040, Windows drivers or a measured DS bus timing budget.
+//
+// USB is started and ended from the running player. The card serves files
+// before and after a session and fails the run on any storage command
+// between the first USB command and the DEINIT that ends the session.
 #pragma once
 #include "NDSCart/CartHomebrew.h"
 #include "NDSCart/melonDLDI.h"
@@ -25,9 +29,9 @@ class TestUsbCart final : public melonDS::NDSCart::CartHomebrew
     int command=0,sub=0,ep=0,bank=0,len=0,pos=0,queue=-1,profile=0;
     uint64_t reference=0;
     uint64_t worst=0;
-    unsigned age=0,transfers=0,misses=0,reads=0,open=0,stage=0;
-    bool enabled=false,irq=false,card=false,usbSeen=false;
-    unsigned sectors=0;
+    unsigned age=0,transfers=0,total=0,misses=0,reads=0,open=0,stage=0;
+    unsigned sessions=0,attaches=0,commands=0,sectors=0,after=0,writes=0;
+    bool enabled=false,irq=false,card=false,active=false,flaky=false;
     std::ofstream out{"usb.s16",std::ios::binary},log{"usb-host.txt"};
 
     void event(Word v)
@@ -52,6 +56,9 @@ class TestUsbCart final : public melonDS::NDSCart::CartHomebrew
         reference=system->SchedList[Timer].Timestamp-33514;
         if (age==2) event(1);
         if (age==8) request(128,6,256,0,18);
+        // A host that gave up after the first descriptor stays silent until
+        // the device leaves the bus and comes back.
+        if (flaky && attaches==1) return;
         if (age==16) request(0,5,12,0,0);
         if (age==24) request(128,6,512,0,255);
         if (age==32) request(0,9,1,0,0);
@@ -79,14 +86,26 @@ class TestUsbCart final : public melonDS::NDSCart::CartHomebrew
         complete(profile,192);
         queue=-1;
         transfers++;
+        total++;
+    }
+    void attach()
+    {
+        if (enabled) throw std::runtime_error("attached twice");
+        enabled=true;
+        attaches++;
+        age=0;
+        open=0;
+        queue=-1;
     }
     void control()
     {
         switch (sub)
         {
-            case 1: enabled=true; break;
+            case 1: sessions++; transfers=0; attach(); break;
             case 2: complete(128,0); break;
-            case 5: case 15: enabled=false; break;
+            case 4: attach(); break;
+            case 5: enabled=false; break;
+            case 15: enabled=irq=active=false; break;
             case 8: open=0; queue=-1; break;
             case 9: throw std::runtime_error("unexpected STALL");
             case 12: if (ep!=12) throw std::runtime_error("address"); break;
@@ -110,8 +129,9 @@ class TestUsbCart final : public melonDS::NDSCart::CartHomebrew
         }
     }
 public:
-    explicit TestUsbCart(const melonDS::NDSCart::CartCommon& rom,bool sink)
-        : Base(rom.GetROM(),rom.GetROMLength(),rom.ID(),rom.GetROMParams(),nullptr),profile(sink?1:129) {}
+    explicit TestUsbCart(const melonDS::NDSCart::CartCommon& rom,bool sink,bool flakyHost)
+        : Base(rom.GetROM(),rom.GetROMLength(),rom.ID(),rom.GetROMParams(),nullptr),profile(sink?1:129),
+          flaky(flakyHost) {}
 
     void attachSongCard()
     {
@@ -129,15 +149,17 @@ public:
     {
         system->CancelEvent(Timer);
         system->UnregisterEventFuncs(Timer);
-        log<<"ep="<<profile<<" age="<<age<<" transfers="<<transfers<<" misses="<<misses
-           <<" max="<<worst<<" reads="<<reads<<" sectors="<<sectors<<" descriptors="<<stage<<std::endl;
+        log<<"ep="<<profile<<" age="<<age<<" transfers="<<transfers<<" total="<<total<<" misses="<<misses
+           <<" max="<<worst<<" reads="<<reads<<" sectors="<<sectors<<" after="<<after<<" writes="<<writes
+           <<" descriptors="<<stage<<" sessions="<<sessions<<" attaches="<<attaches
+           <<" commands="<<commands<<" active="<<active<<std::endl;
         out.close();
     }
     void Reset() override
     {
         CartSD::Reset();
         // Synthetic DLDI identity. Any attempt to use its storage entry
-        // points while the USB session is active is a test failure.
+        // points while a USB session is active is a test failure.
         Byte patch[sizeof(melonDS::melonDLDI)];
         std::memcpy(patch,melonDS::melonDLDI,sizeof(patch));
         std::memset(patch+16,0,48);
@@ -149,13 +171,18 @@ public:
     {
         if (c[0]==0xc0 || c[0]==0xc1)
         {
-            if (!card || usbSeen) throw std::runtime_error("DLDI during USB");
-            if (c[0]==0xc1) throw std::runtime_error("unexpected SD write");
-            sectors++;
+            if (active) throw std::runtime_error("DLDI during USB");
+            // Without media the SDK's mount attempt reads nothing and fails.
+            if (card)
+            {
+                if (c[0]==0xc1) writes++;
+                else { sectors++; if (sessions) after++; }
+            }
         }
         command=0;
         if (c[0]<0xe8 || c[0]>0xeb) return Base::ROMCommandStart(slot,c);
-        usbSeen=true;
+        active=true;
+        commands++;
         command=c[0]; sub=c[1]; ep=c[2]; bank=c[3]; pos=0;
         len=(c[4]<<24)|(c[5]<<16)|(c[6]<<8)|c[7];
         if (bank>1 || (command==0xe9 && sub>1) || len<0 || len>512)

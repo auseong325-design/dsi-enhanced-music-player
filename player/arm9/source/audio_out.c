@@ -992,6 +992,17 @@ bool audio_set_backend(int b)
     return ok;
 }
 
+#ifdef MUSIC_USB
+bool audio_restart(void)
+{
+    if (backend != AUDIO_BACKEND_SPU)
+        return false;
+    audio_flush();
+    spu_suspend();
+    return spu_resume();
+}
+#endif
+
 uint32_t audio_fifo_space(void)
 {
     uint32_t used = fifo_wr - fifo_rd + GUARD_FRAMES;

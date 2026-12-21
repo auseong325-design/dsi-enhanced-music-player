@@ -56,6 +56,11 @@ const char *audio_dsp_error(void);
 // Drops everything buffered and switches backends. The caller restarts
 // playback (the buffers are empty afterwards).
 bool audio_set_backend(int backend);
+#ifdef MUSIC_USB
+// Drops everything buffered and starts the SPU channels again, so the ARM7
+// can start its USB mirror clock with them. SPU backend only.
+bool audio_restart(void);
+#endif
 
 // Free space in the ARM9 FIFO, in frames (keeps a guard behind the reader).
 uint32_t audio_fifo_space(void);

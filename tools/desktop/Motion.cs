@@ -34,6 +34,31 @@ internal sealed partial class StudioForm
         }
         else if (prefs.Motion) switch (s.Id)
             {
+                case "folder":
+                    for (int i = 0; i < 5; i++)
+                        c.Fill(R(2+4*i,15-2*i,3,2+2*i), i < 5 - Math.Abs((tick/2)%8 - 4) ? ink : A(ink, 80));
+                    for (int i = 0; i < 4; i++)
+                    {
+                        int p = (tick + 9*i) % 38;
+                        if (p < 9) Twinkle(37 + i*25, 6 + i%2*5, 4-Math.Abs(4-p), i%2 == 0 ? Skin.Hex("e9759c") : ink);
+                    }
+                    break;
+                case "soda":
+                    for (int i = 0; i < 40; i++)
+                        c.Fill(R(3+i*3,11+MathF.Sin((i*2+tick)*MathF.PI/12)*2,3,1.25f), ink);
+                    for (int i = 0; i < 4; i++)
+                    {
+                        int p = (tick + 4*i) % 17;
+                        if (p < 11) Twinkle(11+31*i+MathF.Sin((p+i)*.26f)*6,12-p,1+i%2,i%2 == 1 ? ink : Skin.Hex("f8841e"));
+                    }
+                    break;
+                case "orbit":
+                    for (int i = 0; i < 6; i++)
+                    {
+                        float angle = (tick-i)*MathF.PI/12;
+                        c.Fill(R(64+MathF.Sin(angle)*48,8+MathF.Cos(angle)*6,4,2),A(ink,250-i*36));
+                    }
+                    break;
                 case "berry":
                     for (int i = 0; i < 3; i++)
                     {

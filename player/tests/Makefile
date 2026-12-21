@@ -139,10 +139,24 @@ $(BUILD)/ui/%.o: ../%.c Makefile | $(BUILD)/chimes.h
 -include $(UI_OBJ:.o=.d)
 
 $(BUILD)/test_ui: $(UI_OBJ) fixture_fonts.S $(BUILD)/picture.o $(QUEUE)
-	$(CC) $(UI_FLAGS) -Wl,--wrap=localtime,--gc-sections,--wrap=calloc -o $@ $^ -lm
+	$(CC) $(UI_FLAGS) -Wl,--wrap=localtime,--gc-sections,--wrap=calloc,--wrap=aligned_alloc -o $@ $^ -lm
+
+# The same UI with the Wi-Fi panel and a scripted link state (test_ui.c):
+# no radio, sockets or TLS. Only the sources that depend on MUSIC_WIFI are
+# compiled again.
+PANEL_SRC := ../tests/test_ui.c $(addprefix $(APP)/,ui_gui.c app.c controls.c)
+PANEL_OBJ := $(patsubst ../%.c,$(BUILD)/panel/%.o,$(PANEL_SRC))
+$(BUILD)/panel/%.o: ../%.c Makefile | $(BUILD)/chimes.h
+	@mkdir -p $(@D)
+	$(CC) $(UI_FLAGS) -DMUSIC_WIFI -I../experiments/wifi -Ipanel_mock -MMD -MP -c $< -o $@
+
+-include $(PANEL_OBJ:.o=.d)
+
+$(BUILD)/test_panel: $(PANEL_OBJ) $(filter-out $(patsubst ../%.c,$(BUILD)/ui/%.o,$(PANEL_SRC)),$(UI_OBJ)) fixture_fonts.S $(BUILD)/picture.o $(QUEUE)
+	$(CC) $(UI_FLAGS) -Wl,--wrap=localtime,--gc-sections,--wrap=calloc,--wrap=aligned_alloc -o $@ $^ -lm
 
 .PHONY: ui
-ui: $(BUILD)/test_ui
+ui: $(BUILD)/test_ui $(BUILD)/test_panel
 	python3 ../tools/chimes.py --test
 	bash test_ui.sh
 

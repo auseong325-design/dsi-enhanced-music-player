@@ -107,6 +107,10 @@ bool player_background_ready(void);
 bool player_playing(void);
 // Switches the audio output backend and resumes at the current position.
 bool player_set_backend(int backend);
+#ifdef MUSIC_USB
+// Reopens the audible track at its position, optionally restarting the SPU.
+bool player_reopen(bool restart_output);
+#endif
 uint32_t player_clip_count(void);
 // cpuGetTiming() ticks spent decoding / resampling since the previous call.
 void player_take_times(uint32_t *dec_ticks, uint32_t *src_ticks);

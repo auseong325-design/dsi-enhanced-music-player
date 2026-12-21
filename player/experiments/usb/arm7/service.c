@@ -7,13 +7,16 @@
 #include "uac.h"
 #include "input.h"
 
-static volatile bool requested, wake, clocked, arming;
+static volatile bool requested, wake, clocked, arming, closing;
 static volatile unsigned epoch, ticks;
 static const volatile int16_t *volatile left;
 static const volatile int16_t *volatile right;
 static uint32_t last_update, last_progress, observed;
 static volatile uint32_t seen, peak;
 static volatile bool running, failed;
+static uint32_t released;
+static bool cooling, touched;
+static uint16_t cause;
 static uac_t device;
 static volatile usb_input_t *volatile input;
 static mirror_t mirror;
@@ -21,8 +24,10 @@ static mirror_t mirror;
 static void request(u32 word,void *unused)
 {
     (void)unused;
-    if (word==USB_CLOSE) { requested=arming=false; return; }
-    if (requested || running || failed) return;
+    // A close also acknowledges a fault: the main loop answers with USB_END
+    // once Slot-1 may go back to the ARM9, or USB_LOST when it may not.
+    if (word==USB_CLOSE) { requested=arming=false; closing=true; return; }
+    if (requested || running || failed || closing) return;
     if (word==USB_CLOCK) { arming=true; return; }
     if (word==USB_REQUEST) input=NULL;
     else
@@ -151,35 +156,93 @@ static void report(unsigned state)
 {
     unsigned errors=mirror.resets+device.short_packets+empty;
     if (errors>255) errors=255;
-    uint32_t packed=state<<28 | (peak>1023?1023:peak)<<18 | errors<<10 | (device.packets&1023);
+    // Before a configuration there are no packets to count: report how
+    // often the device had to detach and attach again instead.
+    unsigned count=state==USB_WAIT || state==USB_HOST || state==USB_REPLUG?
+                   device.replugs:device.packets&1023;
+    uint32_t packed=state<<28 | (peak>1023?1023:peak)<<18 | errors<<10 | count;
+    if (state==USB_LOST) packed=state<<28 | cause;
     fifoSendValue32(PICO_CHANNEL,packed);
     last_update=ticks;
 }
 
-void pico_usb_exit(void)
+static bool slot_ready(void)
 {
+    return (REG_SCFG_MC&(SCFG_MC_EJECTED|SCFG_MC_PWR_MASK))==SCFG_MC_PWR_ON;
+}
+
+// Detach from the host on every way out, including a fault: the pull-up
+// must not outlive the code that answers endpoint 0.
+static bool shut(void)
+{
+    bool clean=true;
     idle=false;
     if (running)
     {
         irqDisable(IRQ_CARD_LINE);
-        if (!failed) uac_stop(&device);
+        clean=uac_stop(&device);
         TIMER_CR(2)=0;
         running=false;
+        released=ticks;
+        cooling=true;
     }
     pico_usb_clock(NULL);
-    if (requested || failed) report(failed?USB_LOST:USB_END);
+    return clean;
 }
 
-static void fail(void)
+void pico_usb_exit(void)
+{
+    bool live=requested || running;
+    shut();
+    requested=arming=false;
+    if (live || failed) report(failed?USB_LOST:USB_END);
+}
+
+static void fail(unsigned why)
 {
     pico_resync();
+    cause=(uint16_t)(slot_ready()?why:USB_LOST_SLOT);
     failed=true;
-    pico_usb_exit();
+    touched=running;    // a refusal before the first command left the card alone
+    shut();
+    requested=arming=false;
+    report(USB_LOST);
+}
+
+// The ARM9 asked to end or to retry. A DLDI read never returns on a
+// cartridge that stopped answering, so after any fault the slot only goes
+// back when one harmless command still completes.
+static void finish(void)
+{
+    bool clean=shut();
+    closing=false;
+    input=NULL;
+    if (failed && !touched) clean=slot_ready();
+    else if (failed || !clean)
+    {
+        clean=slot_ready() && !(TIMER_CR(2)&TIMER_ENABLE);
+        if (clean)
+        {
+            TIMER_DATA(2)=0;
+            TIMER_CR(2)=TIMER_DIV_64 | TIMER_ENABLE;
+            clean=uac_probe();
+            TIMER_CR(2)=0;
+        }
+    }
+    if (!clean) cause=(uint16_t)((slot_ready()?USB_LOST_CARD:USB_LOST_SLOT)|USB_LOST_FINAL);
+    failed=!clean;
+    if (clean) cause=0;
+    report(clean?USB_END:USB_LOST);
 }
 
 void pico_usb_step(void)
 {
-    if (urgent_fault) { urgent_fault=false; fail(); return; }
+    if (urgent_fault) { urgent_fault=false; fail(USB_LOST_CARD); return; }
+    if (closing)
+    {
+        finish();
+        return;
+    }
     if (failed || !requested)
     {
         if (running)
@@ -192,18 +255,28 @@ void pico_usb_step(void)
     }
     if (!running)
     {
+        // The host has to see the previous device leave before the next one
+        // arrives, also when only the USB identity changes.
+        if (cooling && ticks-released<USB_GAP)
+        {
+            swiWaitForVBlank();
+            return;
+        }
+        cooling=false;
+        if (!slot_ready()) { fail(USB_LOST_SLOT); return; }
         // Timer 3 is the SDK real-time clock. Never take a busy DMA channel.
         if ((TIMER_CR(2)&TIMER_ENABLE) || (REG_DMA_CR(3)&DMA_BUSY))
         {
-            fail();
+            fail(USB_LOST_BUSY);
             return;
         }
         TIMER_DATA(2)=0;
         TIMER_CR(2)=TIMER_DIV_64 | TIMER_ENABLE;
         running=true;
+        peak=0;
         irqSet(IRQ_CARD_LINE,irq_line);
         irqEnable(IRQ_CARD_LINE);
-        if (!uac_start(&device,input!=NULL)) { fail(); return; }
+        if (!uac_start(&device,input!=NULL)) { fail(USB_LOST_CARD); return; }
         wake=true;
         report(USB_WAIT);
     }
@@ -212,33 +285,39 @@ void pico_usb_step(void)
     // power, input and shutdown events are still served under USB load.
     int old=enterCriticalSection();
     static unsigned polled;
-    bool due=wake;
+    bool due=wake,watch=false;
     if (polled!=ticks)
     {
         // Do not compete with the card IRQ at the VBlank boundary.
         if (!idle || (observed==device.packets && ticks-last_progress>1)) due=true;
         polled=ticks;
+        // The enumeration watchdog sends commands: keep the card IRQ out.
+        watch=!device.cfg;
+        if (watch) idle=false;
     }
     if (due) idle=false;
     wake=false;
     leaveCriticalSection(old);
+    if (watch && !uac_watch(&device)) { fail(USB_LOST_CARD); return; }
     bool again=due;
     for (int n=0;n<4 && again && requested;n++)
     {
         uint16_t start=TIMER_DATA(2);
         bool was_streaming=device.alt;
-        if (!uac_event(&device,&again)) { fail(); return; }
+        if (!uac_event(&device,&again)) { fail(USB_LOST_CARD); return; }
         uint16_t elapsed=TIMER_DATA(2)-start;
         if (was_streaming && elapsed>peak) peak=elapsed;
     }
     if (again) wake=true;
     if (observed!=device.packets) { observed=device.packets; last_progress=ticks; }
-    unsigned state=device.suspended?USB_SLEEP:!device.cfg?USB_WAIT:!device.alt?USB_READY:
+    unsigned state=device.detached?USB_REPLUG:
+        !device.cfg?(device.host && !device.suspended?USB_HOST:USB_WAIT):
+        device.suspended?USB_SLEEP:!device.alt?USB_READY:
         ((!input && !clocked) || !device.packets || ticks-last_progress>6)?USB_IDLE:USB_STREAM;
     static unsigned previous;
     if (previous!=state || ticks-last_update>=30) { previous=state; report(state); }
     __asm__ volatile("" ::: "memory");
-    idle=device.alt && device.pending && !device.suspended && !wake;
+    idle=uac_urgent(&device) && !wake;
     if (wake || prepare()) return;
     if (!wake) swiIntrWait(INTRWAIT_KEEP_FLAGS,IRQ_CARD_LINE|IRQ_VBLANK|IRQ_RECV_FIFO);
 }

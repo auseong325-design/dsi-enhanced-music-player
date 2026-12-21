@@ -18,6 +18,10 @@
 enum link_op { LINK_INFO=1, LINK_LIST, LINK_MORE, LINK_CONTROL, LINK_PUT,
                LINK_SEND, LINK_FINISH, LINK_GET, LINK_READ, LINK_DIGEST, LINK_CANCEL, LINK_PLAY, LINK_ENQUEUE,
                LINK_THEME };
+// LINK_CONTROL commands 11 and 12 carry a 4-byte value. Older players
+// answer LINK_INVALID and the PC falls back to the relative commands.
+enum { LINK_SEEK_TO=11, LINK_VOLUME_TO=12, LINK_VOLUME_MUTE=-41 };
+#define LINK_SEEK_MAX (24u*3600u*1000u)
 enum link_result { LINK_OK, LINK_AGAIN, LINK_INVALID, LINK_REJECTED, LINK_DISK,
                    LINK_EXISTS, LINK_MISMATCH, LINK_STOP, LINK_SPACE, LINK_EMPTY };
 enum link_phase { LINK_HANDSHAKE, LINK_SIGNIN, LINK_CONNECTED };

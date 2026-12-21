@@ -154,10 +154,21 @@ void uit_boot(const char *text)
     printf("%s", text);
 }
 
-void uit_repaint(void)
+void uit_repaint(bool keep_bottom)
 {
     clear_screen(SCREEN_TOP);
-    clear_screen(SCREEN_BOTTOM);
+    if (keep_bottom)
+    {
+        // The caller composes the whole bottom bitmap off screen and shows
+        // it in one pass. Blanking the LCD bitmap first would be visible
+        // until then.
+        select_screen(SCREEN_BOTTOM);
+        consoleClear();
+        memset(row_cache[SCREEN_BOTTOM], 0, sizeof(row_cache[SCREEN_BOTTOM]));
+        utext_forget(SCREEN_BOTTOM);
+    }
+    else
+        clear_screen(SCREEN_BOTTOM);
     last_mode = -1;
 }
 

@@ -908,6 +908,32 @@ static void test_misc(void)
     control_ok=false; cmd=3;
     CHECK(req(LINK_CONTROL,&cmd,1,&out)==LINK_EMPTY,"control empty");
     control_ok=true;
+    // Absolute seek and volume: 1 command byte and a little-endian value.
+    uint8_t abs_cmd[6]={LINK_SEEK_TO,0x10,0x27,0,0,0};
+    CHECK(req(LINK_CONTROL,abs_cmd,5,&out)==LINK_OK && last_control==LINK_SEEK_TO && !out,"seek to 10 s");
+    link_put32(abs_cmd+1,LINK_SEEK_MAX);
+    CHECK(req(LINK_CONTROL,abs_cmd,5,&out)==LINK_OK,"seek max");
+    link_put32(abs_cmd+1,LINK_SEEK_MAX+1);
+    CHECK(req(LINK_CONTROL,abs_cmd,5,&out)==LINK_INVALID,"seek beyond a day");
+    CHECK(req(LINK_CONTROL,abs_cmd,1,&out)==LINK_INVALID,"seek without value");
+    CHECK(req(LINK_CONTROL,abs_cmd,6,&out)==LINK_INVALID,"seek long payload");
+    abs_cmd[0]=LINK_VOLUME_TO;
+    for (int db=LINK_VOLUME_MUTE;db<=0;db++)
+    {
+        link_put32(abs_cmd+1,(uint32_t)db);
+        CHECK(req(LINK_CONTROL,abs_cmd,5,&out)==LINK_OK && last_control==LINK_VOLUME_TO,"volume range");
+    }
+    link_put32(abs_cmd+1,1);
+    CHECK(req(LINK_CONTROL,abs_cmd,5,&out)==LINK_INVALID,"volume above 0 dB");
+    link_put32(abs_cmd+1,(uint32_t)(LINK_VOLUME_MUTE-1));
+    CHECK(req(LINK_CONTROL,abs_cmd,5,&out)==LINK_INVALID,"volume below mute");
+    abs_cmd[0]=1;
+    CHECK(req(LINK_CONTROL,abs_cmd,5,&out)==LINK_INVALID,"relative command with value");
+    abs_cmd[0]=13;
+    CHECK(req(LINK_CONTROL,abs_cmd,5,&out)==LINK_INVALID,"unknown absolute command");
+    control_ok=false; abs_cmd[0]=LINK_SEEK_TO; link_put32(abs_cmd+1,0);
+    CHECK(req(LINK_CONTROL,abs_cmd,5,&out)==LINK_EMPTY,"seek without a song");
+    control_ok=true;
 
     // Sizes beyond INT32_MAX.
     unsigned s0=starts;

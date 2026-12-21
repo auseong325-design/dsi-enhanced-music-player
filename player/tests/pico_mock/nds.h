@@ -65,10 +65,21 @@ static inline void leaveCriticalSection(int s) { (void)s; }
 #define KEY_R (1u<<8)
 #define KEY_Y (1u<<11)
 #define KEY_X (1u<<10)
+#define KEY_RIGHT (1u<<4)
+#define KEY_LEFT (1u<<5)
+#define KEY_UP (1u<<6)
+#define KEY_DOWN (1u<<7)
+#define KEY_L (1u<<9)
 #define BUS_OWNER_ARM7 false
+#define BUS_OWNER_ARM9 true
+#define BUS_CLOCK 33513982u
+typedef uint32_t sec_t;
 void sysSetCardOwner(bool owner);
 void scanKeys(void);
 unsigned keysHeld(void);
 bool fifoCheckValue32(unsigned id);
 uint32_t fifoGetValue32(unsigned id);
+uint32_t cpuGetTiming(void);
+static inline void DC_FlushRange(const void *base, uint32_t size) { (void)base; (void)size; }
+static inline void *memUncached(void *address) { return address; }
 #endif

@@ -26,7 +26,32 @@ internal sealed partial class StudioForm
             _ => T("미디어 변환", "Media converter")
         };
         c.Text(title, R(x, y + 8, w - 230, 36), s.Ink, 19, true);
-        if (receive)
+        if (page == Sheet.Music)
+        {
+            float field = Math.Clamp(w * .38f, 162, 350);
+            var q = R(r-field,y+12,field,28);
+            c.Fill(q,Mix(s.Panel,s.Dark ? Color.Black : Color.White,.57));
+            c.Frame(q,c.Over("search") ? s.Accent : s.Edge);
+            c.Line(q.Left+1,q.Top+1,q.Right-1,q.Top+1,A(Color.Black,24));
+            using var pen = new Pen(s.Subtle, 1.45f);
+            c.G.DrawEllipse(pen, q.X+8, q.Y+7, 10, 10);
+            c.Line(q.X+17,q.Y+16,q.X+21,q.Y+20,s.Subtle,2);
+            bool searching = MusicFilter.Length > 0;
+            c.Text(searching ? MusicFilter : T("음악 검색   Ctrl+F","Search   Ctrl+F"),
+                R(q.X+28,q.Y,q.Width-55,q.Height), searching ? s.Ink : s.Subtle,12.5f);
+            c.Hit("search", T("제목·아티스트·앨범 검색", "Search title, artist and album"),
+                q with { Width=q.Width-(searching?25:0) }, SearchMusic);
+            if(searching)
+            {
+                var close=R(q.Right-25,q.Top,25,q.Height);
+                c.Mid("×",close,s.Ink,16,true,"Tahoma");
+                c.Hit("clear.filter",T("검색 해제","Clear search"),close,ClearSearch);
+            }
+            int count = fileList.Items.Count;
+            c.Right(T($"{count:N0}곡",count == 1 ? "1 track" : $"{count:N0} tracks"),
+                R(x+112,y+11,w-field-123,29),s.Subtle,12.5f);
+        }
+        else if (receive)
         {
             c.Key("parent", T("상위 폴더", "Parent"), R(r - 216, y + 11, 103, 31), BrowseParent,
                 false, remote.Folder != "" && Idle);
@@ -48,21 +73,45 @@ internal sealed partial class StudioForm
             Sheet.Receive => remote.Connected ? "SD   /   " + remote.Folder.Replace("/", "   /   ") : T("Wi-Fi 연결 대기", "Waiting for Wi-Fi"),
             _ => T("동영상 · 사진 · 만화 · PDF · 전자책 · 문서", "Video · Photos · Comics · PDF · Books · Documents")
         };
-        c.Text(note, R(row.X, row.Y, w - 93, row.Height), s.Subtle, 12.5f);
-        c.Right($"{fileList.Items.Count}  {T("개", "files")}", row, s.Accent, 13, true);
+        if (page==Sheet.Music)
+        {
+            float leftWidth=Math.Min(286,(w-12)*.51f), rightWidth=Math.Min(254,w-leftWidth-10);
+            c.Key("add",T("+ 파일", "+ Files"),R(x,row.Top,leftWidth*.31f-3,23),PickFiles,size:12);
+            c.Key("import.folder",T("+ 폴더", "+ Folder"),R(x+leftWidth*.31f,row.Top,leftWidth*.32f-3,23),ImportFolder,size:12);
+            c.Key("remove",T("목록에서 빼기","Remove"),R(x+leftWidth*.63f,row.Top,leftWidth*.37f,23),RemoveSelected,
+                  false,selected.Length>0,T("원본은 유지됩니다.","Keep the original files."),11.5f);
+            c.Key("playlist.load",T("목록 불러오기","Load playlist"),R(r-rightWidth,row.Top,rightWidth/2-2,23),LoadPlaylist,size:12);
+            c.Key("playlist.save",T("목록 저장","Save playlist"),R(r-rightWidth/2+2,row.Top,rightWidth/2-2,23),SavePlaylist,
+                false,fileList.Items.Count>0,T("M3U8 재생 목록 저장", "Save an M3U8 playlist"),12);
+        }
+        else
+        {
+            c.Text(note, R(row.X, row.Y, w - 93, row.Height), s.Subtle, 12.5f);
+            c.Right($"{fileList.Items.Count}  {T("개", "files")}", row, s.Accent, 13, true);
+        }
         var head = R(x, table.Y - 25, w, 25);
         c.Grad(head, Mix(s.Background, s.Panel, .35), Mix(s.Background, s.Edge, .32));
         c.Frame(head, s.Edge);
-        c.Mid("#", R(x + 2, head.Y, 40, 25), s.Subtle, 11, true, "Tahoma");
-        c.Text(T("이름", "File"), R(x + 70, head.Y, w - 251, 25), s.Ink, 12, true);
-        c.Text(page == Sheet.Send ? T("대상 폴더", "Destination") : T("형식", "Type"), R(r - 183, head.Y, 89, 25), s.Ink, 12, true);
-        c.Right(T("크기", "Size"), R(r - 92, head.Y, 74, 25), s.Ink, 12, true);
+        if (LibraryLayout && page == Sheet.Music) DrawTrackHeader(c, head);
+        else
+        {
+            c.Mid("#", R(x + 2, head.Y, 40, 25), s.Subtle, 11, true, "Tahoma");
+            c.Text(T("이름", "File"), R(x + 70, head.Y, w - 251, 25), s.Ink, 12, true);
+            c.Text(page == Sheet.Send ? T("대상 폴더", "Destination") : T("형식", "Type"), R(r - 183, head.Y, 89, 25), s.Ink, 12, true);
+            c.Right(T("크기", "Size"), R(r - 92, head.Y, 74, 25), s.Ink, 12, true);
+        }
         c.Fill(table, s.Panel);
         c.Frame(table, s.Edge);
         if (fileList.Items.Count == 0)
         {
-            c.Sprite("bot_flow", In(table, 1), R(0, 41, 256, 101));
-            float d = Math.Min(102, table.Height * .43f), mid = table.Left + table.Width / 2;
+            if (LibraryLayout)
+            {
+                c.Grad(In(table,1),Mix(s.Panel,s.Background,.52),s.Panel);
+                for (float t=table.Top+32; t < table.Bottom-1; t+=31)
+                    c.Line(table.Left+1,t,table.Right-1,t,A(s.Edge,43));
+            }
+            else c.Sprite("bot_flow", In(table, 1), R(0, 41, 256, 101));
+            float d = Math.Min(102, table.Height * .40f), mid = table.Left + table.Width / 2;
             c.Image(s[page == Sheet.Music ? "art_note" : "art_folder"],
                 R(mid - d / 2, table.Top + table.Height * .43f - d / 2, d, d), pixel: s.Id == "arcade");
             string prompt = page switch
@@ -73,8 +122,10 @@ internal sealed partial class StudioForm
                 _ => !remote.Connected ? T("DSi 연결하기", "Connect a DSi") :
                     remote.Listing ? T("불러오는 중…", "Loading…") : T("빈 폴더   ·   상위로", "Empty folder   ·   Up")
             };
-            c.Key("empty", prompt, R(mid - 119, table.Top + table.Height * .74f, 238, 34),
-                () => { if (!receive) PickFiles(); else if (!remote.Connected) DevicePage(false); else BrowseParent(); },
+            bool filtered = page == Sheet.Music && MusicFilter.Length > 0;
+            if (filtered) prompt = T("검색 결과 없음 · 필터 해제","No matches · Clear filter");
+            c.Key("empty", prompt, R(mid - 119, Math.Min(table.Bottom-40, table.Top+table.Height*.74f), 238, 34),
+                () => { if (filtered) ClearSearch(); else if (!receive) PickFiles(); else if (!remote.Connected) DevicePage(false); else BrowseParent(); },
                 true, !receive || !remote.Listing);
         }
         float bottom = table.Bottom + 9;
@@ -83,12 +134,11 @@ internal sealed partial class StudioForm
             var labels = PresetLabels();
             int preset = Array.IndexOf(Presets, prefs.Preset);
             bool ready = converting == null;
-            c.Key("preset", labels[preset] + "   ▾", R(x, bottom, w - 155, 32),
-                () => Pick("preset", labels, preset, i => prefs.Preset = Presets[i]), false, ready,
-                T("동영상에만 적용", "For video only"));
-            c.Key("minutes", prefs.Minutes + T("분씩 나누기  ▾", " min parts   ▾"), R(r - 147, bottom, 147, 32),
+            c.Combo("preset", labels[preset], R(x, bottom, w - 155, 32),
+                () => Pick("preset", labels, preset, i => prefs.Preset = Presets[i]), ready);
+            c.Combo("minutes", prefs.Minutes + T("분씩 나누기", " min parts"), R(r - 147, bottom, 147, 32),
                 () => Pick("minutes", Enumerable.Range(1, 20).Select(i => i + T("분", " min")).ToArray(),
-                         prefs.Minutes - 1, i => prefs.Minutes = i + 1), false, ready);
+                         prefs.Minutes - 1, i => prefs.Minutes = i + 1), ready);
             bottom += 39;
         }
         if (receive || transcode)
@@ -104,12 +154,18 @@ internal sealed partial class StudioForm
             string[] paths = ["auto", .. TransferPaths.Roots];
             string[] shown = [T("자동 분류", "Automatic"), .. TransferPaths.Roots.Select(p => "/" + p)];
             int index = Array.IndexOf(paths, destination);
-            c.Key("target", shown[index] + "  ▾", R(x, bottom, 144, 29),
+            c.Combo("target", shown[index], R(x, bottom, 144, 29),
                 () => Pick("target", shown, index, i => { destination = paths[i]; ShowFiles(); }));
             c.Right(T("같은 이름의 파일은 건너뜁니다.", "Existing files are skipped."), R(x + 151, bottom, w - 151, 29), s.Subtle, 12.5f);
         }
-        else c.Text(T("곡을 골라 보내기 목록에 추가할 수 있습니다.", "Select tracks to add them to the send list."),
-                    R(x, bottom, w, 30), s.Subtle, 12.5f);
+        else
+        {
+            string info = selected.Length > 0 ? T($"{selected.Length}곡 선택", $"{selected.Length} selected") :
+                T("곡을 두 번 누르면 바로 재생합니다.", "Double-click a track to play.");
+            c.Text(info,R(x,bottom,w-164,30),s.Subtle,12.5f);
+            c.Key("selection.send",T("선택곡 바로 전송","Send selected now"),R(r-156,bottom,156,28),
+                  SendSelection, false, remote.Connected && Idle && selected.Length>0, size:12);
+        }
         float by = bottom + 39, bw = (w - 14) / 3;
         RectangleF Btn(int i) => R(x + (bw + 7) * i, by, bw, 39);
         if (page == Sheet.Music)
@@ -117,8 +173,8 @@ internal sealed partial class StudioForm
             c.Key("music.play", T("선택 재생", "Play selected"), Btn(0), OpenSelected, true, selected.Length > 0 && !USB);
             c.Key("music.send", T("보내기에 추가", "Add to Send"), Btn(1),
                 () => QueueForSend(selected.Select(r => r.Path)), false, selected.Length > 0);
-            c.Key("music.clear", T("목록 비우기", "Clear list"), Btn(2), () => { SelectAllRows(); RemoveSelected(); },
-                false, music.Count != 0);
+            c.Key("music.clear", MusicFilter.Length == 0 ? T("목록 비우기", "Clear list") : T("검색곡 빼기", "Remove matches"), Btn(2), () => { SelectAllRows(); RemoveSelected(); },
+                false, fileList.Items.Count != 0, T("현재 표시한 곡만 목록에서 뺍니다. 원본 파일은 유지됩니다.", "Remove visible tracks from the list. Keep the files."));
         }
         else if (page == Sheet.Send)
         {

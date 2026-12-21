@@ -16,8 +16,8 @@ ifeq ($(MUSIC_USB)$(MUSIC_WIFI),11)
 GAME_TITLE := DSi Music
 GAME_SUBTITLE := Player / USB / Wi-Fi
 else ifeq ($(MUSIC_USB),1)
-GAME_TITLE := DSi Music USB
-GAME_SUBTITLE := DSpico PC Audio
+# USB sessions are started from the PC panel, which the Wi-Fi sources own.
+$(error MUSIC_USB=1 needs MUSIC_WIFI=1: USB is a page of the PC panel)
 else
 GAME_TITLE := DSi Music Wi-Fi
 GAME_SUBTITLE := WPA2 / PC Link

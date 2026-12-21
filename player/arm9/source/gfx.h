@@ -46,6 +46,23 @@ void gfx_dirty(int s, int x, int y, int w, int h);
 // The drawn area of a surface since the last call (false if none).
 bool gfx_take_dirty(gfx_surface_t *surf, int *x0, int *y0, int *x1, int *y1);
 
+// Composed screens. The LCD bitmaps are single buffers: a region that is
+// cleared and redrawn in place is visible half-drawn whenever the frame is
+// late (audio decoding, the Wi-Fi worker, a storage read) and the LCD scans
+// it in between. A screen with a back buffer (256x192, from gfx_set_buffer)
+// is drawn there while gfx_compose() is on; gfx_present() then copies the
+// area drawn to the LCD bitmap in one top-down pass, so the LCD only ever
+// holds complete states. Without a buffer both calls do nothing and drawing
+// goes to the LCD bitmap as before.
+void gfx_set_buffer(int s, uint16_t *px);
+// False if the screen has no buffer (drawing stays direct).
+bool gfx_compose(int s, bool on);
+// Clears the buffer to transparent, like a blank LCD bitmap. Nothing is
+// shown until the next gfx_present(), which then copies the whole screen.
+void gfx_wipe(int s);
+// True if pixels were copied to the LCD bitmap.
+bool gfx_present(int s);
+
 // Clip rectangle for all drawing (rect, fill, images, text); the whole
 // screen by default.
 typedef struct { int x0, y0, x1, y1; } gfx_clip_t;

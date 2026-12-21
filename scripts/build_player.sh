@@ -91,7 +91,7 @@ if [ "${SKIP_TESTS:-0}" != 1 ]; then
     echo layout=xp >sd/_dsimusic/themes/legacy/theme.ini
     echo old >sd/_dsiplayer.cfg
     echo xp >sd/_dsiplayer/theme.txt
-    (cd sd && ../test_music && grep -qx old _dsiplayer.cfg && grep -qx xp _dsiplayer/theme.txt)
+    (cd sd && ../test_music "$(grep -c . ../player/tools/themes.txt)" && grep -qx old _dsiplayer.cfg && grep -qx xp _dsiplayer/theme.txt)
     make -C player/tests stream | tail -2
     make -C player/tests all > /dev/null
     player/tests/build/test_dsp | tail -1

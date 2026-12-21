@@ -44,7 +44,7 @@ def generate(out, music):
     names = (ROOT / "player/tools/themes.txt").read_text("ascii").splitlines()
     profiles = chimes.bank()
     hashes = {k:v for v,k in (s.split("  ", 1) for s in (music/"player-files.sha256").read_text().splitlines())}
-    assert len(names) == len(set(names)) == 14 and set(names) == set(profiles)
+    assert len(names) == len(set(names)) > 0 and set(names) == set(profiles)
     out.mkdir(exist_ok=True, parents=True)
     with ZipFile(out/"packs.zip", "w") as archive:
         def add(name, data):
@@ -71,7 +71,7 @@ def generate(out, music):
                     wav.setparams((1, 2, round(chimes.RATE), 0, "NONE", ""))
                     wav.writeframes(struct.pack(f"<{len(pcm)}h", *(int(x*.34) for x in pcm)))
                 add(f"{name}.{event}.wav", buffer.getvalue())
-    print("14 original packs and 56 UI sounds", sha256((out/"packs.zip").read_bytes()).hexdigest())
+    print(f"{len(names)} original packs and {sum(map(len, profiles.values()))} UI sounds", sha256((out/"packs.zip").read_bytes()).hexdigest())
 
 
 if __name__ == "__main__":

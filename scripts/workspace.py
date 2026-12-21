@@ -65,7 +65,8 @@ def check_standard(outputs):
     rom = outputs / "dsi_music.nds"
     standalone = {"dsi_music.nds"}
     theme_ids = (ROOT / "player/tools/themes.txt").read_text("ascii").splitlines()
-    if (not 1 <= len(theme_ids) <= 16 or len(set(theme_ids)) != len(theme_ids) or
+    # The player lists up to 32 installed packs (MAX_SKINS in skin.c).
+    if (not 1 <= len(theme_ids) <= 32 or len(set(theme_ids)) != len(theme_ids) or
             any(not re.fullmatch("[a-z][a-z0-9_]{0,30}", name) for name in theme_ids)):
         raise SystemExit("Invalid theme list")
     themes = {f"themes/{theme}/theme.{ext}" for theme in theme_ids
@@ -220,7 +221,8 @@ def desktop_inventory(outputs, digests):
         ("Desktop.md", VAULT / "Desktop.md"),
         ("Media.ko.txt", ROOT / "scripts/media-guide.ko.txt"),
         *((f"images/{name}.png", VAULT / f"images/{name}.png") for name in
-          ("pc-themes", "pc-mini", "pc-player", "pc-link", "pc-usb", "wifi-menu", "wifi-panel", "usb-start")),
+          ("pc-themes", "pc-mini", "pc-player", "pc-library", "pc-search", "pc-link", "pc-usb",
+           "wifi-menu", "wifi-panel", "usb-start")),
         *(("licenses/" + name, pc / name) for name in PC_NOTICES),
         ("PC/Install-Converter.cmd", ROOT / "scripts/Install-Converter.cmd"),
         ("PC/Converter/requirements.txt", ROOT / "scripts/requirements-media.txt"),

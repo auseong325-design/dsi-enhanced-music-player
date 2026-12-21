@@ -33,9 +33,30 @@ for name in extra1 zzbad; do
     cp -R "$skins/crystal" "$skins/$name"
 done
 printf DPAK >"$skins/zzbad/theme.pak"
-(cd "$tmp" && "$bin" many)
+packs=$(( $(grep -c . ../tools/themes.txt) + 2 ))
+(cd "$tmp" && "$bin" many "$packs")
 mkdir -p "$tmp/flat/fat:/"
 (cd "$tmp/flat" && "$bin" flat)
+# Bottom screen composition. The same scripted input once composed and once
+# drawn in place (no back buffer): the composed run never shows a state in
+# between, the in-place run reproduces them, and both end every frame with
+# the same pixels. The Wi-Fi panel runs with a scripted link state.
+for run in compose panel; do
+    exe="$bin"
+    if [ "$run" = panel ]; then exe="$PWD/build/test_panel"; fi
+    for mode in composed direct; do
+        mkdir -p "$tmp/$run-$mode/fat:/_dsimusic/themes"
+        cp -R ../../artifacts/themes/* "$tmp/$run-$mode/fat:/_dsimusic/themes/"
+        cp "$tmp/fat:/01.mp3" "$tmp/fat:/02.flac" "$tmp/$run-$mode/fat:/"
+    done
+    (cd "$tmp/$run-composed" && "$exe" "$run")
+    (cd "$tmp/$run-direct" && "$exe" "$run" direct)
+    cmp "$tmp/$run-composed/frames.txt" "$tmp/$run-direct/frames.txt"
+    echo "$run: $(wc -l < "$tmp/$run-composed/frames.txt") frames pixel-identical composed and in place"
+done
+# Panel pages for inspection only: not part of the screen gallery.
+mkdir -p build/panel-screens
+cp "$tmp/panel-composed/"panel-*.raw build/panel-screens/
 cp "$tmp/"*.raw build/screens/
 cmp "$tmp/fat:/_dsimusic/Play-0001.csv" "$tmp/fat:/_dsimusic/Play-0002.csv"
 mkdir -p build/diagnostics

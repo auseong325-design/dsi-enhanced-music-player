@@ -75,9 +75,10 @@ internal static class TransferPaths
 }
 
 internal enum Op : byte { Info = 1, List, More, Control, Put, Send, Finish, Get, Read, Digest, Cancel, Play, Enqueue, Theme }
-internal sealed class DeviceError(string message, bool cancelQueue=false) : Exception(message)
+internal sealed class DeviceError(string message, bool cancelQueue=false, byte status=0) : Exception(message)
 {
     internal bool CancelQueue { get; } = cancelQueue;
+    internal bool Invalid => status == 2; // an older player doesn't know the request
 }
 internal sealed record Playback(byte State, byte Repeat, bool Shuffle, sbyte Volume, uint Position,
                                 uint Duration, string Title, string Artist);
@@ -131,7 +132,7 @@ internal sealed class Wire(SslStream stream, CancellationToken stop)
                 8 => "SD 카드의 여유 공간이 부족합니다.",
                 9 => "재생할 수 있는 곡이 없습니다.",
                 _ => "DSi가 전송을 거부했습니다."
-            }, Status==7);
+            }, Status==7, Status);
     }
 
     internal async Task<Playback> Info()
@@ -149,6 +150,13 @@ internal sealed class Wire(SslStream stream, CancellationToken stop)
     {
         tx[4] = (byte)control;
         await Exchange(Op.Control,1);
+    }
+
+    internal async Task Control(Absolute control, int value)
+    {
+        tx[4] = (byte)control;
+        BinaryPrimitives.WriteInt32LittleEndian(tx.AsSpan(5), value);
+        await Exchange(Op.Control,5);
     }
 
     internal static bool ThemeName(string id) => id.Length is >0 and <=31 &&

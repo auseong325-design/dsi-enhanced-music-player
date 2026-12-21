@@ -3,7 +3,7 @@
 // The audio and input loops own the frame rate. No animation asks for a tick.
 typedef enum {
     GLASS, SCANNER, WAVE, REELS, WATER, LCD, HEART, PIXEL, RADIO,
-    TILES, SONAR, DOTS, CONSOLE, GLIDER
+    TILES, SONAR, DOTS, CONSOLE, GLIDER, SIGNAL_BARS, BEACH_WAVE, ORBIT_DIAL
 } motif_t;
 static motif_t motif;
 static uint32_t motion_step, motion_last;
@@ -14,7 +14,8 @@ static void set_motif(const char *id)
     static const struct { const char *id; motif_t motif; } map[] = {
         {"crystal",GLASS},{"matte",SCANNER},{"pulse",WAVE},{"tape",REELS},
         {"lagoon",WATER},{"matrix",LCD},{"berry",HEART},{"arcade",PIXEL},{"metro",RADIO},
-        {"stride",TILES},{"ion",SONAR},{"pop",DOTS},{"studio",CONSOLE},{"prism",GLIDER}
+        {"stride",TILES},{"ion",SONAR},{"pop",DOTS},{"studio",CONSOLE},{"prism",GLIDER},
+        {"folder",SIGNAL_BARS},{"soda",BEACH_WAVE},{"orbit",ORBIT_DIAL}
     };
     motif = GLASS;
     for (unsigned i = 0; i < sizeof(map)/sizeof(*map); i++)
@@ -196,6 +197,33 @@ static void animate_now(const app_model_t *m)
                 rect(TOP,118+(j*11+1)/2,101+channel*7,4,5,j>=18 ? RGB(255,80,28) : a);
         }
         break;
+    case SIGNAL_BARS:
+        // The signal runs up the hinge, then a small star crosses the skyline.
+        for (int i=0; i<5; i++)
+            rect(TOP,119+4*i,114-2*i,3,2+2*i,i<1+bounce(t/2,4) ? a : b);
+        for (int i=0; i<4; i++)
+        {
+            int p=(t+9*i)%38;
+            if (p<9) glint(154+i*25,105+(i%2)*5,bounce(p,4),i&1 ? a : RGB(233,117,156));
+        }
+        break;
+    case BEACH_WAVE:
+        for (int i=0; i<40; i++)
+            rect(TOP,120+i*3,110+wave[(i*2+t)%24]/3,3,1,a);
+        for (int i=0; i<4; i++)
+        {
+            int p=(t+4*i)%17;
+            if (p<11) glint(128+31*i+wave[(p+i)%24],111-p,1+i%2,i&1 ? b : RGB(248,132,30));
+        }
+        break;
+    case ORBIT_DIAL:
+        for (int i=0; i<6; i++)
+        {
+            int p=(t+24-i)%24;
+            int xx=181+wave[p]*8, yy=107+wave[(p+6)%24];
+            rect(TOP,xx,yy,4,2,blend(T->panel,a,250-i*36));
+        }
+        break;
     case GLIDER:
     {
         int x=139+(t*2)%96, y=107+wave[t%24]/2;
@@ -221,7 +249,6 @@ static int tab_flash(const app_model_t *m)
         last = m->mode;
     }
     if (!active) return -1;
-    region_set(BOT, 0, false);
     int step = (int)(motion_step - start);
     if (!motion_on || m->locked || m->notice || step < 0 || step >= 4)
     {

@@ -34,6 +34,20 @@ internal sealed class TestLink(string inbox) : IDeviceLink
     public void Browse(string folder) => Last = "browse/" + folder;
     public void Receive(RemoteEntry[] entries) => Last = "receive/" + entries.Length;
     public void Control(Transport command) => Last = command.ToString();
+    public readonly List<uint> Seeks = [];
+    public readonly List<int> Volumes = [];
+    public void Seek(uint milliseconds)
+    {
+        Seeks.Add(milliseconds);
+        Last = "seek/" + milliseconds;
+        Report(View with { PositionMs = milliseconds });
+    }
+    public void SetVolume(int decibels)
+    {
+        Volumes.Add(decibels);
+        Last = "volume/" + decibels;
+        Report(View with { Volume = decibels });
+    }
     public void ApplyTheme(string id)
     {
         Last = id;

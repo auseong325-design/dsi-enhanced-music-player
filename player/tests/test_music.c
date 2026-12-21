@@ -8,6 +8,7 @@
 #include "storage.h"
 #include <stdlib.h>
 #include <unistd.h>
+#include <sys/stat.h>
 
 static bool cancel(int pass, uint32_t done, uint32_t size)
 {
@@ -159,12 +160,51 @@ static void theme_tests(void)
     printf("%d themes, exact thumbnails, 13 malformed indexes, font bounds and rollback OK\n",skin_count());
 }
 
-int main(void)
+// More packs than the chooser lists: the first by folder name stay, in any
+// directory order, and the list is sorted.
+static void many_themes(void)
+{
+    char path[96];
+    assert(!mkdir("many", 0777) && !mkdir("many/_dsimusic", 0777) && !mkdir("many/_dsimusic/themes", 0777));
+    for (int i = 39; i >= 0; i--)
+    {
+        int n = (i * 7) % 40;
+        snprintf(path, sizeof(path), "many/_dsimusic/themes/p%02d", n);
+        assert(!mkdir(path, 0777));
+        snprintf(path, sizeof(path), "many/_dsimusic/themes/p%02d/theme.ini", n);
+        assert(!symlink("../../../../_dsimusic/themes/crystal/theme.ini", path));
+        snprintf(path, sizeof(path), "many/_dsimusic/themes/p%02d/theme.pak", n);
+        assert(!symlink("../../../../_dsimusic/themes/crystal/theme.pak", path));
+    }
+    assert(skin_scan("many/") == 32);
+    for (int i = 0; i < 32; i++)
+    {
+        snprintf(path, sizeof(path), "p%02d", i);
+        assert(!strcmp(skin_id(i), path) && skin_find(path) == i);
+    }
+    assert(skin_find("p32") == -1 && skin_find("p39") == -1 && skin_load(31, NULL));
+    for (int i = 0; i < 40; i++)
+    {
+        snprintf(path, sizeof(path), "many/_dsimusic/themes/p%02d/theme.ini", i);
+        assert(!unlink(path));
+        snprintf(path, sizeof(path), "many/_dsimusic/themes/p%02d/theme.pak", i);
+        assert(!unlink(path));
+        snprintf(path, sizeof(path), "many/_dsimusic/themes/p%02d", i);
+        assert(!rmdir(path));
+    }
+    assert(!rmdir("many/_dsimusic/themes") && !rmdir("many/_dsimusic") && !rmdir("many"));
+    puts("40 installed packs: the first 32 by name are listed in order");
+}
+
+// Optional argument: the number of standard themes (tools/themes.txt).
+int main(int argc, char **argv)
 {
     config_t settings;
     config_set_root("./");
     assert(!config_load(&settings));
-    assert(skin_scan("./") == 14);
+    many_themes();
+    int themes = skin_scan("./");
+    assert(themes > 0 && themes <= 32 && (argc < 2 || themes == atoi(argv[1])));
     assert(skin_find("legacy") == -1);
     assert(strcmp(skin_selected("./"), "crystal") == 0);
     assert(skin_load(skin_find("crystal"), NULL));

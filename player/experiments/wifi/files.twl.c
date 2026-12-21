@@ -288,7 +288,15 @@ static enum link_result process(link_client *c, unsigned op, size_t n, size_t *o
             *out=c->info(c);
             return *out<=LINK_CHUNK ? LINK_OK : LINK_INVALID;
         case LINK_CONTROL:
-            if (n!=1 || c->data[0]<1 || c->data[0]>10) return LINK_INVALID;
+            // One byte: a relative command 1..10. Five bytes: an absolute
+            // command and a little-endian value (seek ms, or volume dB).
+            if (n==5 && c->data[0]==LINK_SEEK_TO) { if (link_u32(c->data+1)>LINK_SEEK_MAX) return LINK_INVALID; }
+            else if (n==5 && c->data[0]==LINK_VOLUME_TO)
+            {
+                int32_t db=(int32_t)link_u32(c->data+1);
+                if (db<LINK_VOLUME_MUTE || db>0) return LINK_INVALID;
+            }
+            else if (n!=1 || c->data[0]<1 || c->data[0]>10) return LINK_INVALID;
             return c->control(c,c->data[0]) ? LINK_OK : LINK_EMPTY;
         case LINK_THEME:
             if (!c->theme || n>31) return LINK_INVALID;

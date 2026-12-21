@@ -8,7 +8,11 @@ internal sealed partial class StudioForm
 {
     private readonly ListBox fileList = new TrackList();
     private readonly List<string> send = [], convert = [], converted = [];
-    private readonly record struct Row(string Path, string Label, string Detail, string Size, RemoteEntry? Entry = null);
+    private readonly record struct Row(string Path, string Label, string Detail, string Size, RemoteEntry? Entry = null)
+    {
+        // The list box stores this text per row; also read by screen readers.
+        public override string ToString() => Label;
+    }
     private readonly HashSet<string> photoResults = new(StringComparer.OrdinalIgnoreCase);
     private string destination = "auto";
     private string? conversionSummary;
@@ -87,6 +91,55 @@ internal sealed partial class StudioForm
         fileList.Bounds = Rect(In(Table, 2));
         fileList.ItemHeight = Math.Max(21, (int)Math.Round(zoom * 31));
     }
+    // Small, skin-tinted media icons, on the same grid as the two cover sprites.
+    private static void DrawMediaStamp(Canvas c, string kind, float x, float y)
+    {
+        var line = Mix(c.Skin.Accent, Color.FromArgb(21, 32, 53), .56);
+        var paper = Mix(c.Skin.Panel, Color.White, .88);
+        var mid = Mix(c.Skin.Accent, paper, .34);
+        void Pixel(float u, float v, float w, float h, Color color) => c.Fill(R(x+u,y+v,w,h), color);
+        switch (kind)
+        {
+            case "photo":
+                Pixel(0,1,19,16,line);
+                Pixel(1,2,17,14,paper);
+                c.Grad(R(x+2,y+3,15,11), Mix(c.Skin.Accent, Color.SkyBlue, .76), Color.AliceBlue);
+                Pixel(12,4,3,3,Color.Orange);
+                Pixel(3,10,7,4,Color.SeaGreen);
+                Pixel(4,9,5,1,Color.SeaGreen);
+                Pixel(5,8,3,1,Color.SeaGreen);
+                Pixel(8,12,9,2,Color.OliveDrab);
+                Pixel(10,11,7,1,Color.OliveDrab);
+                Pixel(12,10,4,1,Color.OliveDrab);
+                break;
+            case "video":
+                Pixel(0,1,18,16,line);
+                c.Grad(R(x+3,y+2,12,14),mid,c.Skin.Accent);
+                for (int i=3; i<16; i+=4) { Pixel(1,i,1,2,paper); Pixel(16,i,1,2,paper); }
+                for (int i=0; i<4; i++) Pixel(7+i,6+i,1,7-i*2,Color.White);
+                break;
+            case "books":
+                Pixel(2,0,15,18,line);
+                c.Grad(R(x+3,y+1,13,13),mid,c.Skin.Accent);
+                Pixel(5,1,1,13,line);
+                Pixel(8,4,6,3,paper);
+                Pixel(3,15,13,2,paper);
+                Pixel(11,12,2,6,Color.Tomato);
+                break;
+            case "music":
+                c.Sprite("cover_note", R(x-1,y-1,21,21));
+                break;
+            default:
+                Pixel(2,0,11,18,line);
+                Pixel(12,4,5,14,line);
+                Pixel(3,1,9,16,paper);
+                Pixel(11,5,5,12,paper);
+                for (int i=0; i<4; i++) Pixel(12,1+i,i+1,1,mid);
+                for (int i=0; i<3; i++) Pixel(5,7+i*3,i==2 ? 6 : 9,1,line);
+                break;
+        }
+    }
+
     private void PaintRow(object? sender, DrawItemEventArgs e)
     {
         if (e.Index < 0 || e.Index >= fileList.Items.Count || fileList.Items[e.Index] is not Row row) return;
@@ -105,25 +158,32 @@ internal sealed partial class StudioForm
         Color ink = selected ? skin.Select : now ? skin.Accent : skin.Ink;
         Color sub = selected ? skin.Select : skin.Subtle;
         c.Mid(now ? "▶" : (e.Index + 1).ToString("00"), R(2, 0, 40, h), sub, 11, true, "Tahoma");
-        if (folder || TransferPaths.Audio(row.Path))
+        if (folder || page == Sheet.Music || TransferPaths.Audio(row.Path))
             c.Sprite(folder ? "cover_folder" : "cover_note", R(43, (h - 21) / 2, 21, 21));
         else
+            DrawMediaStamp(c, TransferPaths.Classify(row.Path), 44, MathF.Round((h - 18) / 2));
+        if (LibraryLayout && page == Sheet.Music)
+            DrawTrack(c, row, w, h, ink, sub, now);
+        else
         {
-            c.Fill(R(46, 6, 15, 19), Mix(skin.Accent, skin.Panel, .85));
-            c.Frame(R(46, 6, 15, 19), skin.Edge);
-            for (int i = 0; i < 3; i++) c.Line(49, 11 + i * 4, 57, 11 + i * 4, skin.Accent);
+            c.Text(row.Label, R(71, 0, w - 261, h), ink, 13, now || folder);
+            c.Text(row.Detail, R(w - 180, 0, 88, h), sub, 12);
         }
-        c.Text(row.Label, R(71, 0, w - 261, h), ink, 13, now || folder);
-        c.Text(row.Detail, R(w - 180, 0, 88, h), sub, 12);
         c.Right(row.Size, R(w - 92, 0, 82, h), sub, 12, false, "Tahoma");
         if (fileList.Focused && (e.State & DrawItemState.Focus) != 0) c.Frame(In(area, 1), A(ink, 112));
         g.Restore(old);
     }
     private Row[] Selected() => fileList.SelectedItems.OfType<Row>().ToArray();
+    // The list last filled: its scroll position belongs to that page and folder only.
+    private (Sheet Page, string Folder)? shown;
+    private string SizeLabel(long bytes) => bytes >= 0 ? SizeText(bytes) : "—";
     private void ShowFiles()
     {
         if (!FilesShown) { fileList.Visible = false; return; }
         var old = Selected().Select(r => r.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var list = (page, page == Sheet.Receive ? remote.Folder : "");
+        int top = shown == list ? fileList.TopIndex : 0;
+        shown = list;
         fileList.BeginUpdate();
         try
         {
@@ -136,29 +196,51 @@ internal sealed partial class StudioForm
             }
             else
             {
-                var files = page == Sheet.Music ? music : page == Sheet.Send ? send : convert;
-                var photos = TransferPaths.PhotoStems(files).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                IReadOnlyList<string> files = page == Sheet.Music ? VisibleMusic : page == Sheet.Send ? send : convert;
+                // Photo pairs decide the destination on the Send page only.
+                var photos = page == Sheet.Send ? TransferPaths.PhotoStems(files).ToHashSet(StringComparer.OrdinalIgnoreCase) :
+                    new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 if (page == Sheet.Send)
                     foreach (var item in photoResults) photos.Add(Path.ChangeExtension(item, null)!);
-                foreach (var file in files)
+                var rows = new object[files.Count];
+                for (int i = 0; i < rows.Length; i++)
                 {
+                    var file = files[i];
                     string size;
-                    try { size = SizeText(new FileInfo(file).Length); }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { size = "—"; }
+                    if (sizes.TryGetValue(file, out long known)) size = SizeLabel(known);
+                    // A library may hold thousands of songs on a slow or absent drive:
+                    // the tag worker reads their sizes and FillSizes shows them.
+                    else if (page == Sheet.Music) size = "";
+                    else
+                        try { size = SizeText(new FileInfo(file).Length); }
+                        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { size = "—"; }
                     var detail = page == Sheet.Send ? destination == "auto" ? TransferPaths.Destination(file, photos) : destination : Extension(file);
-                    fileList.Items.Add(new Row(file, Path.GetFileName(file), detail, size));
+                    rows[i] = new Row(file, Path.GetFileName(file), detail, size);
                 }
+                fileList.Items.AddRange(rows);
             }
             fileList.Visible = fileList.Items.Count > 0;
             for (int i = 0; i < fileList.Items.Count; i++)
                 if (fileList.Items[i] is Row row && old.Contains(row.Path)) fileList.SetSelected(i, true);
             RecolorList();
             LayoutFiles();
+            // A refresh (sort, search results, tags) keeps the scroll position.
+            if (top > 0 && top < fileList.Items.Count) fileList.TopIndex = top;
         }
         finally { fileList.EndUpdate(); }
         Invalidate();
     }
     private static string Extension(string path) => Path.GetExtension(path).TrimStart('.').ToUpperInvariant();
+
+    // Sizes that the worker has read since the rows were made. The row text
+    // stays the same, so the list keeps its selection and scroll position.
+    private void FillSizes()
+    {
+        if (page != Sheet.Music || !FilesShown) return;
+        for (int i = 0; i < fileList.Items.Count; i++)
+            if (fileList.Items[i] is Row { Size: "" } row && sizes.TryGetValue(row.Path, out long known))
+                fileList.Items[i] = row with { Size = SizeLabel(known) };
+    }
 
     private void OpenSelected()
     {
@@ -182,9 +264,13 @@ internal sealed partial class StudioForm
     {
         if (page == Sheet.Receive || (page == Sheet.Convert && converting != null)) return;
         var items = page == Sheet.Music ? music : page == Sheet.Send ? send : convert;
-        foreach (var row in Selected())
+        var chosen = Selected();
+        // Only the list entries go; the files themselves stay where they are.
+        // One pass: removing 5000 selected songs one by one takes quadratic time.
+        var gone = chosen.Select(r => r.Path).ToHashSet(StringComparer.Ordinal);
+        items.RemoveAll(gone.Contains);
+        foreach (var row in chosen)
         {
-            items.Remove(row.Path);
             if (page == Sheet.Music && row.Path == currentSong)
             {
                 var old = player;
@@ -195,6 +281,7 @@ internal sealed partial class StudioForm
                 playing = loading = false;
             }
         }
+        if (page == Sheet.Music) LibraryChanged();
         ShowFiles();
     }
     private void AddMusic()
@@ -216,24 +303,43 @@ internal sealed partial class StudioForm
 
     public void Import(string[] files, Sheet? wanted = null) => Try(() =>
     {
-        var paths = files.Where(File.Exists).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        if (paths.Length == 0) { Notify(T("폴더 대신 파일을 선택하세요.", "Drop individual files.")); return; }
+        // A dropped folder adds the MP3 and FLAC files below it. It is read
+        // on a worker: a large or slow folder must not freeze the window.
+        if (files.Any(Directory.Exists)) { _ = ImportScanned(files, wanted); return; }
+        AddFiles(files.Where(File.Exists).Select(Path.GetFullPath).ToArray(), wanted);
+    });
+
+    // Full paths that exist, or were just listed by a scan: no file access here.
+    private void AddFiles(string[] paths, Sheet? wanted)
+    {
+        paths = paths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (paths.Length == 0) { Notify(T("MP3·FLAC 또는 보낼 파일을 선택하세요.", "Choose MP3, FLAC or files to send.")); return; }
         Sheet target = wanted ?? (page is Sheet.Convert or Sheet.Send ? page : paths.All(TransferPaths.Audio) ? Sheet.Music : Sheet.Send);
         if (target == Sheet.Convert && converting != null) throw new IOException(T("변환이 진행 중입니다.", "Conversion is running."));
         var list = target == Sheet.Music ? music : target == Sheet.Convert ? convert : send;
         if (target == Sheet.Music) paths = paths.Where(TransferPaths.Audio).ToArray();
         var additions = paths.Except(list, StringComparer.OrdinalIgnoreCase).ToArray();
-        if (additions.Length + list.Count > 512) throw new IOException(T("목록은 최대 512개까지 넣을 수 있습니다.", "A list holds up to 512 items."));
+        int limit = target == Sheet.Music ? MusicLimit : 512;
+        if (additions.Length + list.Count > limit)
+            throw new IOException(T($"목록은 최대 {limit}개까지 넣을 수 있습니다.", $"A list holds up to {limit} items."));
         list.AddRange(additions);
+        if (target == Sheet.Music && additions.Length > 0) LibraryChanged();
         if (target == Sheet.Music && !USB) source = Source.Local;
         if (page != target || mini) Go(target); else ShowFiles();
         if (additions.Length > 0)
         {
             fileList.ClearSelected();
-            fileList.SelectedIndex = list.Count - additions.Length;
+            SelectPath(additions[0]);
         }
         Notify(T($"목록에 {additions.Length}개 추가  ·  전체 {list.Count}개", $"Added {additions.Length}  ·  {list.Count} files"));
-    });
+    }
+    // Select a row by path; the music page may be filtered.
+    private void SelectPath(string path)
+    {
+        for (int i = 0; i < fileList.Items.Count; i++)
+            if (fileList.Items[i] is Row row && string.Equals(row.Path, path, StringComparison.OrdinalIgnoreCase))
+            { fileList.SelectedIndex = i; return; }
+    }
     private void Send() => SendFiles(send.ToArray());
     private void SendFiles(string[] paths)
     {

@@ -67,6 +67,8 @@ internal sealed partial class StudioForm : Form
         AllowDrop = true;
         InitFiles();
         InitPlayback();
+        LoadLibrary();
+        if (prefs.Scale != 0 && !testing) FitScale();
         LayoutDesk();
         ShowFiles();
         link.Changed += RemoteChanged;
@@ -89,7 +91,9 @@ internal sealed partial class StudioForm : Form
     protected override void OnDpiChanged(DpiChangedEventArgs e)
     {
         base.OnDpiChanged(e);
-        SetBoundsForDisplay();
+        // A fixed scale follows the new monitor: grow or clamp to its working area.
+        if (mini || prefs.Scale != 0) FitScale();
+        else { SetBoundsForDisplay(); KeepOnScreen(); }
         LayoutDesk();
     }
 
@@ -102,10 +106,18 @@ internal sealed partial class StudioForm : Form
     private void LayoutDesk()
     {
         if (ClientSize.Width < 10 || ClientSize.Height < 10) return;
-        float natural = Math.Min(ClientSize.Width / (mini ? 320f : 1060f), ClientSize.Height / (mini ? 512f : 660f));
-        zoom = Math.Min(Math.Max(DeviceDpi / 96f, natural), Math.Min(ClientSize.Width / (mini ? 275f : 884f), ClientSize.Height / (mini ? 435f : 562f)));
+        zoom = ChooseZoom();
         width = ClientSize.Width / zoom;
         height = ClientSize.Height / zoom;
+        if (LibraryLayout)
+        {
+            float side = Math.Clamp(width * .174f, 150, 219);
+            deck = R(10, 44, width - 20, 88);
+            work = R(17 + side, 140, width - 27 - side, height - 178);
+            LayoutFiles();
+            Invalidate();
+            return;
+        }
         float pad = mini ? 6 : 12;
         float top = mini ? 38 : 48;
         float h = height - top - (mini ? 6 : 40);
@@ -143,7 +155,7 @@ internal sealed partial class StudioForm : Form
             normalBounds = Bounds;
             mini = true;
             SetBoundsForDisplay();
-            Size = new Size(ScalePixel(320), ScalePixel(512));
+            Size = MiniSize();
         }
         else
         {
@@ -178,16 +190,18 @@ internal sealed partial class StudioForm : Form
             Notify(T("PC 설정을 저장하지 못했습니다. 폴더 권한을 확인하세요.", "Could not save preferences. Check folder permissions."));
     }
 
-    private void SelectSkin(Skin s, bool save = false)
+    // One choice applies and saves the PC skin. There is no separate preview or
+    // apply step. Sending it to the DSi stays explicit (write.skin).
+    private void SelectSkin(Skin s, bool save = true)
     {
+        bool changed = prefs.Theme != s.Id || skin != s;
         bank.Set(s.Id);
-        if (save)
+        prefs.Theme = skin.Id;
+        if (changed)
         {
-            prefs.Theme = s.Id;
-            Notify(T("PC 테마 적용  ·  ", "Applied to PC  ·  ") + s.Name);
             Remember();
+            if (save) Notify(T("PC 테마  ·  ", "PC skin  ·  ") + skin.Name, 2500);
         }
-        else messageUntil = 0;
         Cue(save ? "apply" : "move");
         RecolorList();
         Invalidate();
@@ -227,6 +241,7 @@ internal sealed partial class StudioForm : Form
         if (next.Connected && !remote.Connected && !USB && !playing && !loading) source = Source.Wifi;
         if (!next.Connected && source == Source.Wifi) source = Source.Local;
         if (next.LastResult.Length > 0 && next.LastResult != remote.LastResult) Notify(next.LastResult);
+        SettleHold(next);
         remote = next;
         if (page == Sheet.Receive && update) ShowFiles();
         Invalidate();
@@ -238,6 +253,7 @@ internal sealed partial class StudioForm : Form
         long now = clock.ElapsedMilliseconds;
         if (messageUntil > 0 && messageUntil <= now) { messageUntil = 0; Invalidate(); }
         UpdateUsb(now);
+        FlushSlide();
         if ((prefs.Motion || playing || USB) && now - lastPaint >= (prefs.Motion || USB ? 75 : 250))
         {
             lastPaint = now;
@@ -246,7 +262,8 @@ internal sealed partial class StudioForm : Form
                 lastProgress = now;
                 Invalidate(Rect(In(deck, -1)));
             }
-            else if (prefs.Motion || (USB && source == Source.Usb)) Invalidate(Rect(In(Decoration, -1)));
+            else if (!LibraryLayout && (prefs.Motion || (USB && source == Source.Usb))) Invalidate(Rect(In(Decoration, -1)));
+            else if (LibraryLayout && USB && source == Source.Usb) Invalidate(Rect(deck));
         }
     }
 
@@ -256,13 +273,13 @@ internal sealed partial class StudioForm : Form
         if (prefs == null || ClientSize.Width < 20 || ClientSize.Height < 20) return;
         var c = new Canvas(e.Graphics, skin, fonts, zoom, hover, held, focus);
         // The animation only touches a small rectangle above the progress bar.
-        if (hits.Count > 0 && Rect(In(Decoration, -2)).Contains(e.ClipRectangle))
+        if (!LibraryLayout && hits.Count > 0 && Rect(In(Decoration, -2)).Contains(e.ClipRectangle))
         {
             c.Sprite("top_now", R(deck.X, deck.Y, deck.Width, deck.Width * 192 / 256));
             Animate(c, Decoration);
             return;
         }
-        // A clock or a tiny decoration must not redraw fourteen album covers.
+        // Keep the transport refresh independent of the album shelf.
         if (hits.Count > 0 && Rect(In(deck, -2)).Contains(e.ClipRectangle))
         {
             DrawDeck(c);
@@ -299,6 +316,8 @@ internal sealed partial class StudioForm : Form
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
         { e.Cancel = true; return; }
         closing = true;
+        FinishSlide();
+        SaveLibrary();
         if (!mini && WindowState == FormWindowState.Normal)
         {
             prefs.Width = (int)Math.Round(ClientSize.Width * 96f / DeviceDpi);
@@ -317,6 +336,7 @@ internal sealed partial class StudioForm : Form
             link.Changed -= RemoteChanged;
             timer.Dispose();
             converting?.Cancel();
+            indexing?.Cancel();
             audio?.Dispose();
             player?.Close();
             ClearCover();

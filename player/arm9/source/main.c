@@ -88,7 +88,7 @@ int main(int argc, char **argv)
 {
     static const char source_notice[] =
         "Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved. "
-        "RPSL 1.0 source: Source.zip in DSi Music 0.53.0-dev.2, see LICENSE.txt";
+        "RPSL 1.0 source: Source.zip in DSi Music 0.54.0-alpha.1, see LICENSE.txt";
     __asm__ volatile ("" : : "r"(source_notice));
     (void)argc;
     (void)argv;
@@ -101,54 +101,27 @@ int main(int argc, char **argv)
     if (!isDSiMode())
         ui_fatal("DS / DS Lite or DS mode.\nRun this in DSi (TWL) mode.");
     setCpuClock(true);
-    if (!(REG_SCFG_CLK & SCFG_CLK_ARM9_TWL))
+    // Some loaders (homebrew menus on the internal SD) select the clock and
+    // then hide SCFG: the register reads zero whatever the speed. Refuse
+    // only when it is readable and says the fast clock is off.
+    if ((REG_SCFG_EXT & SCFG_EXT_SCFG_MBK_REG) && !(REG_SCFG_CLK & SCFG_CLK_ARM9_TWL))
         ui_fatal("134 MHz ARM9 clock\nunavailable.");
 
-#ifdef MUSIC_USB
-    pico_usb_choose();
-    if (pico_usb_speaker())
-    {
-        // This profile needs neither filesystem. Do not mount the cart
-        // or restore a track while the PC owns the output stream.
-        cpuStartTiming(0);
-        start_audio();
-        disableSleep();
-        pico_usb_start();
-        pico_speaker_run();
-        pico_usb_stop();
-        audio_shutdown();
-        return 0;
-    }
-#endif
+    // No USB question at launch. A DSpico is only addressed from the PC
+    // panel (X, then Y), and never unless the user starts a USB session.
     ui_boot("DSi Hi-Fi Player v" APP_VERSION "\n\nMounting storage...\n");
     bool fat_ok = fatInitDefault();
-#ifdef MUSIC_USB
-    if (pico_usb_pick())
-    {
-        cpuStartTiming(0);
-        pico_usb_start();
-        start_audio();
-        player_init();
-        disableSleep();
-        pico_cache_run();
-        pico_usb_stop();
-        audio_shutdown();
-        return 0;
-    }
-#endif
 
     ui_boot("Starting audio...\n");
     // The bus cycle counter (timers 0 + 1) runs from here on: the SPU
     // output counts its play position with it.
     cpuStartTiming(0);
-#ifdef MUSIC_USB
-    pico_usb_start();
-#endif
     start_audio();
 
     player_init();
     disableSleep();   // Keep playing with the lid closed (screens go dark)
 
+    app_launch_drive = fatGetDefaultDrive();
     if (!app_init(fat_ok))
         ui_fatal("No storage found\n(fat:/ or sd:/).");
     static app_model_t m;
@@ -156,9 +129,6 @@ int main(int argc, char **argv)
     app_model(&m, false);
     ui_startup(&m);
     ui_repaint();
-#ifdef MUSIC_USB
-    pico_usb_connect();
-#endif
 
     keysSetRepeat(20, 5);
     irqSet(IRQ_VBLANK, on_vblank);
@@ -179,6 +149,16 @@ int main(int argc, char **argv)
         uint32_t t_pump = cpuGetTiming();
         while ((!vblank_flag || (low && cpuGetTiming() - t_pump < BUS_CLOCK / 60)) && player_pump())
             ;
+#ifdef MUSIC_USB
+        // PC audio arrives every millisecond. Move it on at the 200 Hz of
+        // the output interrupt for the rest of this frame, not once a frame.
+        if (pico_usb_speaker())
+            while (!vblank_flag)
+            {
+                swiIntrWait(INTRWAIT_KEEP_FLAGS, IRQ_TIMER2 | IRQ_VBLANK);
+                pico_usb_pump();
+            }
+#endif
 #ifdef MUSIC_WIFI
         if (pc_waiting())
         {
@@ -260,6 +240,9 @@ int main(int argc, char **argv)
             uint32_t t0 = cpuGetTiming();
             app_model(&m, true);
             ui_draw(&m);
+#ifdef MUSIC_USB
+            pico_usb_pump();
+#endif
             uint32_t elapsed = cpuGetTiming() - t0;
             time_ui += elapsed;
             prof_peak(&prof_max_ui, elapsed);

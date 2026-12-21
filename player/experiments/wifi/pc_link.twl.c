@@ -61,7 +61,8 @@ static bool stop_now(void)
 
 // Drive the player only on its normal main stack. The worker doesn't run
 // during player_pump() nor issue controls from a FIFO callback.
-enum { MAIN_PAUSE=11, MAIN_RESUME, MAIN_INFO, MAIN_PLAY, MAIN_ENQUEUE, MAIN_THEME };
+// Internal requests start above every wire command (1..12).
+enum { MAIN_PAUSE=32, MAIN_RESUME, MAIN_INFO, MAIN_PLAY, MAIN_ENQUEUE, MAIN_THEME };
 static bool request(unsigned op)
 {
     main_request=op;
@@ -101,10 +102,13 @@ static size_t select_theme(link_client *c)
     return length;
 }
 
+// One copy for both the status reply and the seek bound; main thread only.
+static now_playing_t now_info;
+
 static void transport(unsigned op)
 {
     request_ok=true;
-    if (op<=5 && !player_queue_len()) { request_ok=false; return; }
+    if ((op<=5 || op==LINK_SEEK_TO) && !player_queue_len()) { request_ok=false; return; }
     switch (op)
     {
         case 1: app_do(ACT_PLAY_PAUSE,0); break;
@@ -117,6 +121,17 @@ static void transport(unsigned op)
         case 8: app_do(ACT_MUTE_TOGGLE,0); break;
         case 9: app_do(ACT_REPEAT_CYCLE,0); break;
         case 10: app_do(ACT_SHUFFLE_SET,!player_get_shuffle()); break;
+        case LINK_SEEK_TO:
+        {
+            // files.twl.c already bounded the value. Clamp to the open track.
+            now_playing_t *np=&now_info;
+            player_now(np);
+            uint32_t ms=link_u32(session.data+1);
+            if (!np->valid || !np->len_ms) { request_ok=false; break; }
+            app_do(ACT_SEEK_TO,(int)(ms<np->len_ms?ms:np->len_ms-1));
+            break;
+        }
+        case LINK_VOLUME_TO: app_do(ACT_VOLUME_SET,(int32_t)link_u32(session.data+1)); break;
         case MAIN_THEME:
             if (session.data[0])
             {
@@ -158,27 +173,27 @@ static void transport(unsigned op)
         }
         case MAIN_INFO:
         {
-            static now_playing_t np;
-            player_now(&np);
+            const now_playing_t *np=&now_info;
+            player_now(&now_info);
             uint8_t *p=session.data;
-            p[0]=np.state;
+            p[0]=np->state;
             p[1]=player_get_repeat();
             p[2]=player_get_shuffle();
             p[3]=(uint8_t)app_wifi_volume();
-            link_put32(p+4,np.valid?np.pos_ms:0);
-            link_put32(p+8,np.valid?np.len_ms:0);
-            const char *name=np.valid?np.info.tags.title:"";
-            if (np.valid && !*name && np.path)
+            link_put32(p+4,np->valid?np->pos_ms:0);
+            link_put32(p+8,np->valid?np->len_ms:0);
+            const char *name=np->valid?np->info.tags.title:"";
+            if (np->valid && !*name && np->path)
             {
-                const char *base=strrchr(np.path,'/');
-                name=base?base+1:np.path;
+                const char *base=strrchr(np->path,'/');
+                name=base?base+1:np->path;
             }
-            size_t a=strlen(name), b=np.valid?strlen(np.info.tags.artist):0;
+            size_t a=strlen(name), b=np->valid?strlen(np->info.tags.artist):0;
             if (a>512) a=512;
             if (b>512) b=512;
             memcpy(p+12,name,a);
             p[12+a]=0;
-            if (b) memcpy(p+13+a,np.info.tags.artist,b);
+            if (b) memcpy(p+13+a,np->info.tags.artist,b);
             info_size=13+a+b;
             break;
         }
@@ -540,7 +555,10 @@ void pc_open(void)
     view.result=-1;
     stopping=expired=refresh=false;
 #ifdef MUSIC_USB
+    // Wi-Fi first. The USB page only opens by itself while Slot-1 is still
+    // held, so that state can never be missed.
     phase(pico_usb_reserved()?PC_USB:PC_READY);
+    if (view.phase==PC_USB) pico_usb_open();
 #else
     phase(PC_READY);
 #endif
@@ -558,7 +576,11 @@ static void close_panel(void)
 void pc_tick(void)
 {
     if (!panel) return;
-    if (main_request)
+    // app_do() cancels a pending load for every seek and volume change. A
+    // slider from the PC waits for the open track instead (not on shutdown).
+    bool deferred=(main_request==LINK_SEEK_TO || main_request==LINK_VOLUME_TO) &&
+                  player_loading() && !stopping;
+    if (main_request && !deferred)
     {
         transport(main_request);
         main_request=0;
@@ -585,6 +607,13 @@ void pc_shutdown(void)
 void pc_input(uint32_t down, uint32_t rep)
 {
     if (!panel || stopping) return;
+    // This runs on every frame a key or the stylus is held. The panel is
+    // repainted whole on a new revision, so count one only when what it
+    // shows has changed: a revision per call redrew the screen for as long
+    // as the stylus rested on it.
+    unsigned choice0=view.choice, octet0=view.octet;
+    uint32_t peer0=view.peer;
+    bool invalid0=view.invalid_ip;
     if (down&KEY_TOUCH)
     {
         touchPosition point;
@@ -595,6 +624,9 @@ void pc_input(uint32_t down, uint32_t rep)
             else if (point.px<166) down|=KEY_Y;
             else down|=KEY_A;
         }
+#ifdef MUSIC_USB
+        else if (view.phase==PC_USB) down|=pico_usb_touch(point.px,point.py);
+#endif
         else if (view.phase==PC_SELECT) rep|=point.px<128?KEY_LEFT:KEY_RIGHT;
         else if (view.phase==PC_MANUAL)
         {
@@ -602,6 +634,19 @@ void pc_input(uint32_t down, uint32_t rep)
             rep|=point.py<82?KEY_UP:KEY_DOWN;
         }
     }
+#ifdef MUSIC_USB
+    // A USB session holds Slot-1 and the ARM7 timers. The panel stays until
+    // it is released (B there asks for the release), and the radio never
+    // starts meanwhile, including a retry.
+    if (!worker && view.phase==PC_USB)
+    {
+        if (pico_usb_busy()) { pico_usb_input(down,rep); return; }
+        if (down&KEY_B) { stopping=true; close_panel(); return; }
+        if ((down&KEY_Y) && !pico_usb_reserved()) { phase(PC_READY); return; }
+        pico_usb_input(down,rep);
+        return;
+    }
+#endif
     if (down&KEY_B)
     {
         stopping=true;
@@ -612,11 +657,14 @@ void pc_input(uint32_t down, uint32_t rep)
     if (!worker)
     {
 #ifdef MUSIC_USB
-        // USB owns Slot-1 and the ARM7 timers until this session ends.
-        // Never start the radio (including a retry) in that mode.
-        if (pico_usb_reserved()) return;
-        if (down&KEY_Y) { phase(view.phase==PC_USB?PC_READY:PC_USB); return; }
-        if (view.phase==PC_USB) return;
+        // Offered only where a DSpico answers. Other cartridges and
+        // launches from the internal SD never see or reach the USB page.
+        if ((down&KEY_Y) && pico_usb_present())
+        {
+            phase(PC_USB);
+            pico_usb_open();
+            return;
+        }
 #endif
         if (down&KEY_A) start();
         return;
@@ -626,7 +674,7 @@ void pc_input(uint32_t down, uint32_t rep)
         if (rep&KEY_LEFT) view.choice=(view.choice+view.choices-1)%view.choices;
         else if (rep&KEY_RIGHT) view.choice=(view.choice+1)%view.choices;
         if (down&KEY_A) choose=true;
-        view.revision++;
+        if (view.choice!=choice0) view.revision++;
     }
     else if (view.phase==PC_DISCOVER || view.phase==PC_MANUAL)
     {
@@ -645,7 +693,7 @@ void pc_input(uint32_t down, uint32_t rep)
         view.peer=(view.peer&~(255u<<shift))|(value<<shift);
         view.invalid_ip=!media_lan(view.ip,mask,view.peer);
         if ((down&KEY_A) && !view.invalid_ip) direct=true;
-        view.revision++;
+        if (view.octet!=octet0 || view.peer!=peer0 || view.invalid_ip!=invalid0) view.revision++;
     }
     else if (view.phase==PC_LIVE)
     {

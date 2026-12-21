@@ -101,17 +101,27 @@ internal sealed partial class StudioForm
     }
     private void StepSong(int by, bool ended = false)
     {
-        if (music.Count == 0) { if (!ended) AddMusic(); return; }
-        int i = currentSong == null ? -1 : music.IndexOf(currentSong);
-        if (shuffle && music.Count > 1 && i >= 0) i = (i + Random.Shared.Next(1, music.Count)) % music.Count;
+        var order = PlayOrder;
+        if (order.Count == 0) { if (!ended) AddMusic(); return; }
+        int i = -1;
+        for (int j = 0; currentSong != null && j < order.Count; j++)
+            if (string.Equals(order[j], currentSong, StringComparison.OrdinalIgnoreCase)) { i = j; break; }
+        if (shuffle && order.Count > 1 && i >= 0) i = (i + Random.Shared.Next(1, order.Count)) % order.Count;
         else
         {
             i = i < 0 ? 0 : i + by;
-            if (ended && repeat == 0 && i >= music.Count) { player?.Stop(); playing = false; return; }
-            i = (i + music.Count) % music.Count;
+            if (ended && repeat == 0 && (i >= order.Count || i < 0)) { player?.Stop(); playing = false; return; }
+            i = (i + order.Count) % order.Count;
         }
-        PlayLocal(music[i]);
-        if (page == Sheet.Music) fileList.SelectedIndex = i;
+        // Pass over songs whose file is gone, e.g. on a drive that isn't connected.
+        for (int tries = 0; tries < 64 && order.Count > 1 && !File.Exists(order[i]); tries++)
+        {
+            int next = shuffle ? Random.Shared.Next(order.Count) : i + (by < 0 ? -1 : 1);
+            if (ended && repeat == 0 && (next >= order.Count || next < 0)) { player?.Stop(); playing = false; return; }
+            i = (next + order.Count) % order.Count;
+        }
+        PlayLocal(order[i]);
+        if (page == Sheet.Music) { fileList.ClearSelected(); SelectPath(order[i]); }
     }
 
     private void AdjustVolume(int direction)
@@ -154,7 +164,10 @@ internal sealed partial class StudioForm
                 if (player == null)
                 {
                     if (music.Count == 0) AddMusic();
-                    if (music.Count > 0) PlayLocal(music[page == Sheet.Music && fileList.SelectedIndex >= 0 ? fileList.SelectedIndex : 0]);
+                    var chosen = page == Sheet.Music ? Selected().FirstOrDefault().Path : null;
+                    if (chosen != null) PlayLocal(chosen);
+                    else if (VisibleMusic.Count > 0) PlayLocal(VisibleMusic[0]);
+                    else if (music.Count > 0) PlayLocal(music[0]);
                 }
                 else if (playing) PauseLocal();
                 else if (!loading) { player.Play(); playing = true; }

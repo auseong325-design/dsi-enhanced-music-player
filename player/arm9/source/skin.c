@@ -9,7 +9,10 @@
 #include "skin.h"
 #include "storage.h"
 
-#define MAX_SKINS 16
+// Installed packs the chooser lists (pages of nine): the standard set and
+// packs the user adds. tools/themes.txt, scripts/workspace.py and
+// scripts/deploy_sd.ps1 hold the standard set to this limit.
+#define MAX_SKINS 32
 #define MAX_IMAGES 1024
 #define HASH_SLOTS 2048        // Open addressing over the image names (power of 2)
 #define CHUNK (32 * 1024)
@@ -139,23 +142,38 @@ int skin_scan(const char *root)
     if (d == NULL)
         return 0;
     struct dirent *e;
-    while ((e = readdir(d)) != NULL && nskins < MAX_SKINS)
+    while ((e = readdir(d)) != NULL)
     {
         if (e->d_name[0] == '.' || strlen(e->d_name) >= sizeof(skins[0].id))
             continue;
+        // More packs than the list holds: keep the first by folder name,
+        // not whichever the directory happens to return first.
+        int at = nskins;
+        if (nskins == MAX_SKINS)
+        {
+            at = 0;
+            for (int i = 1; i < nskins; i++)
+                if (strcmp(skins[i].id, skins[at].id) > 0)
+                    at = i;
+            if (strcmp(e->d_name, skins[at].id) >= 0)
+                continue;
+        }
         char path[128];
         struct stat st;
         snprintf(path, sizeof(path), "%s%.31s/theme.pak", base, e->d_name);
         if (stat(path, &st) != 0)
             continue;
-        skin_entry_t *s = &skins[nskins];
+        skin_entry_t entry;
+        skin_entry_t *s = &entry;
         memcpy(s->id, e->d_name, strlen(e->d_name) + 1);
         skin_colors_t col = {0};
         if (read_ini(s->id, s->name, sizeof(s->name), &col))
         {
             s->preview = (skin_preview_t){ col.panel ? col.panel : col.bg, col.text, col.hilite };
             snprintf(s->short_name, sizeof(s->short_name), "%.15s", ini_short[0] ? ini_short : s->name);
-            nskins++;
+            skins[at] = entry;
+            if (at == nskins)
+                nskins++;
         }
     }
     closedir(d);

@@ -160,22 +160,67 @@ internal sealed partial class StudioForm
             () => DevicePage(true), usbPage);
         c.Key("refresh", T("새로고침", "Refresh"), R(x + w - 100, y, 100, 34),
             () => { if (usbPage) RefreshUsb(); else RefreshInterfaces(); }, false, usbPage ? !USB : !remote.Listening);
-        float h = Math.Clamp((b.Height - 80) / 373, .9f, 1.32f);
+        float h = Math.Clamp((b.Height - 80) / 373, .79f, 1.38f);
         RectangleF Region(float offset, float high) => R(x, y + (52 + offset * h), w, high * h);
-        var lcd = Region(0, 58);
-        c.Fill(lcd, skin.MeterBase);
-        c.Frame(lcd, skin.Edge, 2);
-        c.Frame(In(lcd, 2), A(Color.Black, 130));
         string state = usbPage ? UsbStatus() : remote.Connected ? T("DSi 연결됨", "DSi connected") :
             remote.Listening ? T("DSi 연결 대기 중", "Waiting for DSi") :
             remote.Paired ? T("PC 등록 완료", "PC registered") : T("SD 카드 등록 필요", "SD pairing required");
-        c.Lamp(x + 14, lcd.Y + lcd.Height / 2 - 6, (usbPage ? USB : remote.Connected) ? Skin.Hex("79f351") :
-               (usbPage ? inputs.Count > 0 : remote.Listening) ? skin.Peak : Mix(skin.MeterBase, skin.Meter, .5), 11);
-        c.Text(state, R(x + 33, lcd.Top, w * .59f - 12, lcd.Height), skin.Meter, 16, true);
-        string address = usbPage ? BootOnly ? "RPI-RP2" : "48 kHz  /  16 bit" : adapter?.Address.ToString() ?? "—";
-        c.Right(address, R(x + w * .62f, lcd.Top, w * .38f - 14, lcd.Height), skin.Peak, 16, true, "Consolas");
+        string address = usbPage ? BootOnly ? "RPI-RP2" : "48 kHz · 16 bit" : adapter?.Address.ToString() ?? "—";
+        string detail = usbPage ? BootOnly ? T("현재 USB 오디오를 사용할 수 없습니다.", "USB audio is unavailable in this mode.") :
+            SpeakerPresent && inputs.Count == 0 ? T("PC에서 본체로 소리를 보냅니다.", "Windows audio plays on the handheld.") :
+            USB ? output?.ToString() ?? T("오디오 출력 중", "Playing on PC") :
+            inputs.Count > 0 ? T("PC에서 들을 출력 장치를 선택하세요.", "Select a playback device on this PC.") :
+            T("본체에서 먼저 USB 모드를 선택하세요.", "Choose a USB mode on the handheld.") :
+            remote.Connected ? T("등록한 본체와 통신 중입니다.", "Connected to your paired console.") : remote.Listening ? T("본체에서 PC에 연결하세요.", "Choose this PC on your DSi.") :
+            remote.Paired ? T("대기를 시작한 뒤 본체에서 접속하세요.", "Start the listener, then connect on your DSi.") :
+            T("처음 한 번 카드 등록이 필요합니다.", "Pair your SD card once to get started.");
+        DrawConnectionStrip(c, Region(0, 58), state, detail, address);
         if (usbPage) DrawUsb(c, x, y + 52, w, h);
         else DrawWifi(c, x, y + 52, w, h);
+    }
+
+    private void DrawConnectionStrip(Canvas c, RectangleF r, string state, string detail, string address)
+    {
+        // An illustrated connection path, with an inset address field like a
+        // mid-2000s control panel. The RPI boot volume is never an audio endpoint.
+        var s = skin;
+        bool boot = usbPage && BootOnly;
+        bool connected = usbPage ? USB || inputs.Count>0 || SpeakerPresent : remote.Connected;
+        Color signal = connected ? Skin.Hex(s.Dark ? "73e9a4" : "197648") :
+            boot ? Skin.Hex(s.Dark ? "ffb26a" : "a44709") : s.Accent;
+        c.Grad(r, Mix(s.Panel,s.Background,.6), Mix(s.Panel,s.Background,.13));
+        c.Line(r.X, r.Top, r.Right, r.Top, s.Edge);
+        c.Line(r.X, r.Bottom, r.Right, r.Bottom, s.Edge);
+        float y = r.Y + r.Height/2, x = r.X + 9;
+        var edge = Mix(s.Ink,s.Panel,.13);
+        // Monitor and hinge. The colour on the path indicates the link state.
+        c.Bevel(R(x,y-12,25,19), Mix(s.Panel,Color.White,.52), Mix(s.Edge,s.Panel,.51),edge);
+        c.Grad(R(x+3,y-9,19,13),Mix(signal,s.Panel,.49),signal);
+        c.Line(x+5,y-7,x+15,y-7,A(Color.White,165));
+        c.Fill(R(x+10,y+7,5,3),edge);
+        c.Fill(R(x+5,y+10,15,1.6f),edge);
+        for(int i=0;i<3;i++) c.Fill(R(x+29+5*i,y-1,3,3),boot ? signal : Mix(s.Panel,signal,.44+.24*i));
+        c.Bevel(R(x+44,y-12,18,12), s.Panel, s.Background, edge);
+        c.Fill(R(x+47,y-10,12,8),signal);
+        c.Bevel(R(x+43,y+1,20,11), s.Background, s.Panel, edge);
+        c.Fill(R(x+47,y+3,12,6),Mix(signal,s.Panel,.31));
+        float field = Math.Clamp(r.Width*.26f, 135, 176);
+        c.Text(state, R(x+74, y-22, r.Width-field-98, 24), boot?signal:s.Ink, 15, true);
+        c.Text(detail, R(x+74, y+1, r.Width-field-98, 21), s.Subtle, 12);
+        var stripe = R(r.Right-field-8,y-17,field,34);
+        c.Line(stripe.Left,y-16,stripe.Left,y+16,s.Edge);
+        c.Right(boot ? "BOOTSEL" : usbPage ? "USB AUDIO" : T("PC 주소","PC ADDRESS"),
+                R(stripe.X+5,y-19,field-10,16),s.Subtle,10.5f,true,prefs.English?"Tahoma":"Malgun Gothic");
+        c.Right(address,R(stripe.X+5,y-4,field-10,22),s.Ink,14,true,"Consolas");
+    }
+
+    private void ConnectionStep(Canvas c, int number, RectangleF r, string message)
+    {
+        float y = r.Top + (r.Height-17)/2;
+        c.Fill(R(r.X,y,18,17),Mix(skin.Panel,skin.Accent,.14));
+        c.Frame(R(r.X,y,18,17),Mix(skin.Edge,skin.Accent,.45));
+        c.Mid(number.ToString(),R(r.X,y,18,17),skin.Ink,11.5f,true,"Tahoma");
+        c.Text(message,R(r.X+26,r.Y,r.Width-26,r.Height),skin.Ink,12.6f);
     }
 
     private void DrawWifi(Canvas c, float x, float y, float w, float h)
@@ -183,8 +228,9 @@ internal sealed partial class StudioForm
         var s = skin;
         RectangleF At(float z, float high = 30) => R(x, y + z * h, w, high * h);
         c.Text(T("PC 네트워크", "PC network"), At(64, 25), s.Ink, 13, true);
-        c.Key("lan", (adapter?.ToString() ?? T("사설 IPv4 주소 없음", "No private IPv4 address")) + "    ▾", At(91, 33),
-            PickAdapter, false, interfaces.Count > 0 && !remote.Listening, adapter?.ToString());
+        c.Combo("lan", adapter?.ToString() ?? (remote.Listening ? T("사용 중인 네트워크", "Current network") :
+            T("사설 IPv4 주소 없음", "No private IPv4 address")), At(91, 33),
+            PickAdapter, interfaces.Count > 0 && !remote.Listening);
         c.Key("pair", T("SD 등록 · 확인", "Pair / check SD"), R(x, y + 135 * h, w * .42f, 35 * h), PairCard, false, !remote.Listening);
         c.Key("listen", remote.Listening ? T("대기 중지", "Stop listener") : T("대기 시작", "Start listener"),
             R(x + w * .42f + 8, y + 135 * h, w * .58f - 8, 35 * h),
@@ -198,13 +244,31 @@ internal sealed partial class StudioForm
             T("카드 리더에 SD를 꽂고 처음 한 번 등록하세요.", "Insert the SD into a reader and pair it once.");
         c.Text(info, At(173, 28), s.Accent, 12.5f, true);
         c.Line(x, y + 208 * h, x + w, y + 208 * h, s.Edge);
-        c.Text(T("본체 연결 순서", "Connect the console"), At(214), s.Ink, 15, true);
-        c.Text(T("1    본체 인터넷 고급 설정 4~6에서 WPS 버튼 방식으로 등록",
-                 "1    Register with WPS in System Settings, Advanced 4–6."), At(245, 26), s.Ink, 13);
-        c.Text(T("2    같은 공유기에서 연결 대기 시작   ·   2.4 GHz WPA2-AES",
-                 "2    Start the listener on the same 2.4 GHz WPA2-AES LAN."), At(271, 26), s.Ink, 13);
-        c.Text(T("3    DSi Music에서 X → Y → A   ·   B로 연결 종료",
-                 "3    In DSi Music press X → Y → A. Use B to disconnect."), At(297, 26), s.Ink, 13);
+        if (remote.Connected)
+        {
+            c.Text(T("연결된 본체", "On your DSi"), At(214), s.Ink, 15, true);
+            float step = (w+8)/3;
+            void TaskKey(int i, string label, Sheet dest)
+            {
+                var rect = R(x+i*step,y+251*h,step-8,38*h);
+                c.Key("linked."+i,label,rect,()=>Go(dest));
+            }
+            TaskKey(0, T("파일 보내기", "Send files"), Sheet.Send);
+            TaskKey(1, T("본체 둘러보기", "Browse DSi"), Sheet.Receive);
+            TaskKey(2, T("테마 맞추기", "Match skins"), Sheet.Themes);
+            c.Text(T("전송이 끝나면 본체에서 B를 눌러 연결을 종료하세요.",
+                    "After transfers finish, press B on your DSi to disconnect."), At(297), s.Subtle, 12.5f);
+        }
+        else
+        {
+            c.Text(T("본체 연결 순서", "Connect the console"), At(214), s.Ink, 15, true);
+            ConnectionStep(c, 1, At(245, 26), T("본체 인터넷 고급 설정 4~6에서 2.4GHz WPA2 공유기 등록",
+                     "Set up 2.4 GHz WPA2 in advanced connection 4–6."));
+            ConnectionStep(c, 2, At(271, 26), T("PC에서 카드를 등록한 뒤 같은 네트워크에서 대기 시작",
+                     "Pair the card and start listening on the same network."));
+            ConnectionStep(c, 3, At(297, 26), T("본체에서 X → Y → A로 연결하고 B로 종료",
+                     "Press X → Y → A on the DSi. Disconnect with B."));
+        }
         c.Key("settings.wifi", T("Windows Wi-Fi 설정", "Windows Wi-Fi"), R(x, y + 341 * h, w * .5f - 4, 32 * h),
             () => OpenSettings("ms-settings:network-wifi"));
         c.Key("settings.hotspot", T("모바일 핫스팟 설정", "Mobile hotspot"), R(x + w * .5f + 4, y + 341 * h, w * .5f - 4, 32 * h),
@@ -216,7 +280,7 @@ internal sealed partial class StudioForm
         int lit = (int)Math.Ceiling(Math.Sqrt(Math.Clamp(peak / 32768d, 0, 1)) * 32);
         float step = r.Width / 32;
         for (int i = 0; i < 32; i++)
-            c.Fill(R(r.X + step * i, r.Y, step * .78f, r.Height), i >= lit ? Mix(skin.MeterBase, skin.Meter, .22) : i > 26 ? skin.Peak : skin.Meter);
+            c.Fill(R(r.X + step * i, r.Y, step * .78f, r.Height), i >= lit ? Mix(skin.Panel, skin.Ink, .17) : i > 26 ? Skin.Hex("ea642b") : skin.Accent);
     }
     private void DrawUsb(Canvas c, float x, float y, float w, float h)
     {
@@ -225,22 +289,21 @@ internal sealed partial class StudioForm
         void Label(string title, float z) => c.Text(title, R(x, y + z * h, margin - 3, 33 * h), s.Ink, 13, true);
         Label(T("DSi 입력", "DSi input"), 71);
         Label(T("PC 출력", "PC output"), 112);
-        c.Key("usb.in", (input?.ToString() ?? T("오디오 입력 대기", "Waiting for DSi")) + "    ▾",
-            R(x + margin, y + 71 * h, w - margin, 33 * h), () => PickEndpoint(true), false, inputs.Count > 0 && !USB);
-        c.Key("usb.out", (output?.ToString() ?? T("이어폰 또는 스피커 선택", "Choose headphones or speakers")) + "    ▾",
-            R(x + margin, y + 112 * h, w - margin, 33 * h), () => PickEndpoint(false), false, outputs.Count > 0 && !USB);
+        c.Combo("usb.in", input?.ToString() ?? T("오디오 입력 대기", "Waiting for DSi"),
+            R(x + margin, y + 71 * h, w - margin, 33 * h), () => PickEndpoint(true), inputs.Count > 0 && !USB);
+        c.Combo("usb.out", output?.ToString() ?? T("이어폰 또는 스피커 선택", "Choose headphones or speakers"),
+            R(x + margin, y + 112 * h, w - margin, 33 * h), () => PickEndpoint(false), outputs.Count > 0 && !USB);
         Label(T("음량", "Level") + $"  {prefs.UsbVolume}%", 151);
         var adjust = R(x + margin, y + 153 * h, w - margin - 98, 30 * h);
-        var line = R(adjust.X, adjust.Y + adjust.Height / 2 - 4, adjust.Width, 8);
-        c.Progress(line, prefs.UsbVolume * .01);
-        c.Sprite("seek_knob", R(line.X + line.Width * prefs.UsbVolume / 100f - 9, line.Y - 8, 18, 24));
-        c.Hit("usb.level", T("PC 모니터 음량", "Monitor volume"), adjust, () => { }, v => UsbLevel((int)Math.Round(v * 100)));
+        c.Slider("usb.level", T("PC 모니터 음량", "Monitor volume"), adjust, prefs.UsbVolume*.01,
+                 v => UsbLevel((int)Math.Round(v*100)));
         c.Key("usb.mute", usbMuted ? T("해제", "Unmute") : T("음소거", "Mute"), R(x + w - 85, y + 151 * h, 85, 31 * h), UsbMute, usbMuted, USB);
         var meter = R(x, y + 193 * h, w - 169, 50 * h);
-        c.Fill(meter, s.MeterBase);
+        c.Grad(meter, Mix(s.Background,s.Panel,.38), s.Panel);
+        c.Frame(meter, s.Edge);
         for (int i = 0; i < 2; i++)
         {
-            c.Mid(i == 0 ? "L" : "R", R(x + 3, meter.Y + (5 + 20 * i) * h, 23, h * 20), s.Meter, 12, true, "Tahoma");
+            c.Mid(i == 0 ? "L" : "R", R(x + 3, meter.Y + (5 + 20 * i) * h, 23, h * 20), s.Subtle, 12, true, "Tahoma");
             PeakBar(c, R(x + 29, meter.Y + (10 + 20 * i) * h, meter.Width - 36, h * 10),
                 i == 0 ? audio?.Left ?? 0 : audio?.Right ?? 0);
         }
@@ -253,27 +316,28 @@ internal sealed partial class StudioForm
             first = T("RPI-RP2에는 파일을 복사하지 마세요.", "Do not copy files to RPI-RP2.");
             second = T("DSpico라면 안전하게 제거한 뒤 USB 케이블을 분리하세요.",
                        "If this is DSpico, safely eject it and disconnect the USB cable.");
-            third = T("DSi에서 먼저 USB 모드를 선택하고 연결 안내를 기다리세요.",
-                      "Choose a USB mode on DSi first. Wait for the connection prompt.");
+            third = T("DSi 파일 목록에서 X → Y → Y로 USB 오디오를 여세요.",
+                      "On DSi, open the file list and press X → Y → Y for USB audio.");
         }
         else if (!USB && inputs.Count == 0 && SpeakerPresent)
         {
             first = T("Windows 출력에서 DSi Music Speaker 선택", "Choose DSi Music Speaker for Windows output");
             second = T("PC 소리를 본체에서 듣는 모드입니다. 음량을 낮춰 시작하세요.",
                        "PC audio plays on the DSi. Start at a low volume.");
-            third = T("DSi에서 ↑↓ 음량  ·  A 음소거  ·  B 길게 눌러 종료", "On DSi use ↑↓ for volume, A to mute and hold B to exit.");
+            third = T("DSi에서 ↑↓ 음량  ·  A 음소거  ·  B 연결 해제", "On DSi use ↑↓ for volume, A to mute and B to disconnect.");
         }
         else
         {
-            first = T("실행 직후 SELECT로 USB 선택 시간 연장", "Hold SELECT at DSi startup for more time");
-            second = T("A + X    본체 SD에서 PC로      A + R    카트리지 한 곡을 PC로",
-                       "A + X    Internal SD to PC      A + R    One track from DSpico");
-            third = T("A + Y    PC 소리를 본체로   ·   Windows에서 DSi Music Speaker 선택",
-                      "A + Y    Play PC audio on DSi. Choose DSi Music Speaker in Windows.");
+            first = T("DSi 파일 목록에서 X → Y → Y, 방향을 고른 뒤 A를 누르세요.",
+                      "DSi file list   X → Y → Y, select a direction and press A.");
+            second = T("본체의 안내가 나타난 뒤 데이터 케이블로 PC와 연결하세요.",
+                       "Wait for the prompt before connecting the USB data cable.");
+            third = T("인식이 안 되면 본체 안내에 따라 케이블을 다시 연결하세요.",
+                      "If not detected, reconnect the cable when prompted.");
         }
-        c.Text(first, R(x, y + 253 * h, w, 26 * h), s.Ink, 14, true);
-        c.Text(second, R(x, y + 282 * h, w, 25 * h), s.Subtle, 12.6f);
-        c.Text(third, R(x, y + 307 * h, w, 25 * h), s.Subtle, 12.6f);
+        ConnectionStep(c, 1, R(x,y+253*h,w,26*h), first);
+        ConnectionStep(c, 2, R(x,y+282*h,w,25*h), second);
+        ConnectionStep(c, 3, R(x,y+307*h,w,25*h), third);
         c.Key("sound.panel", T("Windows 소리 설정", "Windows sound"), R(x, y + 341 * h, 175, 32 * h),
             () => OpenSettings("ms-settings:sound"));
         c.Right(T("USB-C 이어폰은 PC에 연결하세요.", "Connect USB-C headphones to your PC."),

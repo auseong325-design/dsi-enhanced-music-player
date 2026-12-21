@@ -38,7 +38,8 @@ internal static partial class TestLink
         File.Move("sd/roms/dsi_music_wifi.nds","sd/roms/dsi_music.nds");
         var themes=Directory.GetDirectories("themes").Select(Path.GetFileName)
             .OfType<string>().Order(StringComparer.Ordinal).ToArray();
-        Check(themes.Length==14 && themes.Contains("crystal"),"expected 14 original themes");
+        Check(themes.Length==17 && themes.Distinct().Count()==17 && themes.Contains("crystal") &&
+              themes.Contains("lagoon"),"expected 17 original themes");
         Directory.Move("themes","sd/_dsimusic/themes");
         string keys=Path.GetFullPath("key/pc.dat");
         using var key=Identity.Pair(keys,"sd",true);
@@ -106,6 +107,22 @@ internal static partial class TestLink
             await Until(link,v=>v.PositionMs>previous+8000,"seek");
             link.Control(Transport.Toggle);
             await Until(link,v=>v.Playback.StartsWith("재생"),"resume");
+            // Slider commands. Seek() and SetVolume() show the requested value at once, so
+            // wait for what only a status poll can report: a position that keeps
+            // playing past the target, and the volume text the console returned.
+            Check(link.View.DurationMs>80000,"song length for the slider");
+            link.Seek(40000);
+            await Until(link,v=>v.Direct==true && v.PositionMs>40000 && v.PositionMs<60000,"absolute seek forward");
+            link.Seek(5000);
+            await Until(link,v=>v.PositionMs>5000 && v.PositionMs<25000,"absolute seek back");
+            foreach (int db in new[]{-12,LinkView.Mute,-40,LinkView.Loudest})
+            {
+                string text=db==LinkView.Mute?"음소거":$"{db} dB";
+                link.SetVolume(db);
+                await Until(link,v=>v.Volume==db && v.Playback.StartsWith($"재생 · {text}"),"absolute volume "+text);
+            }
+            Check(link.View.Direct==true && link.View.Track=="DSi Link","absolute commands kept the song");
+            Console.WriteLine("PASS ARM9 absolute seek both ways and volume -12 dB, mute, -40 dB, 0 dB in one command each");
             link.Send([name],"auto");
             await Until(link,v=>!v.Busy && v.Entries.Any(e=>e.Name=="documents"),"upload to FAT");
             link.Browse("documents");
@@ -129,15 +146,21 @@ internal static partial class TestLink
             link.Tracks([song],true);
             await Until(link,v=>v.Track=="PC Selection" && v.Artist=="Link","play from remote browser");
             Console.WriteLine("PASS ARM9 accepted and decoded a PC-selected MP3");
+            // Every step must really leave the theme before it: the status poll, not
+            // the request, has to report each of the 17 once.
+            var seen=new List<string>();
             foreach (var id in themes.Where(key=>key!="lagoon").Append("lagoon"))
             {
+                Check(link.View.ThemeId!=id,"theme "+id+" was already active");
                 link.ApplyTheme(id);
                 await Until(link,v=>v.ThemeId==id && v.LastResult=="DSi 테마 적용  ·  "+id,"theme "+id);
+                seen.Add(id);
             }
+            Check(seen.Distinct().Count()==themes.Length,"every theme applied once");
             link.ApplyTheme("absent");
             await Until(link,v=>v.LastResult.Contains("테마를 열지 못했습니다"),"absent theme rejected");
             Check(link.View.ThemeId=="lagoon","failed theme preserved");
-            Console.WriteLine("PASS ARM9 switched all 14 skins and preserved the last one on rejection");
+            Console.WriteLine($"PASS ARM9 switched all {seen.Count} skins and preserved the last one on rejection");
         }
         finally
         {

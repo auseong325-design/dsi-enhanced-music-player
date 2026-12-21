@@ -2,19 +2,19 @@
 
 [한국어 사용법](Guide.md) · [Wi-Fi to PC](WiFi.md) · [DSpico USB audio](USB.md) · [Themes](Themes.md) · [Project home](../../README.en.md) · [Validation](../../BUILD.md)
 
-This development public candidate is **0.53.0-dev.2**. Since 0.53.0-dev, one ROM, `roms/dsi_music.nds`, covers normal playback, the Wi-Fi link to a PC and DSpico USB audio. One Windows x64 program, `PC/DSi-Music.exe`, covers every PC feature. Neither updates or flashes any firmware.
+**0.54.0-alpha.1** is a public alpha. The same `roms/dsi_music.nds` plays music, connects to the Windows app over Wi-Fi and offers USB audio on a detected DSpico. The Windows x64 app is `PC/DSi-Music.exe`. Neither changes firmware.
 
-**PC link.** From the player press **X → Y** to open the PC link, then **A** for Wi-Fi or **Y** for USB instructions. Choose a USB mode at startup. For Wi-Fi, first enroll a 2.4 GHz WPA2-AES network with the WPS button in one of DSi Advanced Setup slots 4–6. WEP networks are not supported. Pair the card with the PC once, and the pairing is kept across updates. The [Wi-Fi guide](WiFi.md) covers two-way file transfer, selecting songs and controlling playback from the PC. The PC program and a virtual DSi have been tested together. Association with a physical access point is unverified.
+**Wi-Fi.** Use a 2.4 GHz WPA2-PSK (AES) network in DSi Advanced Setup slots 4–6. You can use WPS for enrollment. WEP and open networks are unsupported. Pair the card with the PC once. Start listening in the PC app and press **X → Y → A** in the handheld file list or player. The [Wi-Fi guide](WiFi.md) covers two-way file transfers and remote control. Update both ends for precise volume and seeking.
 
-**DSpico USB at startup.** When the ROM starts from a DSpico, it first shows a short USB choice for about 75 frames. Press SELECT to extend it to 12 seconds or B to continue normally. Hold **A+X** to send internal SD music to headphones connected to the PC, **A+R** for a single buffered cartridge track or **A+Y** to play PC sound through the DSi. Hold each chord for about 15 frames. See the [DSpico USB guide](USB.md) for cables and Windows setup.
+**DSpico USB.** Open **X → Y → Y** whenever you need USB audio. The last **Y USB** option appears only when the player detects a DSpico. For DSi to PC, play a track first. The internal SD keeps its queue. Cartridge audio buffers and repeats one track up to 10 MiB if memory permits. Select the direction with ↑↓ and press **A**. Attach the USB data cable when prompted. Plug headphones into the PC. To finish, press **B** and wait for confirmation before unplugging. See the [USB guide](USB.md).
 
 ## Start here
 
-Use a Nintendo DSi in TWL mode. Normal playback uses the DSi sound hardware. It needs no USB connection or change to your cartridge firmware.
+Use DSi (TWL) mode with access to your files. Launching from the internal SD through TWiLight Menu++ or similar environments is experimental. USB is hidden without a detected DSpico. This build requires DSi mode and does not run in DS mode or on an original DS or DS Lite. Compatibility with specific launchers still needs hardware tests.
 
-1. Back up your card. Extract the combined `DSi-Music-0.53.0-dev.2.zip` on your PC. On a healthy FAT32 card, copy the contents of its `SD` folder to the root and keep the `PC` folder on your Windows x64 PC. The card-only `DSi-Music-0.53.0-dev.2-SD.zip` has two top-level folders to copy, `roms/` and `_dsimusic/`. Keep the guides and license files on the PC. Keep the paths `roms/dsi_music.nds` and `_dsimusic/themes/` intact. Each of the 14 theme folders contains a `theme.ini` and a `theme.pak`. Keep your existing music, saves and settings.
-   If your card has all 14 standard v0.52 theme packs unmodified, they are byte-identical to the new ones, so you can replace just `roms/dsi_music.nds`. Keep `_dsimusic.cfg` and the `_dsimusic` folder. You can leave older `dsi_music_wifi.nds` or USB ROMs on the card as backups. Your Wi-Fi pairing stays valid.
-2. Put a few MP3 or FLAC files in a folder such as `Music`. Launch `roms/dsi_music.nds` in TWL mode. The standard build tries the cartridge filesystem (`fat:/`) first, then the internal SD (`sd:/`). Settings and themes stay on the first available drive. Choose **Device → Storage** to browse another one.
+1. Back up your card. Extract the combined `DSi-Music-0.54.0-alpha.1.zip` on your PC. On a healthy FAT32 card, copy the contents of its `SD` folder to the root and keep the `PC` folder on your Windows x64 PC. The card-only `DSi-Music-0.54.0-alpha.1-SD.zip` has two top-level folders to copy, `roms/` and `_dsimusic/`. Keep the guides and license files on the PC. Keep the paths `roms/dsi_music.nds` and `_dsimusic/themes/` intact. Each of the 17 theme folders contains a `theme.ini` and a `theme.pak`. Keep your existing music, saves and settings.
+   If your card has all 14 previous packs, replace `roms/dsi_music.nds` and add `folder/`, `soda/` and `orbit/` under `_dsimusic/themes/`. Preserve your custom themes, `_dsimusic.cfg` and `_dsimusic/wifi/`. Existing pairing data can be reused.
+2. Put a few MP3 or FLAC files in a folder such as `Music`. Launch `roms/dsi_music.nds` in TWL mode. The player tries the internal SD (`sd:/`) first when the launcher sets it as the default. Otherwise it tries the cartridge (`fat:/`) first. If the first drive is unavailable, it tries the other one. Settings and themes stay on the first available drive. Choose **Device → Storage** to browse another one.
 3. **Switch to English** by pressing START, X, X, A on a fresh Korean setup. With the stylus, tap **설정 → 조작 → English**. The language row always shows both language names. Menus change immediately. Your song titles, paths and lyrics stay as written.
 4. Open a folder or track with A. On a later launch the player can return to the last track, paused. Press A to continue.
 
@@ -87,7 +87,17 @@ This candidate ships no separate sample pack. Try the reader and player with you
 
 ## PC program
 
-`DSi-Music.exe` keeps every PC feature in one window. F1 to F6 open **PC Music**, **Send**, **Receive**, **Convert**, **Connect** and **Skins**. PC Music plays MP3 and FLAC on the PC. Send and Receive move files over the PC link, and Connect pairs the DSi and chooses Wi-Fi or USB. Skins offers 14 looks for the PC window. Press Enter or double-click a skin to apply it on the PC. Changing the DSi theme from the PC, or picking up the DSi theme on the PC, is a separate two-way sync over Wi-Fi. Ctrl+M switches to the mini player.
+**Ctrl+L** switches between the DS layout and a wider music library. **Ctrl+M** toggles the mini player. The title bar offers automatic sizing and 75–150% zoom. **F1–F6** open Music, Send, Receive, Convert, Connect and Skins.
+
+- Click or drag the playhead or volume control. Both bars in the DS view are seekable. USB audio is live, with no seek position.
+- Import a folder with **Ctrl+Shift+O**, search tags with **Ctrl+F**, and click a column heading to sort. Load M3U or M3U8 playlists and save M3U8 with **Ctrl+S**. Send selected tracks with **Ctrl+Shift+S**.
+- **F6** shows 17 themes. One click or an arrow key applies the selection on Windows and saves it. Syncing a theme with a paired DSi is a separate action over Wi-Fi.
+
+![Windows library layout](images/pc-library-en.png)
+
+When an external drive is missing, its tracks stay in the library and their size displays as a dash. Reconnect the drive to play them. If the USB panel shows **RPI-RP2**, do not copy anything to that drive. If it belongs to your DSpico, eject it, unplug the cable and start USB audio from PC Link before reconnecting.
+
+![Bootloader warning in library layout](images/pc-usb-en.png)
 
 ## Preview themes and sounds
 
@@ -95,7 +105,7 @@ This candidate ships no separate sample pack. Try the reader and player with you
 |---|---|---|
 | ![Stride playback](images/en-stride.png) | ![Ion Wave settings](images/en-ion-settings.png) | ![Prism Air lyrics](images/en-prism-lyrics.png) |
 
-These DSi images come from the standard ROM running in melonDS. To compare all 14 themes and their sounds, use **Display → Theme** on the DSi or **Skins** (F6) in `DSi-Music.exe`.
+These DSi images come from the standard ROM running in melonDS. To compare all 17 themes and their sounds, use **Display → Theme** on the DSi or **Skins** (F6) in `DSi-Music.exe`.
 
 ## Default controls
 
@@ -140,4 +150,4 @@ Use a matching `.lrc` file for timed lyrics. The player reads supported embedded
 
 The player stores settings and the resume position in `_dsimusic.cfg` and its library, artwork cache, history, favorites and queue in `_dsimusic/`. Preserve both when moving to a different card. Keep your original folder layout. The optional **Read test** checks a selected file at four block sizes. **Save logs** in the diagnostics menu writes a rolling playback report to `_dsimusic/Play-0001.csv` or the next available number.
 
-Screenshots in this guide were taken in melonDS and on Windows, and some may show an earlier development build. The Wi-Fi and USB screens come from simulated devices, not from a physical DSi, access point or DSpico USB connection. Physical DSi audio quality, battery life and cartridge behavior still need on-device testing. Pictures, books, portrait reading and forced video in 0.52.0-dev have not yet been tested on a physical DSi. The combined 0.53.0-dev.2 ROM, its startup USB choice and the Wi-Fi link to a physical access point also still need on-device testing.
+Screenshots in this guide were taken in melonDS and on Windows, and some may show an earlier development build. The Wi-Fi and USB screens come from simulated devices, not from a physical DSi, access point or DSpico USB connection. Physical DSi audio quality, battery life and cartridge behavior still need on-device testing. Pictures, books, portrait reading and forced video in 0.52.0-dev have not yet been tested on a physical DSi. The combined 0.54.0-alpha.1 ROM, its startup USB choice and the Wi-Fi link to a physical access point also still need on-device testing.
