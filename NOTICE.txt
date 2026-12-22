@@ -1,4 +1,4 @@
-DSi Music 0.54.0-alpha.2  |  Alpha build  |  개발 중인 알파판
+DSi Music 0.54.0-alpha.7  |  Alpha build  |  개발 중인 알파판
 Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.
 
 Source and license

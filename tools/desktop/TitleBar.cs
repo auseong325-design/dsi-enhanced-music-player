@@ -159,38 +159,17 @@ internal sealed partial class StudioForm
 
     private void WindowKey(Canvas c, string key, RectangleF hit, string tip, Action click)
     {
-        bool over = c.Over(key), down = c.Held(key), close = key == "x";
-        bool flat = skin.Id is "stride" or "ion" or "pop" or "prism";
-        bool glass = skin.Id is "crystal" or "lagoon" or "berry" or "pulse";
-        bool square = skin.Id is "arcade" or "matrix" or "tape";
-        float radius = square ? 0 : glass ? 6 : 3;
-        var r = RectangleF.Inflate(hit, -2, -3);
-        if (!flat || over || down)
+        if(Luna.For(skin) is {} xp)
         {
-            using var keycap = Rim(r, radius);
-            Color tint = close && (over || down || glass)
-                ? (over || down ? Skin.Hex("cf3321") : Skin.Hex("b84b39"))
-                : Mix(skin["top_now"].GetPixel(120, 12), skin.Glow, over ? .52 : 0);
-            Color hi = Mix(tint, Color.White, down ? .03 : glass ? .65 : over ? .4 : .23);
-            Color lo = Mix(tint, Color.Black, down ? .46 : .18);
-            using var face = new LinearGradientBrush(r, down ? lo : hi, down ? hi : lo, 90);
-            using var outline = new Pen(A(Color.Black, glass ? 126 : 179), 1 / zoom);
-            c.G.FillPath(face, keycap);
-            if (!flat)
-            {
-                using var bevel = Rim(In(r, 1), Math.Max(0, radius - 1));
-                using var shine = new Pen(A(Color.White, down ? 10 : glass ? 150 : 51), 1 / zoom);
-                c.G.DrawPath(shine, bevel);
-                if (glass && !down)
-                {
-                    var state = c.G.Save();
-                    c.G.SetClip(bevel, CombineMode.Intersect);
-                    c.Fill(R(r.X, r.Y, r.Width, r.Height * .46f), A(Color.White, 49));
-                    c.G.Restore(state);
-                }
-            }
-            c.G.DrawPath(outline, keycap);
+            xp.Window(c,key,hit,WindowState==FormWindowState.Maximized);
+            c.Hit(key,tip,hit,click,focusInk:Color.White);
+            return;
         }
+        bool over = c.Over(key), down = c.Held(key), close = key == "x";
+        bool active=down || (over && close);
+        var r=RectangleF.Inflate(hit,-1,-2);
+        c.Patch(active?"seg32_on":"seg32_off",r);
+        if(over) c.Fill(R(r.X+4,r.Bottom-3,r.Width-8,1),skin.Accent);
         // Snap at the final device scale. Caption marks must not depend on the UI typeface.
         var saved = c.G.Save();
         c.G.ResetTransform();
@@ -237,8 +216,7 @@ internal sealed partial class StudioForm
                 }
             }
         }
-        if (!flat) Mark(A(Color.Black, 120), midY + unit);
-        Mark(close && !over && !down && !glass && !flat ? Skin.Hex("ffb299") : Color.White, midY);
+        Mark(active?skin.Pressed:skin.Button,midY);
         c.G.Restore(saved);
         c.Hit(key, tip, hit, click, focusInk: Color.White);
     }

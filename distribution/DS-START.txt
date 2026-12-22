@@ -1,4 +1,4 @@
-DS Music 0.54.0-alpha.2  /  DS · DS Lite  /  공개 테스트판  /  Public alpha
+DS Music 0.54.0-alpha.7  /  DS · DS Lite  /  공개 테스트판  /  Public alpha
 Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.
 RPSL 1.0  /  Source.zip  /  LICENSE.txt  /  NOTICE.txt
 
@@ -42,4 +42,4 @@ Listening on a DS or DS Lite
 상세 조작 / Illustrated guide     DS-Music.md
 제작 도움 / Credits               CREDITS.md
 소스 / Corresponding source
-https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.2/Source.zip
+https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/Source.zip

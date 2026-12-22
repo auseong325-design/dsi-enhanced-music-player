@@ -1,3 +1,82 @@
+# DS Music · DSi Music 0.54.0-alpha.7
+
+**공개 알파** · [English quick start](distribution/QuickStart.en.md) · English notes below
+
+이제 아래 화면의 휠을 돌려 위 화면에서 노래를 고를 수 있습니다. PC에서는 앨범 표지를 넘겨 듣거나 **F6 → 흐림**으로 본체의 부드러운 질감과 선명한 그래픽을 전환할 수 있습니다. 직전 공개판 **alpha.2**에서 보관함이 비거나 DSpico USB 연결이 실패하던 문제도 고쳤습니다.
+
+| Wheel Classic · 곡 고르기 | SilverMix 7 · 앨범 보관함 |
+|:---:|:---:|
+| ![휠로 곡을 고르는 화면](docs/DSi-Music/images/pc-ipod-songs.png) | ![앨범 표지를 넘겨 듣는 화면](docs/DSi-Music/images/pc-itunes.png) |
+
+## 다운로드와 업데이트
+
+| 실행 환경 | 받을 파일 | 설치 위치 |
+|---|---|---|
+| DS · DS Lite · DS 모드 | [DS Music 경량판](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/DS-Music-0.54.0-alpha.7-NTR.zip) | 카드의 `roms/ds_music.nds` |
+| DSi 모드 | [DSi Music SD 전용](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/DSi-Music-0.54.0-alpha.7-SD.zip) | `roms/`와 `_dsimusic/`을 카드 최상위에 병합 |
+| DSi 모드와 Windows x64 | [DSi Music 통합판](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/DSi-Music-0.54.0-alpha.7.zip) | `SD/` 안의 내용은 카드에, `PC/`는 컴퓨터에 |
+
+**alpha.2에서 업데이트하는 경우** 먼저 카드와 PC 앱을 백업하세요. DSi판은 `roms/dsi_music.nds`를 교체하고 `_dsimusic/themes/`에 `ipod`, `itunes`, `classicamp`, `luna`, `diner` 폴더를 추가합니다. PC에서는 `PC/DSi-Music.exe`를 교체하세요. 음악과 설정, 직접 만든 테마, 보관함 기록, Wi-Fi 등록 정보는 보존하세요. 펌웨어를 바꿀 필요가 없습니다.
+
+[한국어 설치 안내](distribution/QuickStart.ko.md) · [DS·DS Lite 안내](docs/DSi-Music/DS.md) · [오프라인 테마 갤러리](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/Theme-Gallery.html) · [파일 검증용 SHA-256](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/SHA256SUMS.txt)
+
+## 새 테마 5종과 조작법
+
+DSi와 Windows가 공유하는 테마가 17종에서 **22종**으로 늘었습니다. 각 테마에 전용 표지와 조작음 네 가지가 들어 있습니다. 본체에서는 재생 중 **START → X → A**로, PC에서는 **F6**으로 선택합니다.
+
+| 테마 | 달라지는 화면과 조작 |
+|---|---|
+| **Wheel Classic** | 아래 화면의 휠을 돌려 항목을 고르고 가운데를 눌러 엽니다. **MENU**를 누르면 한 단계 돌아갑니다. 재생 화면에서 휠은 음량을 조절합니다. 가운데를 누르고 돌린 뒤 손을 떼면 곡 안에서 이동합니다. |
+| **SilverMix 7** | 은색 재생기와 연녹색 표시창을 적용했습니다. Windows의 **F1**에서 표지와 스크롤바로 앨범을 넘기고, 가운데 표지를 눌러 재생하세요. 목록 보기로도 바꿀 수 있습니다. |
+| **Amp 98** | 어두운 조작판에 숫자 시계와 녹색 분석기, 금빛 번개를 배치했습니다. |
+| **Luna XP** | 직접 그린 언덕과 하늘, 파란 제목 표시줄, 밝은 색의 메뉴와 재생 버튼을 사용합니다. |
+| **Diner 45** | 체커보드 무늬와 주크박스 조명에 맞춰 PC에서 앨범 표지가 레코드판 위에 돌아갑니다. |
+
+**휠로 노래 찾기**　DSi는 **MENU → 음악 → 모든 곡**에서 곡을 고르거나 재생 대기열을 따라갈 수 있습니다. PC는 DS형 보기에서 **MENU → 노래**를 열거나 아티스트와 앨범별로 탐색하세요. 양쪽 모두 휠 좌우를 누르면 이전·다음 곡, 아래쪽을 누르면 재생·일시 정지입니다. PC에서 **Ctrl+L**로 보기 방식을 전환합니다.
+
+## Windows 앱
+
+| 흐림 ON · 기본값 | 흐림 OFF |
+|:---:|:---:|
+| ![본체 질감](docs/DSi-Music/images/pc-themes.png) | ![선명한 그림](docs/DSi-Music/images/pc-themes-sharp.png) |
+
+- **F6 → 흐림** 한 번으로 22종을 함께 전환합니다. 기존 설정 파일에 이 옵션이 없으면 켜짐으로 시작합니다. 선택은 테마를 바꾸거나 앱을 다시 열어도 유지됩니다.
+- **글꼴과 그림**　켰을 때는 본체의 비트맵 글꼴과 96픽셀 표지를 씁니다. 끄면 Windows 글꼴과 원화에서 다시 그린 384픽셀 표지, 최대 4배 해상도 버튼과 2배 해상도 배경을 씁니다. 도트 그림은 원래 격자를 유지합니다.
+- **내 음악의 표지**　MP3·FLAC 내장 그림과 폴더 그림을 긴 변 기준 최대 192픽셀 또는 512픽셀로 읽습니다. 설정을 바꿔도 곡은 계속 재생됩니다. 재생 중인 표지와 앨범 목록만 다시 읽으며 원본 파일은 건드리지 않습니다.
+- **단추와 막대**　이전·재생·다음 단추 주위의 흰 사각형과 여섯 탐색 타일의 잘린 가장자리를 고쳤습니다. 창 폭을 바꿔도 음량과 재생 막대의 눈금 간격이 유지됩니다.
+- **가사**　**Ctrl+Y**로 가사를 보고 **Ctrl+Shift+Y**로 바탕화면 위에 띄웁니다. 곡 옆의 LRC와 파일에 든 가사를 읽습니다. 시간이 있는 줄을 누르면 그 위치로 이동합니다.
+- **표시창과 시계**　표시창을 눌러 막대, 파형, 레벨 미터, 테마 그림을 순환합니다. 시계를 누르면 지난 시간과 남은 시간이 바뀝니다.
+- **곡 알림과 취침 예약**　재생 메뉴에서 창이 뒤에 있을 때의 곡 알림을 켜거나 15·30·60·90분 뒤 멈추도록 예약합니다. 종료 전 10초 동안 소리가 줄어듭니다.
+
+## DSi 본체와 DSpico USB
+
+- **보관함과 검색**　처음 열 때 본체 SD와 카트리지의 음악을 자동으로 찾습니다. 이전에는 전체 다시 찾기를 누르기 전까지 0곡으로 보일 수 있었습니다. 다음 실행부터는 변경된 파일을 확인하고 읽을 수 없는 폴더는 건너뜁니다.
+- **음장**　이퀄라이저에서 **Y**를 눌러 라디오, 카세트, 8비트, 노래방과 끔을 전환합니다. 기본은 끔입니다.
+- **화면 보호기**　보호기에서 **X**를 누르면 원래 화면으로 돌아가며 다음부터 보호기가 뜨지 않습니다. **설정 → 화면 → 화면 보호기**에서 끔·시계·곡을 고를 수 있습니다.
+- **멈춤 대비**　화면을 끈 뒤 짧은 소리가 반복되고 전원 버튼이 듣지 않던 제보에 대응했습니다. ARM9의 진행이 약 0.33초 동안 멎으면 ARM7이 반복음을 끊고 화면 조명을 켜도록 했습니다. 최초 증상의 원인은 재현하지 못했습니다.
+- **USB 연결 복구**　양방향 모두 카트리지 응답 오류로 끝나고 파일명이 물음표로 보이던 문제를 고쳤습니다. 이전 버전에서 이 증상이 있었다면 케이블을 분리하고 전원을 완전히 껐다 켜세요. 파일이 계속 이상하면 삭제하지 말고 먼저 PC에서 백업하세요.
+- **DSi → PC**　Windows 앱의 수신 버퍼를 줄이고 연결되면 자동으로 듣도록 했습니다. 연결 화면에서 자동 재생을 끌 수 있습니다. 본체와 PC에서 소리가 겹치지 않도록 송출 중 본체 스피커를 기본으로 끕니다. **Y**로 다시 켤 수 있습니다.
+- **테스트 범위**　이전 수정판에서 실제 DSpico와 PC의 양방향, iPad → DSi 방향을 사용자 기기로 확인했습니다. 기존 모의 연결에서 약 113 ms였던 PC 수신 지연은 이번 시험에서 10 ms 주기 기준 60~63 ms, 3 ms 주기 기준 45~46 ms였습니다. PC 부하를 높인 모의 시험에서는 1~4회 끊김이 관측됐습니다. 실제 지연은 출력 장치에 따라 달라지며 이번 빌드의 실기 재측정과 장시간 재생 검증은 남아 있습니다.
+
+## English
+
+**Public alpha, changes since alpha.2.** DSi Music now shares 22 skins with the Windows player. The separate DS Music build for DS and DS Lite retains its lightweight interface and four built-in colors.
+
+**Choose one download** from the table above. Use **NTR** for DS, DS Lite or DS mode, **SD** for a DSi in TWL mode, or the **combined package** for DSi and Windows x64. Back up your card first. From alpha.2, replace `roms/dsi_music.nds` and `PC/DSi-Music.exe`, then add `ipod`, `itunes`, `classicamp`, `luna` and `diner` under `_dsimusic/themes/`. Keep your music, settings, custom skins and Wi-Fi pairing. No firmware update is required.
+
+- **Wheel Classic** brings the wheel to menus and song lists. On DSi, choose **MENU → Music → All tracks** or browse the queue. On Windows, use **MENU → Songs**, Artists or Albums in DS view. Turn to highlight, press the center to open and use MENU to go back. During playback, turn to adjust volume or tap the center and turn to seek.
+- **SilverMix 7** adds a mirrored album shelf on Windows. Choose it with **F6**, open **F1**, browse the covers and click the center album to play. **Amp 98** adds a segmented clock and green analyzer. **Luna XP** uses original hill artwork and blue window trim. **Diner 45** pairs a jukebox with a spinning record.
+- **F6 → Blur** defaults to the handheld look. Switch it off for native text, 384 px sleeves and higher-resolution buttons and backgrounds across all 22 skins. The current cover and album shelf reload at up to 512 px instead of 192 px while playback continues. Your preference survives a restart. The original files are untouched.
+- **Windows controls** now have clean edges and fixed slider spacing. Open lyrics with **Ctrl+Y** or desktop lyrics with **Ctrl+Shift+Y**. Click a timed line to seek. Click the display to cycle through bars, waveform, meters and artwork. The player menu includes track notifications and a 15, 30, 60 or 90 minute sleep timer with a ten-second fade.
+- **DSi** now scans the library automatically on first access. Press **Y** in the equalizer for Radio, Cassette, 8-bit and Karaoke effects. Press **X** in the screen saver to disable it. A watchdog can stop looping audio and restore the backlights if ARM9 stops responding. The original intermittent freeze has not been reproduced.
+- **DSpico USB** fixes the connection failure and unreadable cartridge listing reported in alpha.2. The Windows app can start monitoring automatically. During DSi-to-PC streaming the console speaker starts muted, with **Y** to toggle it. Simulated monitoring delay fell from about 113 ms to 60–63 ms at a 10 ms processing interval and 45–46 ms at 3 ms. The simulated busy PC runs still showed one to four gaps. Earlier hardware feedback confirmed both directions with a PC and iPad-to-DSi playback. Latency and long sessions on this exact build still need hardware tests.
+
+[English quick start](distribution/QuickStart.en.md) · [Desktop guide](README.en.md) · [DSpico USB](docs/DSi-Music/USB.md) · [Credits](distribution/CREDITS.md)
+
+Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved. [Corresponding source and build instructions](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/Source.zip) · [RPSL 1.0](LICENSE) · [Notices](NOTICE.txt)
+
+---
+
 # DS Music · DSi Music 0.54.0-alpha.2
 
 **개발 중인 알파판입니다.** DS·DS Lite에서 실행할 수 있는 경량판을 추가했습니다. DSi에서는 이제 음악 제목을 두벌식으로 검색하고, 듣고 있는 순서에 이름을 붙여 저장할 수 있습니다.

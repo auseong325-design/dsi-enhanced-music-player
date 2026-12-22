@@ -11,13 +11,22 @@
 #define CMD(sub,ep,arg) (0xe8000000u | ((uint32_t)(sub)<<16) | ((uint32_t)(ep)<<8) | (arg))
 #define DATA(bank,ep,start) (0xe9000000u | ((uint32_t)(bank)<<16) | ((uint32_t)(ep)<<8) | (start))
 #define LAST 0x80000000u
+#define EP0_PACKET 64u
 enum { IDLE, DATA_IN, STATUS_IN, STATUS_OUT, ASSIGN };
 enum {
     INIT=1, BEGIN_ADDRESS=2, CONNECT=4, DISCONNECT=5, CLOSE_ALL=8, STALL=9,
-    FINISH_ADDRESS=12, OPEN=13, CLEAR_EVENTS=14, DEINIT=15, XFER=16,
+    FINISH_ADDRESS=12, OPEN=13, CLEAR_EVENTS=14, XFER=16,
     ENABLE_IRQ=17, DISABLE_IRQ=18
+    // 15 is DEINIT. Never send it: the firmware removes its interrupt handler
+    // from inside another interrupt, which the Pico SDK answers with a panic.
+    // The cartridge, its SD card included, is gone until it loses power.
 };
 static usb_block_t audio[2], ctrl;
+
+// What is known about the cartridge, for as long as the player runs.
+static uint32_t card;           // its ID
+static uint32_t inits;          // the count noted when this run sent INIT
+static bool attached;           // the last detach was not confirmed
 
 // Prototype VID/PID for local development only. No serial or device IDs.
 static const uint8_t descriptor[] = {
@@ -58,12 +67,69 @@ static bool cmd(unsigned sub,unsigned ep)
     return pico_control(CMD(sub,ep,0),0);
 }
 
+// A cartridge that stopped leaves the bus floating: usually all ones, and
+// never the same card ID again. Reads that collide with its interrupts may
+// fail once, so ask a few times.
+static bool alive(void)
+{
+    uint32_t id;
+    for (int n=0;n<4;n++)
+        if (pico_identify(&id) && id==card) return true;
+    return false;
+}
+
+static bool identify(void)
+{
+    uint32_t id;
+    if (!pico_identify(&id) || !id || id==0xffffffffu) return false;
+    card=id;
+    for (int n=0;n<3;n++)
+        if (!pico_identify(&id) || id!=card) return false;
+    return true;
+}
+
+// The note survives sessions, programs and console resets, and is gone
+// after a power cycle, exactly like the handlers it counts.
+static uint32_t *note(void) { return ctrl.words; }
+#define NOTE 0x4e55504du
+
+// All zero means no start since the cartridge got power. Anything that is
+// neither that nor a note was misread, or left by a program nothing is known
+// about: never start on a guess. Two equal readings in a row count.
+static bool noted(uint32_t *count)
+{
+    enum { ODD=UAC_INITS+1 };
+    uint32_t last=ODD;
+    for (int n=0;n<6;n++)
+    {
+        if (!pico_read(UAC_NOTE,1,&ctrl)) return false;
+        const uint32_t *w=note();
+        uint32_t now=!(w[0]|w[1]|w[2]) ? 0:
+                     w[0]==NOTE && w[1]==~w[2] && w[2]<=UAC_INITS ? w[2]:ODD;
+        if (now==last && now!=ODD) { *count=now; return true; }
+        last=now;
+    }
+    return false;
+}
+
+// Writing it and reading it back also proves the data path in both
+// directions before the first command that changes anything.
+static bool jot(uint32_t count)
+{
+    uint32_t check;
+    memset(&ctrl,0,sizeof(ctrl));
+    uint32_t *w=note();
+    w[0]=NOTE; w[1]=~count; w[2]=count;
+    return pico_write(DATA(1,UAC_NOTE,0),sizeof(ctrl),&ctrl) && pico_finish() &&
+           noted(&check) && check==count;
+}
+
 // A bus reset voids the address, configuration and every transfer, also a
 // SETUP that was still waiting. Session facts stay.
 static void reset(uac_t *d)
 {
     *d=(uac_t){.speaker=d->speaker,.inited=d->inited,.host=d->host,
-               .replugs=d->replugs,.detached=d->detached};
+               .replugs=d->replugs,.detached=d->detached,.beat=d->beat};
     pico_resync();
 }
 
@@ -71,26 +137,50 @@ bool uac_start(uac_t *d,bool speaker)
 {
     *d=(uac_t){.speaker=speaker};
     pico_resync();
-    if (!cmd(CLEAR_EVENTS,0)) return false;
+    uint32_t count;
+    if (!identify() || !noted(&count)) return false;
+    if (inits && inits==count)
+    {
+        // Same power-on: the controller is still set up, only off the bus.
+        // Events from before are flushed once its interrupt had a chance to
+        // report them.
+        d->inited=attached=true;
+        return cmd(ENABLE_IRQ,0) && cmd(CLEAR_EVENTS,0) && cmd(CONNECT,0) && alive();
+    }
+    if (count>=UAC_INITS) { d->spent=true; return false; }
+    inits=0;
+    if (!jot(count+1) || !cmd(CLEAR_EVENTS,0)) return false;
     // INIT turns the D+ pull-up on at once. From this command on, every way
     // out has to detach again, including a timeout of INIT itself.
-    d->inited=true;
-    return cmd(INIT,0) && cmd(ENABLE_IRQ,0);
+    d->inited=attached=true;
+    if (!cmd(INIT,0) || !alive()) return false;
+    // Only now: a later session of this run may do without an INIT.
+    inits=count+1;
+    return cmd(ENABLE_IRQ,0);
 }
 
 // An attached device that no longer answers endpoint 0 is what a host shows
-// as a failed descriptor request. Detach first and keep going after a
-// failed step. USB register commands are only sent after an INIT.
+// as a failed descriptor request. Pull-up off first, and keep going after a
+// failed step. The controller interrupt stays on until the last packet is
+// accounted for: a completion that is left over for an endpoint closed in
+// the meantime stops the firmware as soon as the interrupt returns.
+static bool detach(void)
+{
+    for (int n=0;n<2 && attached;n++)
+    {
+        bool clean=cmd(DISCONNECT,0);
+        clean=cmd(CLOSE_ALL,0) && clean;
+        clean=cmd(DISABLE_IRQ,0) && clean;
+        clean=cmd(CLEAR_EVENTS,0) && clean;
+        attached=!(alive() && clean);
+    }
+    return !attached;
+}
+
+// USB register commands are only sent after an INIT.
 bool uac_stop(uac_t *d)
 {
-    bool clean=true;
-    if (d->inited)
-    {
-        clean=cmd(DISABLE_IRQ,0);
-        clean=cmd(DISCONNECT,0) && clean;
-        clean=cmd(CLOSE_ALL,0) && clean;
-        clean=cmd(DEINIT,0) && clean;
-    }
+    bool clean=!d->inited || detach();
     *d=(uac_t){.speaker=d->speaker};
     pico_resync();
     return clean;
@@ -98,7 +188,8 @@ bool uac_stop(uac_t *d)
 
 bool uac_probe(void)
 {
-    return cmd(CLEAR_EVENTS,0);
+    if (!card) return identify();
+    return alive() && (!attached || detach());
 }
 
 // Windows disables a port after three failed descriptor requests and waits
@@ -107,7 +198,14 @@ bool uac_probe(void)
 // An addressed, awake device is only waiting for its driver and is left alone.
 bool uac_watch(uac_t *d)
 {
-    if (!d->inited || d->cfg) return true;
+    if (!d->inited) return true;
+    // Without packets a cartridge that stopped looks like a quiet bus.
+    if (++d->beat>=UAC_BEAT)
+    {
+        d->beat=0;
+        if (!alive()) return false;
+    }
+    if (d->cfg) return true;
     if (d->detached)
     {
         if (--d->detached) return true;
@@ -117,7 +215,7 @@ bool uac_watch(uac_t *d)
     }
     if (d->quiet<0xffff) d->quiet++;
     if (!d->host || d->quiet<UAC_STUCK || d->replugs>=UAC_REPLUGS ||
-        (d->address && !d->suspended)) return true;
+        (d->address && d->control!=ASSIGN && !d->suspended)) return true;
     unsigned attempt=++d->replugs;
     bool ok=cmd(DISCONNECT,0);
     reset(d);
@@ -178,15 +276,28 @@ static bool ack(uac_t *d)
     return pico_control(DATA(0,EP0_IN,1),0);
 }
 
+// Endpoint 0 takes one packet per transfer. The firmware puts the rest of a
+// longer one into a second buffer the controller never looks at, and reports
+// 64 bytes as the whole transfer.
+static unsigned packet(const uac_t *d)
+{
+    return d->control_bytes<EP0_PACKET?d->control_bytes:EP0_PACKET;
+}
+
+static bool reply(uac_t *d)
+{
+    return pico_write(DATA(0,EP0_IN,1),packet(d),&ctrl) && pico_finish();
+}
+
 static bool respond(uac_t *d,unsigned size,unsigned limit)
 {
     if (!limit) return reject(d);
     d->control_bytes=size<limit?size:limit;
     d->control=DATA_IN;
     if (size>d->control_bytes) memset(ctrl.bytes+d->control_bytes,0,size-d->control_bytes);
-    // The RP2040 endpoint controller divides a single transfer into EP0
-    // packets. None of these descriptors ends on a 64-byte boundary.
-    return pico_write(DATA(0,EP0_IN,1),d->control_bytes,&ctrl) && pico_finish();
+    // None of these descriptors ends on a 64-byte boundary, so the last
+    // packet is short or completes what the host asked for.
+    return reply(d);
 }
 
 static bool get_descriptor(uac_t *d,unsigned value,unsigned index,unsigned len)
@@ -282,13 +393,20 @@ static bool complete(uac_t *d,unsigned ep,unsigned size)
         d->bank^=1;
         if (!arm_out(d)) return false;
         if (size!=USB_PACKET) { pico_receive(NULL); return true; }
-        if (!pico_read(bank,&audio[0])) return false;
+        if (!pico_read(OUT,bank,&audio[0])) return false;
         pico_receive(audio[0].pcm);
         return true;
     }
     if (ep==EP0_IN && d->control==DATA_IN)
     {
-        if (size!=d->control_bytes) return reject(d);
+        if (size!=packet(d)) return reject(d);
+        d->control_bytes-=(uint16_t)size;
+        if (d->control_bytes)
+        {
+            memmove(ctrl.bytes,ctrl.bytes+size,d->control_bytes);
+            memset(ctrl.bytes+d->control_bytes,0,size);
+            return reply(d);
+        }
         d->control=STATUS_OUT;
         return cmd(XFER,0);
     }
@@ -304,7 +422,7 @@ static bool complete(uac_t *d,unsigned ep,unsigned size)
 
 bool uac_urgent(const uac_t *d)
 {
-    return !d->buffered && !d->deferred && !d->detached &&
+    return !d->buffered && !d->deferred && !d->done && !d->iso && !d->detached &&
            ((d->pending && d->alt && !d->suspended) || d->control==ASSIGN);
 }
 
@@ -312,22 +430,22 @@ bool uac_urgent(const uac_t *d)
 // endpoint banks, and only the empty status packet of SET_ADDRESS commits
 // the new address: the host may use it 2 ms later, while the main loop can
 // be held up far longer by an internal SD transfer. Everything else,
-// including the second word of a SETUP, is left to the main loop.
+// including the second word of a SETUP, is left to the main loop, and so is
+// a completion with newer events behind it (see uac_event).
 bool uac_rearm(uac_t *d,bool *more)
 {
     *more=true;
     if (!uac_urgent(d)) return true;
     if (!pico_dequeue(&d->early)) return false;
-    uint32_t event=d->early&~LAST;
     unsigned ep=d->speaker?OUT:ISO;
-    if (d->pending && d->alt && !d->suspended && event==(0x30000000u|(USB_PACKET<<8)|ep))
+    if (d->pending && d->alt && !d->suspended && d->early==(LAST|0x30000000u|(USB_PACKET<<8)|ep))
     {
-        *more=!(d->early&LAST);
+        *more=false;
         return complete(d,ep,USB_PACKET);
     }
-    if (d->control==ASSIGN && event==(0x30000000u|EP0_IN))
+    if (d->control==ASSIGN && d->early==(LAST|0x30000000u|EP0_IN))
     {
-        *more=!(d->early&LAST);
+        *more=false;
         return complete(d,EP0_IN,0);
     }
     d->buffered=true;
@@ -343,12 +461,29 @@ static bool answer(uac_t *d)
     return setup(d,type,(second>>16)&255,second&65535,first&65535,(first>>16)&8191);
 }
 
+// Everything the firmware can put in its queue, without the LAST bit. The
+// other values are a read that did not reach it. The length of a transfer
+// is not judged here.
+static bool known(uint32_t word)
+{
+    unsigned kind=word>>28;
+    if (kind==3) return !(word&0x0fe00000u) && ((word&127)<=1);
+    return kind==2 ? !(word&0x0ffff800u):word<=4;
+}
+
+static bool finished(uac_t *d,uint32_t word)
+{
+    return complete(d,word&255,(word>>8)&8191);
+}
+
 // The queue is in bus order. A SETUP with newer events behind it may already
 // be history: the host reset the port or abandoned the transfer and sent
 // another request, and the cartridge dropped every endpoint 0 transfer at
 // that moment. Answering it anyway would arm stale data for the next
-// transfer, so read on first. Usually nothing follows and the answer goes
-// out at once.
+// transfer, so read on first. The same goes for the next step after a
+// finished transfer. After a bus reset it would even address an endpoint
+// that no longer exists, which stops the firmware. Usually nothing follows
+// and the answer goes out at once.
 bool uac_event(uac_t *d,bool *more)
 {
     uint32_t first,second;
@@ -360,22 +495,28 @@ bool uac_event(uac_t *d,bool *more)
     else if (!pico_dequeue(&first)) return false;
     *more=!(first&LAST);
     first&=~LAST;
-    if (first & (1u<<30))
+    bool sane=first&(1u<<30) ? *more:known(first);
+    if (sane && first&(1u<<30))
     {
-        if (!*more || !pico_dequeue(&second)) return false;
+        if (!pico_dequeue(&second)) return false;
         *more=!(second&LAST);
-        d->held[0]=first;
-        d->held[1]=second&~LAST;
-        d->deferred=true;
-        d->waited=0;
-        d->control=IDLE;
+        sane=second!=0xffffffffu;
+        if (sane)
+        {
+            d->held[0]=first;
+            d->held[1]=second&~LAST;
+            d->deferred=true;
+            d->waited=0;
+            d->control=IDLE;
+            d->done=0;
+        }
     }
-    else if ((first>>28)==3)
+    else if (sane && (first>>28)==3)
     {
         // Endpoint 0 completions ahead of a waiting SETUP belong to the
         // transfer it replaced.
-        unsigned ep=first&255;
-        if (!(d->deferred && !(ep&127)) && !complete(d,ep,(first>>8)&8191)) return false;
+        if (first&127) d->iso=first;
+        else if (!d->deferred) d->done=first;
     }
     else if (first==1 || first==2)
     {
@@ -383,12 +524,23 @@ bool uac_event(uac_t *d,bool *more)
         if (d->host<255) d->host++;
     }
     else if (first==3) { d->suspended=true; pico_resync(); }
-    else if (first==4)
-    {
-        d->suspended=false;
-        if (d->alt && !d->pending && !(d->speaker?arm_out(d):send_next(d))) return false;
-    }
+    else if (first==4) d->suspended=false;
     else if (!first) *more=false;
-    if (d->deferred && (!*more || ++d->waited>=8)) return answer(d);
-    return true;
+    if (!sane)
+    {
+        // One lost word costs at most one request, which the host repeats.
+        *more=false;
+        if (!alive()) return false;
+    }
+    if (*more && !(d->deferred && ++d->waited>=8)) return true;
+    uint32_t done=d->done,iso=d->iso;
+    d->done=0;
+    if (done && !finished(d,done)) return false;
+    if (d->deferred && !answer(d)) return false;
+    if (*more) return true;
+    d->iso=0;
+    if (iso && !finished(d,iso)) return false;
+    // A stream that ran dry during a suspend goes on, unless the resume was
+    // only the beginning of a bus reset.
+    return !d->cfg || !d->alt || d->pending || d->suspended || (d->speaker?arm_out(d):send_next(d));
 }

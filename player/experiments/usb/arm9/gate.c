@@ -6,6 +6,13 @@
 // refused before it can reach the cartridge. The volume stays mounted and
 // files that are not touched meanwhile stay valid.
 //
+// The DLDI driver has no way to notice a cartridge that stopped: it accepts
+// whatever is on the bus as sector data. A directory then lists nonsense,
+// and a FAT update computed from it would destroy the card. So the first
+// sector is remembered as it was when the volume got mounted. The slot is
+// only lent, and the volume only comes back, while it still reads the same.
+// Once it did not, no request passes until it does again.
+//
 // Without a recognized DSpico the gate never closes and no card command is
 // ever sent from here: any other DLDI device behaves as it always did.
 #include <nds.h>
@@ -13,8 +20,9 @@
 #include <string.h>
 #include "pico.h"
 
-static bool closed;
+static bool closed, mounted, doubtful;
 static const DISC_INTERFACE *card;
+static uint8_t before[512] __attribute__((aligned(32))), after[512] __attribute__((aligned(32)));
 
 const DISC_INTERFACE *__real_dldiGetInternal(void);
 
@@ -23,14 +31,40 @@ static bool inserted(void) { return closed || (card && card->isInserted()); }
 static bool clear_status(void) { return !closed && card && card->clearStatus(); }
 static bool shutdown(void) { return closed || !card || card->shutdown(); }
 
+// Without a card in the cartridge there is no volume to protect.
+static bool unchanged(void)
+{
+    for (int n = 0; n < 3 && mounted; n++)
+        if (card->readSectors(0, 1, after) && !memcmp(before, after, sizeof(before))) return true;
+    return !mounted;
+}
+
+static bool usable(void)
+{
+    if (closed || !card) return false;
+    if (doubtful) doubtful = !unchanged();
+    return !doubtful;
+}
+
+static void remember(sec_t sector, sec_t count, const uint8_t *data)
+{
+    if (sector || !count || data[510] != 0x55 || data[511] != 0xaa) return;
+    memcpy(before, data, sizeof(before));
+    mounted = true;
+}
+
 static bool read_sectors(sec_t sector, sec_t count, void *buffer)
 {
-    return !closed && card && card->readSectors(sector, count, buffer);
+    if (!usable() || !card->readSectors(sector, count, buffer)) return false;
+    if (!mounted) remember(sector, count, buffer);
+    return true;
 }
 
 static bool write_sectors(sec_t sector, sec_t count, const void *buffer)
 {
-    return !closed && card && card->writeSectors(sector, count, buffer);
+    if (!usable() || !card->writeSectors(sector, count, buffer)) return false;
+    remember(sector, count, buffer);
+    return true;
 }
 
 static DISC_INTERFACE proxy = {
@@ -69,6 +103,8 @@ bool usb_gate_close(void)
 {
     if (closed) return true;
     if (!pico_usb_present()) return false;
+    doubtful = !unchanged();
+    if (doubtful) return false;
     closed = true;
     sysSetCardOwner(BUS_OWNER_ARM7);
     return true;
@@ -80,6 +116,11 @@ bool usb_gate_open(void)
     if (!closed) return true;
     if (!powered()) return false;
     sysSetCardOwner(BUS_OWNER_ARM9);
+    if (!unchanged())
+    {
+        sysSetCardOwner(BUS_OWNER_ARM7);
+        return false;
+    }
     closed = false;
     return true;
 }

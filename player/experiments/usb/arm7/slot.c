@@ -9,6 +9,7 @@
 static uint16_t start;
 static bool dma_active;
 static unsigned limit=2100;
+static uint16_t mark,gap;
 
 void pico_irq_budget(bool enable)
 {
@@ -20,8 +21,28 @@ static bool expired(void)
     return (uint16_t)(TIMER_DATA(2)-start)>limit;
 }
 
+// The firmware runs a command inside the interrupt that received it and
+// buffers one more. A third is lost without a trace, and a read that comes
+// too early returns whatever is on the bus. There is no ready flag for these
+// commands, so give each one the time its handler takes, with a margin.
+// Timer ticks of 1.91 us.
+static uint16_t pace(uint32_t command,uint32_t bytes)
+{
+    unsigned group=command>>24,sub=(command>>16)&255;
+    if (group==0xe9) return (uint16_t)(command&1 ? 5+bytes/24:2);  // copies into the controller
+    if (group!=0xe8) return 2;
+    if (sub==1) return 4200;                    // PLL lock and controller reset: 8 ms
+    if (sub==5) return 800;                     // a packet still on the wire: 1.5 ms
+    if (sub==16) return (uint16_t)(command&0x8000 ? 5+bytes/24:4);
+    return 16;
+}
+
 static bool select_command(uint32_t hi,uint32_t lo)
 {
+    // Not part of the time a command may take. The count bounds the wait
+    // when the timer does not run.
+    for (unsigned guard=80000u;(uint16_t)(TIMER_DATA(2)-mark)<gap && --guard;) { }
+    gap=0;
     if ((REG_SCFG_MC&(SCFG_MC_EJECTED|SCFG_MC_PWR_MASK))!=SCFG_MC_PWR_ON ||
         (REG_ROMCTRL&CARD_BUSY)) return false;
     REG_AUXSPICNT=(REG_AUXSPICNT & ~(CARD_IRQ|CARD_SPI_ENABLE)) | CARD_ENABLE;
@@ -30,6 +51,7 @@ static bool select_command(uint32_t hi,uint32_t lo)
         REG_CARD_COMMAND[i]=(uint8_t)(hi>>(24-8*i));
         REG_CARD_COMMAND[i+4]=(uint8_t)(lo>>(24-8*i));
     }
+    gap=pace(hi,lo);
     start=TIMER_DATA(2);
     return true;
 }
@@ -44,6 +66,7 @@ bool pico_finish(void)
         REG_DMA_CR(DMA_CH)=0;
         dma_active=false;
     }
+    mark=TIMER_DATA(2);
     return !(REG_ROMCTRL&CARD_BUSY) && guard && !expired();
 }
 
@@ -55,23 +78,29 @@ bool pico_control(uint32_t command,uint32_t argument)
     return pico_finish();
 }
 
-bool pico_dequeue(uint32_t *event)
+static bool read_word(uint32_t command,uint32_t *word)
 {
-    if (!select_command(0xeb000000u,0)) return false;
+    if (!select_command(command,0)) return false;
     REG_ROMCTRL=BASE_FLAGS|CARD_BLK_SIZE(7)|CARD_DELAY2(4);
     unsigned guard=limit==128?2048u:80000u;
     while (!(REG_ROMCTRL&CARD_DATA_READY))
         if (!--guard || expired()) return false;
-    *event=REG_CARD_DATA_RD;
+    *word=REG_CARD_DATA_RD;
     return pico_finish();
 }
 
-// Only endpoint 1 OUT and its two physical buffers can be read. The
-// cartridge always clocks a full block even for a 192-byte ISO packet.
-bool pico_read(unsigned bank,usb_block_t *block)
+bool pico_dequeue(uint32_t *event) { return read_word(0xeb000000u,event); }
+
+// The card ID is the only thing a DSpico answers with a known value. A
+// command without data also "completes" when nobody is listening.
+bool pico_identify(uint32_t *id) { return read_word(0xb8000000u,id); }
+
+// OUT buffers only: PC audio on endpoint 1, and the note kept on UAC_NOTE.
+// The cartridge always clocks a full block, also for a 192-byte ISO packet.
+bool pico_read(unsigned ep,unsigned bank,usb_block_t *block)
 {
-    if (bank>1 || !block || (REG_DMA_CR(DMA_CH)&DMA_BUSY) ||
-        !select_command(0xea000100u|bank,0)) return false;
+    if ((ep!=1 && ep!=UAC_NOTE) || bank>1 || !block || (REG_DMA_CR(DMA_CH)&DMA_BUSY) ||
+        !select_command(0xea000000u|ep<<8|bank,0)) return false;
     dma_active=true;
     REG_DMA_SRC(DMA_CH)=(uintptr_t)&REG_CARD_DATA_RD;
     REG_DMA_DEST(DMA_CH)=(uintptr_t)block;

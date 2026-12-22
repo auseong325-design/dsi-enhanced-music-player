@@ -15,3 +15,8 @@ prism
 folder
 soda
 orbit
+classicamp
+luna
+diner
+itunes
+ipod

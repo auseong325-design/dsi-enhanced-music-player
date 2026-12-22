@@ -7,6 +7,7 @@
 #include "config.h"
 #include "eq.h"
 #include "storage.h"
+#include "tone.h"
 
 extern int music_settings(config_t *, size_t, const char *, size_t, int);
 
@@ -14,7 +15,7 @@ extern int music_settings(config_t *, size_t, const char *, size_t, int);
 #define BUF_SIZE 1536
 
 bool language_en;
-_Static_assert(sizeof(preferences_t) == 18 && FN_COUNT == 17 && ALL_VIEWS == 15, "settings ABI");
+_Static_assert(sizeof(preferences_t) == 18 && TONE_COUNT == 5 && FN_COUNT == 17 && ALL_VIEWS == 15, "settings ABI");
 
 static char root[16] = "fat:/";
 
@@ -72,13 +73,13 @@ bool config_save(const config_t *c)
     int n = snprintf(buf, BUF_SIZE,
                      "volume=%d\nheadroom=%d\nreplaygain=%d\nlist_big=%d\ntop_view=%d\nrepeat=%d\nshuffle=%d\ntheme=%d\n"
                      "theme_id=%s\nlist_flow=%d\nblock=%d\nidle=%d\neconomy=%d\nqueue_crc=%lu\nqueue_track=%lu\n"
-                     "eq_on=%d\neq_preset=%d\neq_custom=%s\npath=%s\npos_ms=%lu\n"
+                     "eq_on=%d\neq_preset=%d\neq_custom=%s\ntone=%d\npath=%s\npos_ms=%lu\n"
                      "english=%u\neffects=%u\nstill=%u\nsaver=%u\nlid_lock=%u\nbuttons=%s\ntop_cycle=%u\n"
                      "mp3_point=%lu,%lu,%lu,%lu,%lu,%lu\n",
                      c->vol_db, c->headroom_step, c->replaygain, c->list_big, c->top_view, c->repeat, c->shuffle, c->theme,
                      c->theme_id, c->list_flow, c->block, c->idle, c->economy,
                      (unsigned long)c->queue_crc, (unsigned long)c->queue_track,
-                     c->eq_on, c->eq_preset, eqc, c->path, (unsigned long)c->pos_ms,
+                     c->eq_on, c->eq_preset, eqc, c->tone, c->path, (unsigned long)c->pos_ms,
                      p->english, p->effects, p->still, p->saver, p->lid_lock, keys, view_mask(p),
                      (unsigned long)(uint32_t)c->point.sample, (unsigned long)(c->point.sample >> 32),
                      (unsigned long)c->point.ordinal, (unsigned long)c->point.offset,

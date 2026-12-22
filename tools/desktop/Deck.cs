@@ -41,6 +41,11 @@ internal sealed partial class StudioForm
             wifi ? T("받기에서 곡을 선택하세요.", "Select a track under Receive.") :
             T("음악을 끌어 놓거나 ▶를 누르세요.", "Drop music or press play.");
 
+        if (Classic)
+        {
+            SilverDeck(c, title, caption, sub, level, quiet, running, time, total);
+            return;
+        }
         if (LibraryLayout)
         {
             DrawLibraryPlayer(c, title, caption, sub, level, quiet, running, has, time, total, loop, random);
@@ -51,50 +56,77 @@ internal sealed partial class StudioForm
         c.Frame(In(deck, -4), A(Color.White, s.Dark ? 60 : 110));
         foreach (var face in new[] { Top(0, 0, 256, 192), Low(0, 0, 256, 192) })
             c.Frame(In(face, -1), A(Color.Black, 205));
-        c.Sprite("top_now", Top(0, 0, 256, 192));
-        // Reuse the blank portion of the title strip over the DSi battery outline.
-        c.Sprite("top_now", Top(206, 0, 50, 16), R(155, 0, 50, 16));
-        c.Text(target, Top(5, 0, 118, 16), s.Bar, 10.6f * k, true, StringAlignment.Near, "Tahoma");
-        int index = currentSong == null ? 0 : music.IndexOf(currentSong) + 1;
-        string current = wifi ? remote.Busy ? T("전송 중", "Transfer") : "LINK" : usb ? "USB" : $"{index:00} / {music.Count:00}";
-        c.Right((running ? "▶  " : "") + current, Top(124, 0, 126, 16), s.Bar, 10.8f * k, true, "Tahoma");
-        if (source == Source.Local && has && albumArt != null && (mini || page != Sheet.Themes))
+        if (Browsing) DrawPodBrowser(c);
+        else
         {
-            float scale = 96f / Math.Max(albumArt.Width, albumArt.Height);
-            float w = albumArt.Width * scale, h = albumArt.Height * scale;
-            c.Fill(Top(8, 24, 96, 96), s.Panel);
-            c.Image(albumArt, Top(56 - w / 2, 72 - h / 2, w, h));
-        }
-        else c.Sprite("art_note", Top(8, 24, 96, 96));
-        c.Sprite("art_gloss", Top(8, 24, 96, 96));
-        c.Hit("go.art", T("테마 보관함", "Skins"), Top(8, 24, 96, 96), () => Go(Sheet.Themes));
-        DrawTitle(c, title, Top(116, 25, 131, 36), k);
-        c.Text(caption, Top(116, 64, 130, 16), s.Ink, 11.6f * k);
-        c.Text(sub, Top(116, 80, 130, 16), s.Subtle, 11.1f * k);
-        Animate(c, Decoration);
-        var full = (int)(240 * progress);
-        if (full > 0) c.Sprite("prog_fill", Top(8, 128, full, 6), R(0, 0, full, 6));
-        if (CanSeek)
-        {
-            c.Hit("seek.top", T("재생 위치", "Seek"), Top(8, 122, 240, 15), () => {}, SliderSeek);
-            if (c.Over("seek.top") || c.Held("seek.top"))
-                c.Sprite("seek_knob", Top(2 + full, 123, 12, 16));
-        }
-        c.Text(usb ? "L  /  R" : Duration(time), Top(7, 136, 80, 16), s.Subtle, 11.2f * k, false, StringAlignment.Near, "Tahoma");
-        c.Right(usb ? "LIVE" : Duration(total), Top(159, 136, 90, 16), s.Subtle, 11.2f * k, false, "Tahoma");
-        c.Text(format, Top(12, 156, 232, 15), s.Ink, 10.8f * k, true);
-        c.Text(instruction, Top(12, 171, 232, 15), s.Subtle, 10.4f * k);
+            c.Sprite("top_now", Top(0, 0, 256, 192));
+            if(Luna.For(s) is {} wallpaper)
+            {
+                wallpaper.Bliss(c,Top(0,16,256,176));
+                Bezel(c,Top(111,22,140,99),5,Color.White,Skin.Hex("edf2fb"));
+                Bezel(c,Top(4,125,248,63),5,Color.White,Skin.Hex("ece9d8"));
+                c.Fill(Top(8,128,240,6),Skin.Hex("c3cbd5"));
+            }
+            // Reuse the blank portion of the title strip over the DSi battery outline.
+            c.Sprite("top_now", Top(206, 0, 50, 16), R(155, 0, 50, 16));
+            c.Text(target, Top(5, 0, 118, 16), s.Bar, 10.6f * k, true, StringAlignment.Near, "Tahoma");
+            int index = currentSong == null ? 0 : music.IndexOf(currentSong) + 1;
+            string current = wifi ? remote.Busy ? T("전송 중", "Transfer") : "LINK" : usb ? "USB" : $"{index:00} / {music.Count:00}";
+            c.Right((running ? "▶  " : "") + current, Top(124, 0, 126, 16), s.Bar, 10.8f * k, true, "Tahoma");
+            if(s.Id=="classicamp" && !usb)
+                AmpDisplay(c,Top(8,24,96,96),time,running,has && !wifi ? albumArt : null);
+            else if (source == Source.Local && has && albumArt != null && (mini || page != Sheet.Themes))
+            {
+                Medium(c,Top(8,24,96,96),albumArt);
+            }
+            else if(Luna.For(s) is {} photo) photo.Bliss(c,Top(8,24,96,96));
+            else c.Sprite("art_note", Top(8, 24, 96, 96));
+            if(s.Id!="classicamp") c.Sprite("art_gloss", Top(8, 24, 96, 96));
+            c.Hit("go.art", T("테마 보관함", "Skins"), Top(8, 24, 96, 96), () => Go(Sheet.Themes));
+            if(ShowWords) Words(c,Top(114,23,134,74),time);
+            else
+            {
+                DrawTitle(c, title, Top(116, 25, 131, 36), k);
+                c.Text(caption, Top(116, 64, 130, 16), s.Ink, 11.6f * k);
+                c.Text(sub, Top(116, 80, 130, 16), s.Subtle, 11.1f * k);
+            }
+            Display(c, Decoration);
+            var full = (int)(240 * progress);
+            if (full > 0) c.Sprite("prog_fill", Top(8, 128, full, 6), R(0, 0, full, 6));
+            if (CanSeek)
+            {
+                c.Hit("seek.top", T("재생 위치", "Seek"), Top(8, 122, 240, 15), () => {}, SliderSeek);
+                if (c.Over("seek.top") || c.Held("seek.top"))
+                    c.Sprite("seek_knob", Top(2 + full, 123, 12, 16));
+            }
+            c.Text(usb ? "L  /  R" : ClockLabel(time,total), Top(7, 136, 80, 16), s.Subtle, 11.2f * k, false, StringAlignment.Near, "Tahoma");
+            string end = PodLayout && !prefs.Remaining && total > 0 ? "−"+Duration(Math.Max(0,total-time)) : Duration(total);
+            c.Right(usb ? "LIVE" : end, Top(159, 136, 90, 16), s.Subtle, 11.2f * k, false, "Tahoma");
+            if(!usb) ClockHit(c,Top(7,138,80,15));
+            PlayerMenu(c,Top(88,138,70,15),k);
+            c.Text(format, Top(12, 156, 232, 15), s.Ink, 10.8f * k, true);
+            c.Text(instruction, Top(12, 171, 232, 15), s.Subtle, 10.4f * k);
 
+        }
         c.Sprite("bot_play", Low(0, 0, 256, 192));
+        PeriodPanel(c,Low(0,0,256,192));
         string[] tabs = prefs.English ? ["PC", "Wi-Fi", "USB", "Skins"] : ["내 PC", "Wi-Fi", "USB", "테마"];
         for (int i = 0; i < 4; i++)
         {
             int tab = i;
             var rect = Low(64 * i, 0, 63, 22);
             bool on = tab == (int)source;
-            if (on) c.Sprite("tab_on", rect);
-            if (c.Over("src." + i)) c.Fill(In(rect, 1), A(s.Glow, 45));
-            c.Mid(tabs[i], rect, on ? s.ActiveTab : s.Tab, 11.4f * k, on);
+            bool hot=c.Over("src."+i);
+            if(Luna.For(s) is {} xp)
+            {
+                xp.Tab(c,rect,on,hot);
+                c.Mid(tabs[i],rect,Color.Black,11*k,on);
+            }
+            else
+            {
+                if(!PeriodTab(c,rect,on,hot) && (on || hot)) c.Image(s.TabFace(on,hot),rect,pixel:s.Id=="arcade");
+                c.Mid(tabs[i], rect, on ? s.ActiveTab : s.Tab, 11.4f * k, on);
+            }
             c.Hit("src." + i, tabs[i], rect, () =>
             {
                 if (tab == 3) Go(Sheet.Themes);
@@ -106,8 +138,14 @@ internal sealed partial class StudioForm
                 }
             });
         }
+        if (PodLayout)
+        {
+            DrawPod(c,level,quiet,loop,random);
+            return;
+        }
         c.Text(usb ? "USB  /  WASAPI" : has ? title : T("재생할 곡 선택", "Choose a song"), Low(8, 23, 183, 17), s.Ink, 11.1f * k);
-        c.Sprite("pill48_off", Low(202, 24, 48, 14));
+        if(Luna.For(s) is {} list) list.Button(c,Low(202,23,48,16),c.Held("go.list"),c.Over("go.list"));
+        else c.Sprite("pill48_off", Low(202, 24, 48, 14));
         c.Mid(usb ? T("설정", "Setup") : T("목록", "List"), Low(202, 23, 48, 15), s.Button, 10 * k);
         c.Hit("go.list", T("음악 목록", "Tracks"), Low(199, 22, 55, 17), () =>
         {
@@ -127,8 +165,9 @@ internal sealed partial class StudioForm
             c.Hit("skip.back", "−10 s", Low(8, 56, 65, 17), () => TransportKey(Transport.Back10));
             c.Hit("skip.next", "+10 s", Low(183, 56, 65, 17), () => TransportKey(Transport.Ahead10));
         }
-        c.Sprite(quiet ? "pill76_on" : "pill76_off", Low(90, 57, 76, 14));
-        c.Mid(quiet ? T("소리 켜기", "Unmute") : T("음소거", "Mute"), Low(90, 56, 76, 16), quiet ? s.Pressed : s.Button, 10 * k);
+        if(Luna.For(s) is {} mute) mute.Button(c,Low(90,56,76,16),quiet,c.Over("mute"));
+        else c.Sprite(quiet ? "pill76_on" : "pill76_off", Low(90, 57, 76, 14));
+        c.Mid(quiet ? T("소리 켜기", "Unmute") : T("음소거", "Mute"), Low(90, 56, 76, 16), quiet && Luna.For(s)==null ? s.Pressed : s.Button, 10 * k);
         c.Hit("mute", T("음소거 전환", "Toggle mute"), Low(89, 56, 78, 17), () => TransportKey(Transport.Mute));
 
         string[] controls = [T("이전 곡", "Previous"), running ? T("일시 정지", "Pause") : T("재생", "Play"), T("다음 곡", "Next")];
@@ -136,9 +175,13 @@ internal sealed partial class StudioForm
         {
             string id = "transport." + i;
             var r = i == 1 ? Low(97, 75, 62, 62) : Low(i == 0 ? 12 : 180, 78, 64, 56);
-            if (c.Held(id)) c.Sprite(i == 0 ? "prev_dn" : i == 1 ? "play_dn" : "next_dn", r);
-            if (i == 1) c.Sprite(running ? "icon_pause" : "icon_play", Low(116, c.Held(id) ? 95 : 94, 24, 24));
-            if (usb && i != 1) { c.Fill(r, A(s.Background, 100)); continue; }
+            bool disabled=usb && i!=1;
+            if(!PeriodTransport(c,r,i,running,disabled))
+            {
+                c.Image(s.TransportFace(i,c.Held(id),disabled,!c.Held(id) && c.Over(id)),r,pixel:s.Id=="arcade");
+                if (i == 1) c.Sprite(running ? "icon_pause" : "icon_play", Low(116, c.Held(id) ? 95 : 94, 24, 24));
+            }
+            if (disabled) continue;
             var action = i == 0 ? Transport.Previous : i == 1 ? Transport.Toggle : Transport.Next;
             c.Hit(id, usb ? T("USB 음소거", "Mute USB") : controls[i], r, () => TransportKey(action));
         }
@@ -154,8 +197,16 @@ internal sealed partial class StudioForm
             int button = i;
             bool lit = !usb && (i == 0 && loop > 0 || i == 1 && random) || c.Held("mode." + i);
             var r = Low(8 + 61 * i, 154, 58, 32);
-            c.Sprite(lit ? "btn4_on" : "btn4_off", r);
-            c.Mid(titles[i], r, lit ? s.Pressed : s.Button, 10.5f * k, lit);
+            if(Luna.For(s) is {} xp)
+            {
+                xp.Button(c,r,lit,c.Over("mode."+i));
+                c.Mid(titles[i],r,Color.Black,10.5f*k,lit);
+            }
+            else
+            {
+                if(!PeriodButton(c,r,lit)) c.Sprite(lit ? "btn4_on" : "btn4_off", r);
+                c.Mid(titles[i], r, lit ? s.Pressed : s.Button, 10.5f * k, lit);
+            }
             c.Hit("mode." + i, titles[i], r, () =>
             {
                 if (usb && button == 0) DevicePage(true);
@@ -168,13 +219,14 @@ internal sealed partial class StudioForm
     private void DrawTitle(Canvas c, string label, RectangleF r, float k)
     {
         float font = 15 * k;
-        if (c.G.MeasureString(label, fonts.Get(font, true)).Width <= r.Width)
+        if (fonts.Measure(label,font,true) <= r.Width)
         {
             c.Text(label, R(r.X, r.Y, r.Width, r.Height * .65f), skin.Ink, font, true);
             return;
         }
-        using var layout = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.LineLimit };
-        using var b = new SolidBrush(skin.Ink);
-        c.G.DrawString(label, fonts.Get(12 * k, true), b, r, layout);
+        int split = fonts.Fit(label,12*k,true,r.Width);
+        var line = r with { Height = r.Height / 2 };
+        c.Text(label[..split],line,skin.Ink,12*k,true);
+        c.Text(label[split..],line with { Y=line.Bottom },skin.Ink,12*k,true);
     }
 }

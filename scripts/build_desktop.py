@@ -15,7 +15,9 @@ MUSIC = ROOT / "artifacts/music"
 PC = MUSIC / "PC"
 APP = "DSi-Music.exe"
 SOURCES = [
-    "player/tools/themes.txt", "player/tools/chimes.py", "scripts/desktop_assets.py",
+    "player/arm9/data/font12.bin", "player/arm9/data/font16.bin",
+    "player/tools/themes.txt", "player/tools/chimes.py", "player/tools/make_theme.py", "scripts/desktop_assets.py",
+    *(f"player/tools/pocket/{file}.py" for file in ("__init__", "covers", "era", "handset", "keys", "paint", "west")),
     "scripts/prepare_media.py", "scripts/prepare_documents.py",
     *(f"tools/wifi/{file}.cs" for file in ("DeviceLink", "IDeviceLink", "Pairing", "Wire")),
     *(f"tools/usb-audio/{file}.cs" for file in ("WindowsAudio", "AudioLink", "AudioRing")),
@@ -39,7 +41,7 @@ def copy_sources(src, compare):
                 if compare else (ROOT / name).read_bytes())
         dest = src / name
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(data.replace(b"\r\n", b"\n"))
+        dest.write_bytes(data if name.endswith(".bin") else data.replace(b"\r\n", b"\n"))
 
 
 def build(work, compare):
@@ -64,6 +66,11 @@ def build(work, compare):
         for item, dest in notices:
             files = [Path(p) / name.lower() / version / item for p in assets["packageFolders"]]
             shutil.copyfile(next(f for f in files if f.is_file()), dst / dest)
+    for notice in ("Galmuri-OFL.txt", "Noto-OFL.txt"):
+        path = "player/fonts/" + notice
+        data = (subprocess.check_output(["git", "show", "HEAD:" + path], cwd=ROOT)
+                if compare else (ROOT / path).read_bytes())
+        (dst / notice).write_bytes(data)
     value = digest(binary)
     (dst / (APP + ".sha256")).write_bytes(f"{value}  {APP}\n".encode("ascii"))
     (dst / (APP + ".inputs")).write_bytes(

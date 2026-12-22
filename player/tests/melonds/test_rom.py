@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """Exercise the built homebrew in melonDS, with disposable synthetic media."""
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import redirect_stdout
+import fcntl
 import hashlib
+from io import StringIO
 import math
+import os
 import shutil
 import subprocess
 import sys
@@ -25,6 +30,14 @@ OUTPUT.mkdir(exist_ok=True)
 ROM = HERE / "dsi_music.nds"
 THEMES = sorted((Path(__file__).resolve().parents[2] / "tools/themes.txt").read_text().splitlines())
 STRESS_SECONDS = 112
+
+
+def once(path, make):
+    """Shared input of cases that run together: the first one makes it."""
+    with open(HERE / "inputs.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not Path(path).exists():
+            make()
 
 
 def make_song(name, hz, duration, left, right, title):
@@ -208,9 +221,11 @@ def media_viewer(mode):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from view_fixtures import fixtures as view_fixtures
     folder = HERE / "viewer-inputs"
-    if not folder.exists():
+
+    def make():
         folder.mkdir()
         view_fixtures(folder)
+    once(folder, make)
     card = Card(mode, "viewer", song="stress.flac")
     clip = "compact.avi" if mode == "slot" else "clip.avi"
     copied = {"B.md": "notes.md", "C.avi": clip, "D.dspg": "book.dspg"}
@@ -430,14 +445,47 @@ def restart(mode):
           "paused, scan, Hangul search, one FLAC result")
 
 
+def first_library(mode):
+    # A card that was never scanned. Opening the search is enough to find the
+    # music. The next run finds a song copied to the card in the meantime.
+    card = Card(mode, "library")
+    (card.root / "Album").mkdir()
+    shutil.move(card.root / "B.flac", card.root / "Album" / "B.flac")
+    s = Sequence(760)
+    s.touch(90, 92, 10)         # the library tab
+    s.press(240, Y)
+    s.touch(300, 65, 89)        # the initial of "두 번째 FLAC"
+    s.press(370, START)
+    s.press(430, A)
+    card.run("empty", s, {94: "opened", 225: "filled", 345: "search", 410: "result", 700: "playing"})
+    card.signal(520, 740, [601, 1103])
+    first = receipt(card.data / "library.dat")
+    assert first.count(b"/Album/B.flac") == 1 and first.count(b"/A.mp3") == 1
+    once("later.flac", lambda: make_song("later.flac", 48000, 14, "0.30*sin(2*PI*433*t)", "0.20*sin(2*PI*877*t)",
+                                         "나중에 넣은 곡"))
+    shutil.copyfile("later.flac", card.root / "Album" / "later.flac")
+    s = Sequence(760)
+    s.touch(90, 92, 10)         # from the player to the files, then the library
+    s.touch(130, 92, 10)
+    s.press(240, Y)
+    s.touch(300, 40, 116)       # the initial of "나중에 넣은 곡"
+    s.press(370, START)
+    s.press(430, A)
+    card.run("later", s, {225: "updated", 345: "search-later", 410: "result-later", 700: "playing-later"})
+    card.signal(520, 740, [433, 877])
+    second = receipt(card.data / "library.dat")
+    assert second.count(b"/Album/later.flac") == 1 and second.count(b"/Album/B.flac") == 1
+    print(f"{mode} first library PASS: search finds a song without a manual scan, a new file appears in the next run")
+
+
 def playlist_names(mode):
     # A typed playlist name that FAT resolves to an existing file is refused.
     # The PC-made file stays byte-identical and the corrected name is a new
     # file. Slot: English keys, "sum 1" against "SUM 1.m3u8" (FAT ignores
     # letter case). SD: Hangul, the identical name.
     english = mode == "slot"
-    if not Path("names.flac").exists():
-        make_song("names.flac", 44100, 31, "0.15*sin(2*PI*997*t)", "0.10*sin(2*PI*1499*t)", "Summer")
+    once("names.flac", lambda: make_song("names.flac", 44100, 31, "0.15*sin(2*PI*997*t)", "0.10*sin(2*PI*1499*t)",
+                                         "Summer"))
     card = Card(mode, "names", song="names.flac")
     titles = ["Summer Wave", "Summer Train", "Sounds of Summer"] if english else ["여름 소풍", "여름밤 라디오", "너의 여름"]
     for letter, title in zip("ABC", titles):
@@ -641,8 +689,7 @@ def themes(mode, english=False):
     if seconds > STRESS_SECONDS:
         seconds += 2
         source = f"stress-{seconds}.flac"
-        if not Path(source).exists():
-            make_stress(source, seconds)
+        once(source, lambda: make_stress(source, seconds))
     else:
         seconds = STRESS_SECONDS
     subprocess.run(["ffmpeg", "-loglevel", "error", "-nostdin", "-y", "-i", source,
@@ -1177,33 +1224,90 @@ def check_fft_path(mode, adapted):
     print(f"{mode} {label} PASS: {len(files)} status labels, including after lid reopen")
 
 
+def lid_and_display(device):
+    lid_audio = stress(device)
+    if TEST_MODE == "spu":
+        display_load(device, lid_audio)
+
+
+def viewers(device):
+    media_viewer(device)        # makes the inputs of the others
+    native_media(device)
+    cancel_document(device)
+    for ext in ("dpg", "mkv", "flv", "mpg"):
+        movie_transport(device, ext)
+
+
+def click_wheel(mode):
+    card = Card(mode, "wheel", song="stress.flac")
+    cfg = b"theme_id=ipod\nvolume=-8\nidle=0\neffects=0\n"
+    (card.root / "_dsimusic.cfg").write_bytes(f"#DSM1 {len(cfg):08X} {zlib.crc32(cfg):08X}\n".encode()+cfg)
+    s = Sequence(950)
+    s.press(100, Y)
+    s.press(150, A)
+    # Start at MENU and rotate clockwise by 90 degrees. Passing over
+    # Next must not skip or pause the track when the stylus lifts.
+    for j, (x, y) in enumerate(((128,52),(150,56),(168,68),(180,86),(184,108))):
+        s.touch(230+5*j, x, y)
+    s.touch(300,128,108)
+    s.touch(340,184,108)
+    s.touch(345,168,148)
+    s.touch(400,128,164)
+    s.touch(475,128,164)
+    # MENU > Music > All tracks. Return, rotate one detent to Up Next, select it.
+    for frame,y in [(600,52),(645,108),(690,108),(745,52),(790,52)]:
+        s.touch(frame,128,y)
+    s.touch(835,128,52)
+    s.touch(840,150,56)
+    s.touch(880,128,108)
+    card.run("wheel",s,{215:"before",278:"louder",321:"seek",348:"scrub",450:"paused",545:"resumed",
+                        625:"home",670:"music",722:"songs",864:"next",925:"queue"})
+    screens=[np.asarray(Image.open(card.out / f"{page}.png")) for page in ("home","music","songs","next","queue")]
+    for screen in screens:
+        assert np.array_equal(screen[192+74:192+136,50:92],screens[0][192+74:192+136,50:92])
+    assert len({screen[16:192].tobytes() for screen in screens})==5, "Five distinct wheel navigation states"
+    card.signal(625,925,[601,1103])
+    card.signal(175,285,[601,1103])
+    card.silence(430,470)
+    card.signal(501,570,[601,1103])
+    saved=card.config()
+    assert saved["theme_id"]=="ipod" and -5 <= int(saved["volume"]) <= -2 and int(saved["pos_ms"])>11000, saved
+    print(f"{mode} wheel PASS: volume {saved['volume']} dB, seek {saved['pos_ms']} ms, pause and resume")
+
+def theme_tour(device):
+    themes(device)
+    if device == "sd" and TEST_MODE == "spu":
+        themes(device, english=True)    # compared with the Korean pictures
+
+
+def play(case):
+    function, *args = case
+    text = StringIO()
+    with redirect_stdout(text):
+        globals()[function](*args)
+    return text.getvalue()
+
+
 if __name__ == "__main__":
     print("melonDS DSi direct boot, FreeBIOS, generated firmware, no NAND, virtual media")
     print("ROM SHA256", hashlib.sha256(ROM.read_bytes()).hexdigest())
     fixtures()
-    for device in ("sd", "slot"):
-        transport(device)
-        restart(device)
-        if TEST_MODE == "spu":
-            playlist_names(device)
-            context_menus(device)
-            media_viewer(device)
-            native_media(device)
-            cancel_document(device)
-            for ext in ("dpg", "mkv", "flv", "mpg"):
-                movie_transport(device, ext)
-        themes(device)
-        preferences(device)
-        sound_test(device)
+    # Every case has a virtual card and a console of its own. The longest come first.
+    cases = [("lid_and_display", "sd"), ("lid_and_display", "slot")]
     if TEST_MODE == "spu":
-        themes("sd", english=True)
-        preferences("sd", english=False)
         make_song("loud.flac", 96000, 60, "0.999*sin(2*PI*997*t)", "0.999*sin(2*PI*1499*t)", "Sine pair")
-        for device in ("sd", "slot"):
-            mix_test(device)
+        cases += [("viewers", "sd"), ("viewers", "slot"), ("mix_test", "sd"), ("mix_test", "slot"),
+                  ("theme_tour", "sd"), ("theme_tour", "slot"), ("preferences", "sd", False)]
+    else:
+        cases += [("theme_tour", "sd"), ("theme_tour", "slot")]
     for device in ("sd", "slot"):
-        lid_audio = stress(device)
+        cases += [("preferences", device), ("sound_test", device),
+                  ("transport", device), ("restart", device)]
         if TEST_MODE == "spu":
-            display_load(device, lid_audio)
-        if TEST_MODE in ("teak", "teak-dma"):
+            cases += [("click_wheel", device), ("first_library", device), ("playlist_names", device), ("context_menus", device)]
+    with ProcessPoolExecutor(min(6, os.cpu_count() or 1)) as pool:
+        for text in pool.map(play, cases):
+            print(text, end="", flush=True)
+    if TEST_MODE in ("teak", "teak-dma"):
+        for device in ("sd", "slot"):       # pictures of the theme tour and the stress run
             check_fft_path(device, TEST_MODE == "teak-dma")

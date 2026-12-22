@@ -119,7 +119,7 @@ internal sealed partial class StudioForm
         string before = musicFilter;
         using var dialog = new SearchBox(T("음악 검색", "Search music"),
             T("제목, 아티스트, 앨범, 파일 또는 폴더 이름", "Title, artist, album, file or folder"),
-            T("검색", "Search"), T("취소", "Cancel"), before, fonts.Get(ScalePixel(12)));
+            T("검색", "Search"), T("취소", "Cancel"), before, this);
         dialog.Changed += SetMusicFilter;
         if (dialog.ShowDialog(this) != DialogResult.OK) SetMusicFilter(before);
         if (musicFilter.Length > 0)
@@ -152,6 +152,8 @@ internal sealed partial class StudioForm
                 {
                     try
                     {
+                        indexedSongs=null;
+                        podSongs=null;
                         foreach (var (path, found, size) in ready) { tags[path] = found; sizes[path] = size; }
                         FillSizes();
                         if (cancel.IsCancellationRequested) return;
@@ -642,37 +644,4 @@ internal sealed partial class StudioForm
         public int Compare(string? a, string? b) => StrCmpLogicalW(a ?? "", b ?? "");
     }
 
-    // A plain modal box. The PC skin draws the main window; this stays a Windows dialog.
-    private sealed class SearchBox : Form
-    {
-        public event Action<string>? Changed;
-        private readonly TextBox input;
-        public SearchBox(string title, string hint, string ok, string cancel, string text, Font font)
-        {
-            Text = title;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            StartPosition = FormStartPosition.CenterParent;
-            MinimizeBox = MaximizeBox = false;
-            ShowInTaskbar = false;
-            AutoScaleMode = AutoScaleMode.Dpi;
-            Font = font;
-            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 2, Padding = new Padding(10), AutoSize = true };
-            input = new TextBox { Text = text, Dock = DockStyle.Fill, PlaceholderText = hint, AccessibleName = title, MaxLength = 200 };
-            var accept = new Button { Text = ok, DialogResult = DialogResult.OK, AutoSize = true };
-            var close = new Button { Text = cancel, DialogResult = DialogResult.Cancel, AutoSize = true };
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            layout.Controls.Add(input, 0, 0);
-            layout.SetColumnSpan(input, 3);
-            layout.Controls.Add(accept, 1, 1);
-            layout.Controls.Add(close, 2, 1);
-            Controls.Add(layout);
-            AcceptButton = accept;
-            CancelButton = close;
-            AutoSize = true;
-            AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            MinimumSize = new Size(LogicalToDeviceUnits(420), 0);
-            input.TextChanged += (_, _) => Changed?.Invoke(input.Text);
-            Shown += (_, _) => { input.Focus(); input.SelectAll(); };
-        }
-    }
 }

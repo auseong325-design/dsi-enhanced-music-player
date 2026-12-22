@@ -23,6 +23,7 @@ typedef struct {
     int block;              // 0 = automatic, then 16/32/64/128 KiB
     int idle;               // 0 = never, 1..4 = 15/30/60/120 seconds
     int economy;            // Reduce display refresh and optional work
+    int tone;               // Sound mode, TONE_*
     uint32_t pos_ms;
     uint32_t queue_crc;     // Match resume data to the saved queue
     uint32_t queue_track;

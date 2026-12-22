@@ -8,6 +8,8 @@ static int library_y, library_top;
 static const char *catalog_state(void)
 {
     const catalog_status_t *s = catalog_status();
+    if (catalog_busy() && s->quiet) return TX("새 음악 확인 중","Checking for changes");
+    if (library_filling() && !catalog_busy()) return TX("음악 찾는 중","Scanning");
     switch (s->phase)
     {
     case CAT_SCAN: return TX("음악 찾는 중","Scanning");
@@ -20,13 +22,21 @@ static const char *catalog_state(void)
     }
 }
 
+// These pages show the index. Favorites, history and playlists do not.
+static bool page_indexed(library_page_t p)
+{
+    return p==LIB_TITLES || p==LIB_GROUPS || p==LIB_ALBUM || p==LIB_RESULTS;
+}
+
 #include "ui_type.inc"
 
 static void draw_library_top(const app_model_t *m)
 {
     const library_view_t *v = m->library;
     const catalog_status_t *s = catalog_status();
+    const bool filling = library_filling();
     uint32_t key = hi(hi(hi(hi(503, v->revision), s->phase), s->found), s->skipped);
+    key = hi(hi(hi(key, s->unread), s->quiet), filling);
     if (v->page==LIB_KEYBOARD && v->naming) key=hi(key,m->np.count);
     if (!changed(TOP, 1, key)) return;
     if (v->page==LIB_KEYBOARD) { type_top(m); return; }
@@ -37,7 +47,7 @@ static void draw_library_top(const app_model_t *m)
         snprintf(detail,sizeof(detail),TX("%d개",v->count==1 ? "%d item" : "%d items"),v->count);
     else
     {
-        int count=v->page==LIB_RESULTS ? v->matches : catalog_count();
+        int count=filling ? (int)s->found : v->page==LIB_RESULTS ? v->matches : catalog_count();
         snprintf(detail,sizeof(detail),TX("%d곡",count==1 ? "%d track" : "%d tracks"),count);
     }
     text(TOP, FONT_16, 10, 24, 173, library_heading(), T->text);
@@ -66,16 +76,24 @@ static void draw_library_top(const app_model_t *m)
     {
         int count;
         const char *name = library_row(v->cursor,&count);
-        text(TOP, FONT_16, 18, 59, 222, *name ? name : TX("아직 비어 있어요","Empty"), T->text);
-        snprintf(detail,sizeof(detail),TX("가수 %d   앨범 %d   장르 %d","Artists %d  Albums %d  Genres %d"),
+        const bool looking = filling && page_indexed(v->page);
+        text(TOP, FONT_16, 18, 59, 222, looking ? TX("음악을 찾고 있어요","Looking for music") :
+             *name ? name : TX("아직 비어 있어요","Empty"), T->text);
+        if (filling) snprintf(detail,sizeof(detail),TX("다 찾으면 목록이 채워져요","The list fills in when done."));
+        else snprintf(detail,sizeof(detail),TX("가수 %d   앨범 %d   장르 %d","Artists %d  Albums %d  Genres %d"),
                  catalog_groups(SORT_ARTIST),catalog_groups(SORT_ALBUM),catalog_groups(SORT_GENRE));
         text(TOP, FONT_12, 18, 86, 222, detail, T->sub);
         const char *source = catalog_root();
         text(TOP, FONT_12, 18, 111, 222, *source ? source : TX("카트리지 · 본체 SD","Cartridge and SD"), T->accent);
     }
     if (v->page==LIB_LISTS) snprintf(detail,sizeof(detail),"M3U · M3U8 · CUE");
-    else if (s->phase == CAT_IDLE) snprintf(detail,sizeof(detail),TX("아래에서 전체 다시 찾기를 선택하세요","Select Rescan all to find music."));
+    else if (s->phase == CAT_IDLE && !filling) snprintf(detail,sizeof(detail),TX("아래에서 전체 다시 찾기를 선택하세요","Select Rescan all to find music."));
     else snprintf(detail,sizeof(detail),TX("%s  %u곡 · 제외 %u",s->found==1 ? "%s  %u track  ·  skipped %u" : "%s  %u tracks  ·  skipped %u"),catalog_state(),s->found,s->skipped);
+    if (v->page!=LIB_LISTS && s->unread)
+    {
+        size_t n=strlen(detail);
+        snprintf(detail+n,sizeof(detail)-n,TX(" · 못 읽은 폴더 %u","  ·  unread %u"),s->unread);
+    }
     text(TOP, FONT_12, 10, 147, 236, detail, T->sub);
     text(TOP, FONT_12, 10, 169, 236,
          v->searching ? TX("검색 중 · 잠시만 기다려 주세요","Searching. Please wait.") : TX("A 선택   B 뒤로   X 메뉴   Y 검색","A Select   B Back   X Menu   Y Find"), T->accent);
@@ -85,7 +103,11 @@ static void draw_library(const app_model_t *m)
 {
     const library_view_t *v = m->library;
     if (v->page==LIB_KEYBOARD) { type_deck(m); return; }
-    if (!changed(BOT, 1, hi(hi(31,v->revision),catalog_status()->phase))) return;
+    const catalog_status_t *s = catalog_status();
+    const bool filling = library_filling(), indexed = page_indexed(v->page);
+    uint32_t key = hi(hi(hi(hi(31,v->revision),s->phase),s->quiet),filling);
+    if (!v->count && filling && indexed) key = hi(key,s->found);
+    if (!changed(BOT, 1, key)) return;
     rect(BOT,0,22,256,170,T->bg);
     button(BOT,"pill46",2,25,46,14,false,TX("◀ 뒤로","◀ Back"));
     text(BOT,FONT_12,54,26,94,library_heading(),T->text);
@@ -93,8 +115,14 @@ static void draw_library(const app_model_t *m)
     button(BOT,"pill48",205,25,48,14,false,TX("메뉴 X","Menu X"));
     if (!v->count)
     {
-        text_center(BOT,FONT_12,6,95,244,v->searching ? TX("검색 중","Searching") : TX("목록이 비어 있어요","Nothing here yet"),T->text);
-        text_center(BOT,FONT_12,6,118,244,TX("B로 돌아가기","B Back"),T->sub);
+        char line[64];
+        if (indexed && filling) snprintf(line,sizeof(line),TX("음악을 찾고 있어요 · %u곡","Looking for music: %u"),s->found);
+        else snprintf(line,sizeof(line),"%s",v->searching ? TX("검색 중","Searching") :
+                      indexed && !catalog_count() ? TX("아직 찾은 음악이 없어요","No music found yet") :
+                      v->page==LIB_RESULTS ? TX("일치하는 곡이 없어요","No matches") : TX("목록이 비어 있어요","Nothing here yet"));
+        text_center(BOT,FONT_12,6,95,244,line,T->text);
+        text_center(BOT,FONT_12,6,118,244,indexed && !filling && !catalog_count() ?
+                    TX("A를 누르면 음악을 찾아요","A Look for music") : TX("B로 돌아가기","B Back"),T->sub);
         return;
     }
     for (int i=0; i<8 && v->top+i<v->count; i++)
@@ -108,7 +136,8 @@ static void draw_library(const app_model_t *m)
         if (count>=0)
         {
             char size[16];
-            snprintf(size,sizeof(size),"%d",count);
+            if (filling && v->page==LIB_HOME && pos<4) strcpy(size,"...");
+            else snprintf(size,sizeof(size),"%d",count);
             text_right(BOT,FONT_12,192,y+3,46,size,sel ? T->on_accent : T->sub);
         }
     }
@@ -223,6 +252,8 @@ static app_action_t touch_library(const app_model_t *m, uint32_t down, uint32_t 
     {
         library_touch=false;
         int pos=library_top+(library_y-42)/18;
+        if (!library_drag && !v->count && library_y<186 && page_indexed(v->page) && !catalog_count())
+            return act(ACT_LIBRARY_SELECT,-1);
         if (!library_drag && pos<v->count && library_y<186) return act(ACT_LIBRARY_SELECT,pos);
     }
     if (library_touch && (held & KEY_TOUCH))

@@ -1,4 +1,4 @@
-> **0.54.0-alpha.2 · 개발 중인 알파판 / Public alpha**
+> **0.54.0-alpha.7 · 개발 중인 알파판 / Public alpha**
 > Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.
 >
 > 본체 소스와 수정 내역은 같은 릴리스의 `Source.zip`에 있습니다.
@@ -20,7 +20,7 @@ DSi Music plays MP3 and FLAC on a Nintendo DSi. A single ROM (`roms/dsi_music.nd
 | DSi mode from a launcher such as TWiLight Menu++ | Experimental. Needs storage access in TWL mode | Shown only when the DSpico DLDI is identified |
 | DS, DS Lite or DS mode | MP3 and FLAC via the separate `ds_music.nds` | Unsupported |
 
-For DS and DS Lite use **DS-Music-0.54.0-alpha.2-NTR.zip** from the same release. The rest of this guide covers **DSi Music**.
+For DS and DS Lite use **DS-Music-0.54.0-alpha.7-NTR.zip** from the same release. The rest of this guide covers **DSi Music**.
 
 In DS mode `dsi_music.nds` shows `DS / DS Lite or DS mode. Run this in DSi (TWL) mode.` and stops. Switch the launcher to DSi mode and start it again.
 
@@ -28,8 +28,8 @@ In DS mode `dsi_music.nds` shows `DS / DS Lite or DS mode. Run this in DSi (TWL)
 
 | File | What it holds | Choose it if |
 |---|---|---|
-| `DSi-Music-0.54.0-alpha.2.zip` | `SD/` for the card and `PC/` for the Windows program | You are new or want the PC program too |
-| `DSi-Music-0.54.0-alpha.2-SD.zip` | Top-level `roms/` and `_dsimusic/` folders, guides and notices | You only need to update the card |
+| `DSi-Music-0.54.0-alpha.7.zip` | `SD/` for the card and `PC/` for the Windows program | You are new or want the PC program too |
+| `DSi-Music-0.54.0-alpha.7-SD.zip` | Top-level `roms/` and `_dsimusic/` folders, guides and notices | You only need to update the card |
 
 Neither ZIP contains music, personal settings or play history.
 
@@ -37,7 +37,7 @@ Neither ZIP contains music, personal settings or play history.
 
 1. Extract the ZIP on your PC.
 2. Merge just the **`roms/` and `_dsimusic/` folders** into the root of a FAT32 card. They are inside `SD/` in the full ZIP and at the top level of the SD-only ZIP. Keep any existing folders.
-3. Check that the card has `roms/dsi_music.nds` and 17 theme folders under `_dsimusic/themes/`. Each theme folder holds a `theme.ini` and a `theme.pak`.
+3. Check that the card has `roms/dsi_music.nds` and 22 theme folders under `_dsimusic/themes/`. Each theme folder holds a `theme.ini` and a `theme.pak`.
 4. Put some MP3 or FLAC files in any folder, for example `Music/`.
 5. Keep `PC/DSi-Music.exe` from the full ZIP on your Windows PC. Do not copy it to the card.
 6. Launch `roms/dsi_music.nds` on the DSi in **DSi (TWL) mode**. Pick a folder and track with the D-pad and press A.
@@ -48,7 +48,7 @@ Card root
 │  └─ dsi_music.nds
 ├─ _dsimusic
 │  └─ themes
-│     └─ 17 theme folders
+│     └─ 22 theme folders
 └─ Music
    └─ Favourite song.flac
 ```
@@ -61,7 +61,7 @@ Settings and themes stay on the drive the player was launched from. A homebrew m
 
 1. Back up `roms/dsi_music.nds` and any themes you edited to your PC.
 2. Replace the ROM with `roms/dsi_music.nds` from the new ZIP.
-3. Copy the three new theme folders `_dsimusic/themes/folder/`, `soda/` and `orbit/`. If you never edited the stock themes, you can overwrite the whole `_dsimusic/themes/` folder instead.
+3. Copy the new theme folders `_dsimusic/themes/folder/`, `soda/`, `orbit/`, `ipod/`, `itunes/`, `classicamp/`, `luna/` and `diner/`. If you never edited the stock themes, you can overwrite the whole `_dsimusic/themes/` folder instead.
 4. Leave `_dsimusic.cfg`, the `_dsimusic/` folder with your library, favorites and history, and your music as they are. Keep `_dsimusic/wifi/`, which holds your Wi-Fi pairing. The same Windows account needs no new pairing.
 5. Update the PC program to 0.54 as well. The 0.54 PC program still connects to a 0.53 player, but dragging the seek bar or volume then moves in 10-second or single steps. Update both sides to jump straight to the chosen position and volume.
 
@@ -82,15 +82,23 @@ Open **설정 → 조작 → 언어** and select **English**. From the player or
 
 ## Find a song and save a playlist on DSi
 
-Choose **X → Library → Rescan all**. Press **Y** in the library to type. The top screen shows up to four matches. Press **START** for the full list, then **A** to play. **X** changes language, **Y** deletes, and **L** or **R** moves the cursor.
+Choose **X → Library**. The first visit looks for music on the card by itself. Press **Y** in the library to type. The top screen shows up to four matches. Press **START** for the full list, then **A** to play. **X** changes language, **Y** deletes, and **L** or **R** moves the cursor.
 
 To save the current order, choose **Queue → X → Save M3U8**. Enter a name and press **START**. A blank name gets a number. If the name is taken, edit it and try again. Find your list under **Library → Playlists**.
 
 ## Changing the theme on the DSi
 
 1. From the player press **START → X → A**.
-2. Move with the D-pad to preview each theme on the upper screen. Nine themes fit on a page, so the 17 themes span two pages.
+2. Move with the D-pad to preview each theme on the upper screen. Nine themes fit on a page, so the 22 themes span three pages.
 3. Press A or tap a cover to apply it. Press B or X to cancel and keep your current theme.
+
+**Upgrading from alpha.2** Replace the ROM and PC app, then add `ipod`, `itunes`, `classicamp`, `luna` and `diner` under `_dsimusic/themes/`. Keep your music and settings.
+
+Tap **MENU** during playback. Spin the wheel to highlight an item on the upper screen and press the center to open it. Choose **Music → All tracks** or **Up Next**, turn to a song and press the center to play. MENU goes back one level. Use X for file actions and queue editing.
+
+**Wheel Classic** Turn the wheel to adjust volume. Tap the center to switch to seeking, turn the wheel and lift the stylus to jump by the displayed number of seconds. Tap the center again to return to volume. Tap the top for Menu, the bottom for play or pause, and the sides for previous or next.
+
+**SilverMix 7** Choose the skin with F6 on Windows and press F1. Select an album with its cover or the scrollbar, then click the center cover to play. Ctrl+L switches layouts.
 
 0.54 adds three phone-inspired themes: **Folder Sky**, **Soda Beach** and **Orbit Black**.
 
@@ -105,7 +113,7 @@ Open `DSi-Music.exe` on Windows x64. The basic player needs no installation or s
 | F3 | Receive | Browses the DSi folders, downloads files and plays tracks on the DSi |
 | F4 | Convert | Prepares video, pictures and documents that the DSi cannot open directly |
 | F5 | Connect | Handles Wi-Fi pairing and the listener, and DSpico USB audio |
-| F6 | Skins | Applies the 17 themes on the PC and on the DSi |
+| F6 | Skins | Applies the 22 themes on the PC and on the DSi |
 
 ### Two layouts and zoom
 
@@ -116,6 +124,7 @@ Open `DSi-Music.exe` on Windows x64. The basic player needs no installation or s
 
 ### PC music library
 
+- **Ctrl+Y** shows lyrics and **Ctrl+Shift+Y** puts them on the desktop. **Menu ▼** on the player has track notices and a sleep timer. Click the display to change between bars, waveform, level meters and the skin’s picture.
 - **Ctrl+F** searches titles, artists, albums, file names and folders. Click × in the search box to see the full list again.
 - Click a column heading to sort and click it again to reverse the order. **#** restores the original order.
 - **Load playlist** reads M3U and M3U8. **Ctrl+S** saves M3U8. The library holds up to 5,000 tracks.
@@ -172,11 +181,11 @@ The USB page appears only when the player was launched through the DSpico DLDI. 
 
 | Menu | Direction | How to use it |
 |---|---|---|
-| **Send DSi sound to the PC** · internal SD track | Internal SD to PC headphones | Your queue keeps playing, and L and R skip tracks. On the PC open **Connect → USB audio**, choose the output and click **Monitor on PC** |
+| **Send DSi sound to the PC** · internal SD track | Internal SD to PC headphones | Your queue keeps playing, and L and R skip tracks. On the PC open **Connect → USB audio**, choose the output and click **Monitor on PC**. **Play on connect** is on by default and does this for you |
 | **Send DSi sound to the PC** · cartridge track | One cartridge track to PC headphones | The playing track is buffered in memory and repeats. Up to 10 MiB. Music keeps playing while it loads, and B cancels |
 | **Play PC sound on the DSi** | PC sound to the DSi | Choose **DSi Music Speaker** as the Windows sound output. Listen on the DSi speaker or its headphone jack. Your music waits where it stopped. Volume starts at 25%. Up and Down set volume and A mutes |
 
-- PC Link stays on screen while USB is in use. In send mode, A plays or pauses, Up and Down set volume and Left and Right seek ten seconds from that page.
+- PC Link stays on screen while USB is in use. In send mode, A plays or pauses, Up and Down set volume and Left and Right seek ten seconds from that page. The console stays quiet while it sends. Press Y to hear it there as well.
 - To change direction, release with B and choose again. No power cycle is needed.
 - Do not use Wi-Fi while USB audio is running. Until you release USB, the player opens no files on the cartridge and saves no settings stored there.
 - While **Releasing USB** is shown, leave the cable in.
@@ -191,15 +200,16 @@ The USB page appears only when the player was launched through the DSpico DLDI. 
 | **The PC did not recognize it** | Unplug and replug the cable, or try another port and a data cable. |
 | **PC asleep or cable out** | Wake the PC or reconnect the cable to continue. |
 | **USB session lost** | Press A to retry or B to release. If **A console timer is in use** appears after Wi-Fi, release with B and relaunch the player. |
-| **The cartridge is silent** | Press A to check again. If it stays silent, power the console off and on. Internal SD music keeps playing meanwhile. |
+| **No more USB starts** | The cartridge can start USB three times per power-on. Release with B, unplug the cable, then power the console off and on. |
+| **The cartridge is silent** | Unplug the USB cable first, then power the console off and on. Internal SD music keeps playing meanwhile. |
 
 A drive called `RPI-RP2` on the PC is the DSpico bootloader. Copy nothing to it, eject it safely and disconnect the cable.
 
 ## Not yet tested on real hardware
 
-0.54 has been tested on a PC and in a virtual DSi (melonDS). The items below have not yet been checked on a real DSi or real equipment. Keep your card backup ready in case you need to roll back.
+0.54 has mostly been tested on a PC and in a virtual DSi (melonDS). The items below have not yet been checked on a real DSi or real equipment. Keep your card backup ready in case you need to roll back.
 
-- USB recognition, reconnection and listening in both directions between a real DSi and a PC
+- Still awaiting hardware checks for this release — the shorter delay when listening on the PC, the quiet console speaker while sending, the sound modes and the freeze protection. USB audio itself is confirmed in both directions on a real DSpico and PC.
 - Wi-Fi association with a real router and real wireless transfer speed
 - Launching and storage access from individual launchers such as TWiLight Menu++
 - Whether touch-screen flicker during wireless use comes back
@@ -216,7 +226,7 @@ Tick each item you confirm. If something fails, note the step and what the scree
 ### Setup
 
 - [ ] The card is backed up on a PC
-- [ ] The card has `roms/dsi_music.nds` and 17 theme folders
+- [ ] The card has `roms/dsi_music.nds` and 22 theme folders
 - [ ] Existing `_dsimusic.cfg`, `_dsimusic/` and music are still there
 - [ ] The player opens in DSi mode and goes straight to the file list
 - [ ] You noted the launcher used, such as DSpico or TWiLight Menu++
@@ -228,7 +238,7 @@ Tick each item you confirm. If something fails, note the step and what the scree
 - [ ] Volume, ten-second seek and previous and next track work
 - [ ] Music keeps playing with the lid closed
 - [ ] After a restart the last track returns, paused
-- [ ] The three new themes can be chosen on the DSi, and B brings back the original theme
+- [ ] The new themes can be chosen on the DSi, and B brings back the original theme
 
 ### PC program
 

@@ -44,24 +44,31 @@ namespace DSiMusic
 
     internal interface IAudioPort
     {
-        int Frames { get; }
+        int Frames { get; }             // of the endpoint buffer
+        int Period { get; }             // taken or delivered by the engine at a time
+        WaitHandle Signal { get; }      // set once per period
         IAudioCaptureClient Input { get; }
-        IAudioRenderClient Output { get; }
         void Start();
+        void Wait(WaitHandle other);    // for this signal or the other one, 10 ms at most
         int Padding();
+        void Write(short[] stereo, int frames);
     }
 
     // One shared-mode stream per selected device. All COM calls, including
     // buffer releases and destruction, run in the worker's apartment.
     internal sealed class StreamPort : IAudioPort, IDisposable
     {
-        const uint ConvertPcm = 0x80000000, HighQualitySrc = 0x08000000, NoPersist = 0x00080000;
+        const uint ConvertPcm = 0x80000000, HighQualitySrc = 0x08000000, NoPersist = 0x00080000, EventCallback = 0x00040000;
         IAudioClient client;
         object service;
+        IAudioRenderClient sink;
         bool started;
+        readonly AutoResetEvent signal = new AutoResetEvent(false);
+        WaitHandle[] pair;
         public int Frames { get; private set; }
+        public int Period { get; private set; }
+        public WaitHandle Signal { get { return signal; } }
         public IAudioCaptureClient Input { get; private set; }
-        public IAudioRenderClient Output { get; private set; }
 
         internal static void Check(int hr)
         {
@@ -74,38 +81,53 @@ namespace DSiMusic
                 throw new InvalidOperationException("Unsupported audio endpoint");
             try
             {
-                client = WindowsAudio.Open(e.Id);
-                // WAVEFORMATEX, PCM stereo, 16 bit little endian, 48 kHz
-                IntPtr fmt = Marshal.AllocCoTaskMem(18);
-                try
-                {
-                    Marshal.WriteInt16(fmt, 0, 1);
-                    Marshal.WriteInt16(fmt, 2, 2);
-                    Marshal.WriteInt32(fmt, 4, AudioRing.Rate);
-                    Marshal.WriteInt32(fmt, 8, AudioRing.Rate * 4);
-                    Marshal.WriteInt16(fmt, 12, 4);
-                    Marshal.WriteInt16(fmt, 14, 16);
-                    Marshal.WriteInt16(fmt, 16, 0);
-                    Check(client.Initialize(0, ConvertPcm | HighQualitySrc | NoPersist,
-                                             600000, 0, fmt, IntPtr.Zero));
-                }
-                finally { Marshal.FreeCoTaskMem(fmt); }
+                Open(e);
                 uint capacity;
                 Check(client.GetBufferSize(out capacity));
                 if (capacity == 0 || capacity > AudioRing.Rate)
                     throw new InvalidOperationException("Unexpected WASAPI buffer size");
                 Frames = (int)capacity;
+                Check(client.SetEventHandle(signal.SafeWaitHandle.DangerousGetHandle()));
                 Guid id = e.Capture ? typeof(IAudioCaptureClient).GUID : typeof(IAudioRenderClient).GUID;
                 Check(client.GetService(ref id, out service));
                 if (e.Capture) Input = (IAudioCaptureClient)service;
-                else Output = (IAudioRenderClient)service;
+                else sink = (IAudioRenderClient)service;
             }
             catch { Dispose(); throw; }
         }
+
+        // 16-bit stereo at 48 kHz. Windows converts to the format of the device.
+        void Open(Endpoint e)
+        {
+            client = WindowsAudio.Open(e.Id);
+            IntPtr fmt = Marshal.AllocCoTaskMem(18);
+            try
+            {
+                Marshal.WriteInt16(fmt, 0, 1);
+                Marshal.WriteInt16(fmt, 2, 2);
+                Marshal.WriteInt32(fmt, 4, AudioRing.Rate);
+                Marshal.WriteInt32(fmt, 8, AudioRing.Rate * 4);
+                Marshal.WriteInt16(fmt, 12, 4);
+                Marshal.WriteInt16(fmt, 14, 16);
+                Marshal.WriteInt16(fmt, 16, 0);
+                Check(client.Initialize(0, ConvertPcm | HighQualitySrc | NoPersist | EventCallback,
+                                         600000, 0, fmt, IntPtr.Zero));
+            }
+            finally { Marshal.FreeCoTaskMem(fmt); }
+            long usual, least;
+            Period = client.GetDevicePeriod(out usual, out least) >= 0 && usual >= 20000 && usual <= 300000 ?
+                     (int)(usual * AudioRing.Rate / 10000000) : AudioRing.Rate / 100;
+        }
+
         public void Start()
         {
             Check(client.Start());
             started = true;
+        }
+        public void Wait(WaitHandle other)
+        {
+            if (pair == null) pair = new[] { signal, other };
+            WaitHandle.WaitAny(pair, 10);
         }
         public int Padding()
         {
@@ -114,13 +136,27 @@ namespace DSiMusic
             if (value > Frames) throw new InvalidOperationException("Invalid WASAPI padding");
             return (int)value;
         }
+        public void Write(short[] stereo, int frames)
+        {
+            IntPtr data;
+            Check(sink.GetBuffer((uint)frames, out data));
+            bool written = false;
+            try
+            {
+                Marshal.Copy(stereo, 0, data, frames * 2);
+                written = true;
+            }
+            finally { Check(sink.ReleaseBuffer((uint)frames, written ? 0u : 2u)); }
+        }
         public void Dispose()
         {
             if (client != null && started) client.Stop();
             if (service != null) Marshal.ReleaseComObject(service);
             if (client != null) Marshal.ReleaseComObject(client);
             service = null;
+            sink = null;
             client = null;
+            signal.Dispose();
         }
     }
 
@@ -128,15 +164,27 @@ namespace DSiMusic
     {
         readonly Thread worker;
         readonly string source, output;
-        volatile int volume, left, right, rebuffers;
+        readonly AudioRing ring = new AudioRing(AudioRing.MaxTarget);
+        volatile int volume, left, right, rebuffers, delay;
         volatile bool playing, cancel;
         volatile string error;
+        // What each output has needed on this computer, for the next start.
+        sealed class Reserve
+        {
+            internal int Late;      // frames more in the endpoint: this thread woke up too late
+            internal int Dry;       // frames more in the ring: the DSi was too late
+        }
+        static readonly Dictionary<string, Reserve> learned = new Dictionary<string, Reserve>();
         public bool Playing { get { return playing; } }
         public int Volume { get { return volume; } set { volume = Math.Min(100, Math.Max(0, value)); } }
         public int Left { get { return left; } }
         public int Right { get { return right; } }
         public int Rebuffers { get { return rebuffers; } }
+        /// <summary>Estimated time from the speaker of the DSi to this output in ms, 0 before playing.</summary>
+        public int Delay { get { return delay; } }
         public string Error { get { return error; } }
+        /// <summary>The newest samples sent to the output, for display. Returns the frames copied.</summary>
+        public int Latest(short[] stereo) { return ring.Latest(stereo); }
 
         public AudioLink(Endpoint source, Endpoint output, int volume)
         {
@@ -158,34 +206,61 @@ namespace DSiMusic
             worker.Join(1500);
         }
 
+        [DllImport("avrt.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+        static extern IntPtr AvSetMmThreadCharacteristicsW(string task, ref uint index);
+        [DllImport("avrt.dll", ExactSpelling = true)]
+        static extern bool AvRevertMmThreadCharacteristics(IntPtr handle);
+
         void Run()
         {
+            uint task = 0;
+            IntPtr boost = IntPtr.Zero;
             try
             {
                 Endpoint src = Devices.Inputs().Find(delegate(Endpoint e) { return e.Id == source; });
                 Endpoint dst = Devices.Outputs().Find(delegate(Endpoint e) { return e.Id == output; });
                 if (src == null || dst == null) throw new InvalidOperationException("Device disconnected");
                 if (cancel) return;
+                // The scheduling class Windows keeps for audio. Without it a
+                // busy computer would need a much longer queue.
+                try { boost = AvSetMmThreadCharacteristicsW("Pro Audio", ref task); }
+                catch (DllNotFoundException) { }
+                if (boost == IntPtr.Zero) Thread.CurrentThread.Priority = ThreadPriority.Highest;
+                Reserve reserve;
+                lock (learned)
+                    if (!learned.TryGetValue(output, out reserve)) learned[output] = reserve = new Reserve();
                 using (var sink = new StreamPort(dst))
                 using (var capture = new StreamPort(src))
-                    Pump(capture, sink);
+                    Pump(capture, sink, reserve);
             }
             catch (Exception exc)
             {
                 error = "0x" + exc.HResult.ToString("X8") + "  " + exc.Message;
             }
-            finally { playing = false; left = right = 0; }
+            finally
+            {
+                playing = false;
+                left = right = delay = 0;
+                if (boost != IntPtr.Zero) AvRevertMmThreadCharacteristics(boost);
+            }
         }
 
-        void Pump(IAudioPort capture, IAudioPort sink)
+        const int Step = AudioRing.Rate / 200;
+
+        // Start with the shortest queue that can work. Every time it runs dry
+        // the reserve grows by 5 ms, up to the 80 ms every computer had before.
+        void Pump(IAudioPort capture, IAudioPort sink, Reserve reserve)
         {
-            var ring = new AudioRing();
             var input = new short[capture.Frames * 2];
-            int goal = Math.Min(sink.Frames, 1440); // ~30 ms on the render endpoint
-            var output = new short[goal * 2];
+            int period = Math.Max(48, Math.Min(sink.Period, sink.Frames));
+            int most = Math.Min(sink.Frames, 3 * AudioRing.Rate / 100);
+            int goal = Math.Min(most, AudioRing.Goal(period, sink.Frames) + reserve.Late);
+            ring.Target = AudioRing.Need(capture.Period, goal) + reserve.Dry;
+            var output = new short[Math.Min(sink.Frames, AudioRing.MaxPull) * 2];
             var clock = Stopwatch.StartNew();
             bool started = false, seen = false;
             long lastInput = 0, lastOutput = 0;
+            double average = 0;
             if (cancel) return;
             capture.Start();
             while (!cancel)
@@ -218,29 +293,38 @@ namespace DSiMusic
                 if (ring.CanStart || started)
                 {
                     int padding = sink.Padding();
-                    int count = goal - padding;
+                    int count = Math.Min(goal - padding, output.Length / 2);
                     if (count > 0)
                     {
-                        ring.Pull(output, count, padding, volume);
-                        if (cancel) break;
-                        IntPtr data;
-                        Check(sink.Output.GetBuffer((uint)count, out data));
-                        bool written = false;
-                        try
+                        int before = ring.Rebuffers;
+                        if (started && ring.Running && padding == 0 && goal + Step <= most)
                         {
-                            Marshal.Copy(output, 0, data, count * 2);
-                            written = true;
+                            reserve.Late += Step;
+                            goal += Step;
+                            ring.Target += Step;
+                            count = Math.Min(goal, output.Length / 2);
                         }
-                        finally { Check(sink.Output.ReleaseBuffer((uint)count, written ? 0u : 2u)); }
+                        ring.Pull(output, count, padding, volume);
+                        if (ring.Rebuffers != before && ring.Target < AudioRing.MaxTarget)
+                        {
+                            reserve.Dry += Step;
+                            ring.Target += Step;
+                        }
+                        if (cancel) break;
+                        sink.Write(output, count);
                         if (!started) { sink.Start(); started = true; }
                         lastOutput = clock.ElapsedMilliseconds;
                         left = Math.Max(ring.Left, left * 9 / 10);
                         right = Math.Max(ring.Right, right * 9 / 10);
                         rebuffers = ring.Rebuffers;
                         playing = ring.Running;
+                        double queue = ring.Level + padding + count;
+                        average = average == 0 ? queue : average + (queue - average) / 64;
+                        // 13 ms inside the DSi, one step of each mixer.
+                        delay = playing ? 13 + (int)((average + capture.Period + period) * 1000 / AudioRing.Rate) : 0;
                     }
                 }
-                Thread.Sleep(2);
+                sink.Wait(capture.Signal);
             }
         }
 

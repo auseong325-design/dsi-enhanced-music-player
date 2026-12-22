@@ -11,6 +11,12 @@ from build_desktop import digest, ROOT, MUSIC
 
 # Views besides the themes. Missing files fail the run: each comes from a test.
 VIEWS = [
+    "lagoon-sharp.png", "ipod-sharp.png", "classicamp-sharp.png", "luna-sharp.png", "itunes-flow-sharp.png",
+    "ipod-menu.png", "ipod-songs.png", "ipod-album.png",
+    "classicamp-player-sharp.png", "diner-player-sharp.png", "luna-player-sharp.png",
+    "classicamp-player.png", "diner-player.png", "luna-player.png",
+    "classicamp-library.png", "diner-library.png", "luna-library.png",
+    "itunes-flow.png", "itunes-flow-en.png", "ipod-deck.png",
     "convert.png", "transfer.png", "send.png", "linked.png", "receive.png", "mp3.png", "wifi.png",
     "usb.png", "usb-boot.png", "usb-Speaker.png", "mini.png",
     # 0.54: library (practical) layout, scale, pointer drags, search and sort.
@@ -20,6 +26,8 @@ VIEWS = [
     "layout-library.png", "scale-75.png", "scale-150.png", "scale-limited.png",
     "drag-ds.png", "drag-library.png", "drag-ds-90.png", "drag-library-90.png",
     "remote-ds.png", "remote-library.png",
+    # 0.54: lyrics, the live display and the small overlays.
+    "lyrics-ds.png", "lyrics-mini.png", "folder-wave.png", "studio-level.png", "desk-line.png", "notice.png",
 ]
 
 
@@ -39,15 +47,33 @@ def run(*args, cwd=ROOT):
     subprocess.run(args, cwd=cwd, check=True)
 
 
-def song(ffmpeg, path, seconds, tone, title, artist, album):
+def together(jobs):
+    """Run independent test programs at once. Print each log in turn, then fail if any failed."""
+    started = []
+    for name, args, cwd in jobs:
+        log = tempfile.TemporaryFile()
+        started.append((name, log, subprocess.Popen(args, cwd=cwd, stdout=log, stderr=subprocess.STDOUT)))
+    failed = []
+    for name, log, process in started:
+        code = process.wait()
+        log.seek(0)
+        print("==", name, "exit", code, flush=True)
+        print(log.read().decode("utf8", "replace"), flush=True)
+        if code:
+            failed.append(name)
+    if failed:
+        raise SystemExit("Failed: " + ", ".join(failed))
+
+
+def song(ffmpeg, path, seconds, tone, title, artist, album, cover=None):
     """A quiet sine with tags and the player's own harbor sample as embedded cover art."""
     square = path.suffix == ".mp3"
     run(ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
         f"sine=frequency={tone}:sample_rate=44100:duration={seconds}",
-        "-i", ROOT / "docs/DSi-Music/images/photo-jpeg.png", "-map", "0:a", "-map", "1:v",
+        "-i", cover or ROOT / "docs/DSi-Music/images/photo-jpeg.png", "-map", "0:a", "-map", "1:v",
         "-af", "volume=0.01", "-ac", "2", "-disposition:v", "attached_pic",
         "-c:v", "mjpeg" if square else "png", "-metadata:s:v", "comment=Cover (front)",
-        "-vf", ("crop=192:192:32:0" if square else "crop=256:192:0:0") + ",scale=iw*2:ih*2:flags=neighbor",
+        "-vf", "scale=384:384" if cover else ("crop=192:192:32:0" if square else "crop=256:192:0:0") + ",scale=iw*2:ih*2:flags=neighbor",
         "-metadata", "title=" + title, "-metadata", "artist=" + artist,
         "-metadata", "album=" + album, path)
 
@@ -70,7 +96,19 @@ def fixtures(ffmpeg, work):
         demo / "여름 방학.mp4")
     (work / "gallery").mkdir()
     for name, title, artist, album, seconds, tone in GALLERY:
-        song(ffmpeg, work / "gallery" / name, seconds, tone, title, artist, album)
+        # Distinct album artwork makes a wrong thumbnail or stale cache visible.
+        themed = {"Night Bus": "metro", "창가의 오후": "soda", "8-Bit Holiday": "arcade"}.get(album)
+        cover = None
+        if themed:
+            from desktop_assets import sleeve
+            cover = work / (themed+".png")
+            if not cover.exists():
+                raw = sleeve((MUSIC / "themes" / themed / "theme.pak").read_bytes())[48:]
+                pixels = work / (themed+".raw")
+                pixels.write_bytes(raw)
+                run(ffmpeg, "-loglevel","error","-f","rawvideo","-pixel_format","bgr555le",
+                    "-video_size","96x96","-i",pixels,"-frames:v","1",cover)
+        song(ffmpeg, work / "gallery" / name, seconds, tone, title, artist, album, cover)
     shutil.copyfile(work / "gallery" / GALLERY[0][0], demo / "여름의 시작.mp3")
 
 
@@ -94,14 +132,20 @@ def main():
         bridge = ["--fixture", captured] if captured.is_file() else []
         if bridge and (MUSIC / "emulator-usb/player-files.sha256").read_bytes() != (MUSIC / "player-files.sha256").read_bytes():
             raise SystemExit("Stale USB capture. Run workspace.py emulate-usb")
-        run("dotnet", "run", "--project", tests / "usb", "-c", "Release", "--", *bridge, cwd=work)
         # Run the same external converter layout in a disposable test directory.
         target = work / "app"
         run("dotnet", "build", tests / "ui", "-c", "Release", "-o", target)
         shutil.copytree(converter, target / "Converter")
-        run("dotnet", "run", "--project", tests / "media", "-c", "Release")
-        run("dotnet", target / "DesktopTests.dll", work / "shots", work,
-            MUSIC / "dsi_music.nds")
+        # The builds share source folders, so only the finished programs run together.
+        for name in ("usb", "media", "engine"):
+            run("dotnet", "build", tests / name, "-c", "Release", "-v", "quiet", "-nologo")
+        program = ("dotnet", "run", "--no-build", "-c", "Release", "--project")
+        together([
+            ("usb", [*program, tests / "usb", "--", *bridge], work),
+            ("media", [*program, tests / "media"], ROOT),
+            ("engine", [*program, tests / "engine", "--", work], ROOT),
+            ("ui", ["dotnet", target / "DesktopTests.dll", work / "shots", work, MUSIC / "dsi_music.nds"], ROOT),
+        ])
         ids = (ROOT / "player/tools/themes.txt").read_text("ascii").splitlines()
         names = [name + suffix + ".png" for name in ids for suffix in ("", "-en")]
         shots = {name: digest(work / "shots" / name) for name in names}

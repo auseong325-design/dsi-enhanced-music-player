@@ -154,7 +154,7 @@ internal sealed partial class StudioForm
             default:
                 prefs.Volume = (int)Math.Round(100 * ratio);
                 if (ratio > 0) muted = false;
-                if (player != null) { player.IsMuted = muted || testing; player.Volume = prefs.Volume / 100.0; }
+                if (player != null) { player.IsMuted = muted || testing; player.Volume = LocalGain; }
                 volumeChanged = true;
                 break;
         }
@@ -204,7 +204,7 @@ internal sealed partial class StudioForm
         scrubbing = false;
         if (resume) player!.Play();
         if (volumeChanged) { volumeChanged = false; Remember(); }
-        if (held != null && At(held) is { Slide: not null }) { held = null; Capture = false; }
+        if (podDrag || (held != null && At(held) is { Slide: not null })) { podDrag=false; held = null; Capture = false; }
         InvalidateDeck();
     }
 

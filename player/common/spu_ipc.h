@@ -47,6 +47,7 @@ typedef struct {
     uint32_t right;
     uint32_t words;         // Ring length in 32-bit words
     uint32_t timer;         // SOUNDxTMR = -timer
+    uint32_t beat;          // Counts the ARM9 fill IRQs (watch.h), 0 = none
 } spu_msg_t;
 
 // ARM7 consumes physical, word-aligned addresses in TWL main RAM. Keep
@@ -68,6 +69,7 @@ static inline bool spu_stream_valid(const spu_msg_t *m)
 {
     uint32_t distance = m->left > m->right ? m->left - m->right : m->right - m->left;
     return m->timer == SPU_TIMER_47K && m->words == SPU_RING_SAMPLES / 2 &&
+           (!m->beat || spu_buffer_valid(m->beat, 1)) &&
            spu_buffer_valid(m->left, m->words) && spu_buffer_valid(m->right, m->words) &&
            distance >= SPU_RING_SAMPLES * 2;
 }

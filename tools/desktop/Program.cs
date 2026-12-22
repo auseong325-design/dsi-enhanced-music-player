@@ -13,9 +13,12 @@ internal sealed class Preferences
     public int Version { get; set; }
     public string Theme { get; set; } = "crystal";
     public bool Sound { get; set; } = true;
+    public bool Blur { get; set; } = true;
     public bool Motion { get; set; } = true;
     public int Volume { get; set; } = 30;
     public int UsbVolume { get; set; } = 25;
+    public bool UsbAuto { get; set; } = true;   // listen as soon as the DSi sends sound
+    public string UsbOutput { get; set; } = ""; // endpoint chosen by the user, "" = not yet
     public bool English { get; set; }
     public Sheet LastPage { get; set; } = Sheet.Themes;
     public string Inbox { get; set; } = "";
@@ -25,10 +28,18 @@ internal sealed class Preferences
     public int Width { get; set; }
     public int Height { get; set; }
     public int Scale { get; set; }              // 0 = Auto
+    public bool PodLibrary { get; set; }
+    public bool TunesLibrary { get; set; } = true;
     public bool Library { get; set; }           // false = the DS deck layout
     public string LastFolder { get; set; } = "";
     public int Sort { get; set; }               // 0 library order, 1 title, 2 artist, 3 album
     public bool Descending { get; set; }
+    public int Panel { get; set; }              // display panel: 0 spectrum, 1 wave, 2 level needles, 3 skin motif
+    public bool Remaining { get; set; }         // the clock counts down
+    public int? LyricX { get; set; }
+    public int? LyricY { get; set; }
+    public bool DeskLyrics { get; set; }        // one lyric line over the desktop
+    public bool Bubble { get; set; } = true;    // song change notice while the window is away
 
     public static Preferences Read(string? path)
     {
@@ -43,6 +54,7 @@ internal sealed class Preferences
             p.Export ??= "";
             p.Preset ??= "balanced";
             p.LastFolder ??= "";
+            p.UsbOutput ??= "";
             p.Migrate();
             if (!Enum.IsDefined(p.LastPage)) p.LastPage = Sheet.Themes;
             p.Minutes = Math.Clamp(p.Minutes, 1, 20);
@@ -65,6 +77,8 @@ internal sealed class Preferences
         }
         if (Scale != 0 && Array.IndexOf(StudioForm.ScaleSteps, Scale) < 0) Scale = 0;
         if (Sort is < 0 or > 3) Sort = 0;
+        if (Panel is < 0 or > 3) Panel = 0;
+        if (LyricX is < -100000 or > 100000 || LyricY is < -100000 or > 100000) LyricX = LyricY = null;
         if (Width is < 0 or > 10000) Width = 0;
         if (Height is < 0 or > 10000) Height = 0;
         if (Theme.Length == 0 || Theme.Length > 31) Theme = "crystal";

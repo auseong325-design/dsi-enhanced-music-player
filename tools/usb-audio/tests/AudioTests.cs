@@ -52,7 +52,7 @@ namespace DSiMusic
                 try
                 {
                     using (var init = new StreamPort(e))
-                        Require(init.Frames > 0 && init.Output != null && init.Input == null && init.Padding() >= 0,
+                        Require(init.Frames > 0 && init.Period > 0 && init.Signal != null && init.Input == null && init.Padding() >= 0,
                                 "WASAPI render initialization");
                     opened++;
                 }

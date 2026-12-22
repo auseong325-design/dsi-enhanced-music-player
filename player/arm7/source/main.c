@@ -8,6 +8,7 @@
 #include <nds.h>
 
 #include "spu_ipc.h"
+#include "watch.h"
 #ifdef MUSIC_WIFI
 #include <dswifi7.h>
 #endif
@@ -16,18 +17,52 @@
 #endif
 
 volatile bool exit_loop = false;
+static volatile bool leaving;
+static const volatile uint32_t *volatile beat;
+static watch_t watch;
 
 static void power_button_callback(void)
 {
     exit_loop = true;
 }
 
+static unsigned music_level(void)
+{
+#ifdef MUSIC_USB
+    return pico_usb_level();
+#else
+    return 127;
+#endif
+}
+
+// False while the ARM9 has stopped: the music ring falls silent, the
+// screens come on for the crash report and nothing more is sent.
+static bool arm9_runs(void)
+{
+    const volatile uint32_t *count = beat;
+    watch_event_t event = watch_step(&watch, count != NULL, count ? *count : 0);
+    if (event != WATCH_SAME)
+    {
+        unsigned volume = event == WATCH_STOPPED ? 0 : music_level();
+        SCHANNEL_VOL(SPU_CH_LEFT) = volume;
+        SCHANNEL_VOL(SPU_CH_RIGHT) = volume;
+    }
+    if (event == WATCH_STOPPED)
+        writePowerManagement(PM_CONTROL_REG, readPowerManagement(PM_CONTROL_REG) |
+                             PM_BACKLIGHT_BOTTOM | PM_BACKLIGHT_TOP);
+    if (exit_loop && !leaving && watch_leave(&watch)) systemReboot();
+    return !watch.stopped;
+}
+
 static void vblank_handler(void)
 {
-    inputGetAndSend();
+    if (arm9_runs())
+    {
+        inputGetAndSend();
 #ifdef MUSIC_WIFI
-    Wifi_Update();
+        Wifi_Update();
 #endif
+    }
 #ifdef MUSIC_USB
     pico_usb_vblank();
 #endif
@@ -35,6 +70,7 @@ static void vblank_handler(void)
 
 static void spu_stop(void)
 {
+    beat = NULL;
 #ifdef MUSIC_USB
     pico_usb_clock(NULL);
 #endif
@@ -58,12 +94,14 @@ static void spu_start(const spu_msg_t *m)
     SCHANNEL_LENGTH(SPU_CH_LEFT) = m->words;
     SCHANNEL_LENGTH(SPU_CH_RIGHT) = m->words;
 
-    u32 base = SOUNDXCNT_ENABLE | SOUNDXCNT_REPEAT | SOUNDXCNT_FORMAT_16BIT |
-               SOUNDXCNT_VOL_MUL(127) | SOUNDXCNT_VOL_DIV_1;
     REG_SOUNDCNT = SOUNDCNT_ENABLE | SOUNDCNT_VOL(127);
     int old = enterCriticalSection();
+    u32 base = SOUNDXCNT_ENABLE | SOUNDXCNT_REPEAT | SOUNDXCNT_FORMAT_16BIT |
+               SOUNDXCNT_VOL_MUL(music_level()) |
+               SOUNDXCNT_VOL_DIV_1;
     SCHANNEL_CR(SPU_CH_LEFT) = base | SOUNDXCNT_PAN(0);
     SCHANNEL_CR(SPU_CH_RIGHT) = base | SOUNDXCNT_PAN(127);
+    beat = m->beat ? (const volatile uint32_t *)(uintptr_t)m->beat : NULL;
 #ifdef MUSIC_USB
     pico_usb_clock(m);
 #endif
@@ -181,6 +219,7 @@ int main(int argc, char *argv[])
 #ifdef MUSIC_USB
     pico_usb_exit();
 #endif
+    leaving = true;
     SCHANNEL_CR(SPU_CH_CUE) = 0;
     spu_stop();
     return 0;

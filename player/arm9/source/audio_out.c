@@ -43,6 +43,10 @@ static volatile uint32_t window_min = UINT32_MAX;
 static volatile uint16_t acc_peak_l, acc_peak_r;
 
 static volatile uint32_t isr_ticks;
+// The same count for the ARM7, which reads main RAM: its own cache line,
+// written past the cache.
+static uint32_t beat_line[8] __attribute__((aligned(32)));
+static volatile uint32_t *beat = beat_line;
 static volatile uint32_t isr_time;  // cpuGetTiming() ticks spent in the IRQ
 
 // Frames behind the read index that the writer must not reuse yet: the DSP
@@ -750,7 +754,7 @@ static void spu_fill(uint32_t pos)
 static void spu_isr(void)
 {
     uint32_t t0 = cpuGetTiming();
-    isr_ticks++;
+    *beat = ++isr_ticks;
     spu_fill(spu_pos());
     isr_time += cpuGetTiming() - t0;
 }
@@ -879,7 +883,10 @@ static bool spu_resume(void)
         .right = 0x02000000 | ((uint32_t)(uintptr_t)spu_right & 0x00FFFFFF),
         .words = SPU_RING * 2 / 4,
         .timer = SPU_TIMER_47K,
+        .beat = 0x02000000 | ((uint32_t)(uintptr_t)beat_line & 0x00FFFFFF),
     };
+    DC_FlushRange(beat_line, sizeof(beat_line));
+    beat = memUncached(beat_line);
     int old = enterCriticalSection();
     TIMER_CR(2) = 0;
     TIMER_DATA(2) = SPU_RELOAD;

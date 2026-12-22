@@ -77,6 +77,16 @@ static void on_vblank(void)
     movie_scanned = true;
 }
 
+// The SDK prints the registers of a crash on the top screen. Behind dark
+// screens nobody would see them: switch the 2D engines on first. The ARM7
+// brings back the light (watch.h).
+static VoidFn crash_report;
+static void on_crash(void)
+{
+    REG_POWERCNT |= (POWER_ALL_2D) & 0xFFFF;
+    crash_report();
+}
+
 // Keep boot-only error strings off the live frame for the whole player.
 static __attribute__((noinline)) void start_audio(void)
 {
@@ -88,13 +98,15 @@ int main(int argc, char **argv)
 {
     static const char source_notice[] =
         "Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved. "
-        "RPSL 1.0 source: Source.zip in DSi Music 0.54.0-alpha.2, see LICENSE.txt";
+        "RPSL 1.0 source: Source.zip in DSi Music 0.54.0-alpha.7, see LICENSE.txt";
     __asm__ volatile ("" : : "r"(source_notice));
     (void)argc;
     (void)argv;
     // Full register dump on a crash (the release handler shows only a title).
     stack_paint();
     defaultExceptionHandler();
+    crash_report = exceptionC;
+    setExceptionHandler(on_crash);
     ui_init();
 
     // Must precede every access to DSi-only hardware.

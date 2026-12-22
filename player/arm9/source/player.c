@@ -6,6 +6,7 @@
 
 #include "audio_out.h"
 #include "eq.h"
+#include "tone.h"
 #include "player.h"
 #include "music_queue.h"
 #include "profile.h"
@@ -87,6 +88,7 @@ static int16_t outbuf[OUT_CHUNK * 2];
 // it is not active the output takes the plain path (bit for bit unchanged).
 static eq_t eq;
 static bool eq_run;                 // Output currently goes through the EQ
+static tone_t tone;
 static int32_t eq_buf[EQ_CHUNK * 2];
 static bool low_latency;            // FIFO kept short (the EQ page is open)
 
@@ -276,13 +278,15 @@ static bool continue_source(int index)
     return true;
 }
 
-// Up to max output frames into outbuf, through the EQ when it is active.
+// Up to max output frames into outbuf, through the EQ and the sound mode
+// when they are active.
 static int pull_out(int max)
 {
     if (gain_delay && max > gain_delay) max = gain_delay;
     eq_run = eq_active(&eq);
+    bool toned = tone_active(&tone);
     int n;
-    if (!eq_run && !rs.gain_remaining && rs.headroom <= 32768)
+    if (!eq_run && !toned && !rs.gain_remaining && rs.headroom <= 32768)
         n = resampler_pull(&rs, outbuf, max);
     else
     {
@@ -294,6 +298,8 @@ static int pull_out(int max)
                 break;
             if (eq_run)
                 eq_process(&eq, eq_buf, m, rs.channels);
+            if (toned)
+                tone_process(&tone, eq_buf, m, rs.channels);
             resampler_quantize(&rs, eq_buf, outbuf + 2 * n, m);
             n += m;
         }
@@ -373,7 +379,11 @@ static bool setup_resampler(void)
     flush_resampler_tail();
     fade_in = changing ? 96 : 0;
     fade_out = gain_delay = 0;
-    if (changing) eq_reset(&eq);
+    if (changing)
+    {
+        eq_reset(&eq);
+        tone_reset(&tone);
+    }
     if (!resampler_init(&rs, dec_info.rate, dec_info.channels, dec_info.bits, effective_gain()))
         return false;
     rs_ready = true;
@@ -424,6 +434,7 @@ void player_init(void)
     srand((unsigned)time(NULL));
     state = PS_STOPPED;
     eq_init(&eq);
+    tone_init(&tone);
 }
 
 // Restarts output at queue[index], source frame 'seek_frame'.
@@ -453,8 +464,9 @@ static void start_stream(int index, uint64_t seek_frame, bool paused,
     draining = false;
     last_error = NULL;
     audio_set_eos(false);
-    // New stream from silence: the EQ history too.
+    // New stream from silence: the filter histories too.
     eq_reset(&eq);
+    tone_reset(&tone);
 
     if (prepared)
     {
@@ -1169,6 +1181,11 @@ void player_set_eq(const int8_t *gain_db, bool on)
     // Off = every band to 0 dB: the filters settle out smoothly, then the
     // output goes back to the plain path.
     eq_set(&eq, on ? gain_db : flat);
+}
+
+void player_set_tone(unsigned mode)
+{
+    tone_set(&tone, mode);
 }
 
 bool player_eq_running(void)

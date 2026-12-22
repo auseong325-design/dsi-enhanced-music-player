@@ -27,12 +27,12 @@ internal sealed partial class StudioForm
             using var p = new Pen(col, 1);
             c.G.DrawEllipse(p, x - d / 2, y - d / 2, d, d);
         }
-        if (source == Source.Usb && audio != null)
+        if (prefs.Panel!=3 && prefs.Motion && source == Source.Usb && audio != null)
         {
             PeakBar(c, R(0, 2, 127, 5), audio.Left);
             PeakBar(c, R(0, 10, 127, 5), audio.Right);
         }
-        else if (prefs.Motion) switch (s.Id)
+        else switch (s.Id)
             {
                 case "folder":
                     for (int i = 0; i < 5; i++)
@@ -109,6 +109,7 @@ internal sealed partial class StudioForm
                 case "ion":
                     for (int i = 0; i < 3; i++) Ring(64, 9, (tick * 2 + i * 11) % 33 + 2, A(s.Meter, 178));
                     break;
+                case "itunes":
                 case "pulse":
                     for (int i = 0; i < 127; i += 2)
                     {
@@ -116,6 +117,7 @@ internal sealed partial class StudioForm
                         c.Dot(R(i, 8 + d, 1.6f, 1.6f), ink); c.Dot(R(i, 8 - d, 1.6f, 1.6f), Skin.Hex("b895ff"));
                     }
                     break;
+                case "classicamp":
                 case "matrix":
                 case "studio":
                 case "stride":
@@ -127,6 +129,8 @@ internal sealed partial class StudioForm
                             c.Fill(R(3 + i * 6, 13 - j * 2.5f, 4.5f, 1.7f), s.Id == "studio" ? s.Meter : s.Id == "stride" && i % 3 == 0 ? s.Meter : ink);
                     }
                     break;
+                case "ipod":
+                case "luna":
                 case "matte":
                     for (int i = 0; i < 4; i++) c.Fill(R(1 + ((tick + i) % 18) * 7, 7, 5, 5), A(ink, 52 + 56 * i));
                     break;

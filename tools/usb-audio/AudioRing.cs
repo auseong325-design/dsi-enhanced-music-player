@@ -7,24 +7,75 @@ namespace DSiMusic
     internal sealed class AudioRing
     {
         internal const int Rate = 48000;
-        internal const int Prime = 2880; // 60 ms available before starting
-        // Aim for 60 ms of captured audio plus two 10 ms render periods.
-        // Padding is zero on the very first pull. Sampling the target then
-        // can leave too little reserve when the capture clock runs slow.
-        const int Target = Prime + Rate / 50;
+        internal const int MaxPull = 2840;
+        // Audio waiting on both sides of a pull: the ring plus the endpoint.
+        // Every frame of it is delay, so the caller starts low and raises it
+        // only after this computer has shown that it needs more.
+        internal const int MinTarget = 600, MaxTarget = 3840;
+        // The queue never needs to stay this far above the target. A stall of
+        // the computer leaves such a backlog behind, and bending the pitch
+        // would take minutes to get rid of it.
+        const int Excess = 960;
+        // Correction per frame of error. A clock 300 ppm off then settles 38
+        // frames from the target: a short queue has no room for much more.
+        const double Bend = 0.000008;
         const int Capacity = 16384, Mask = Capacity - 1;
         const int Taps = 40, Phases = 1024, Half = Taps / 2;
+        internal const int Reach = Half + 8;    // read beyond the last frame of a pull
         static readonly float[] Kernel = BuildKernel();
         readonly short[] data = new short[Capacity * 2];
         int start, end;
         double phase, gain, error;
-        bool running;
+        bool running, cut;
+        int target;
 
+        internal AudioRing(int target) { Target = target; }
+        internal int Target
+        {
+            get { return target; }
+            set { target = Math.Max(MinTarget, Math.Min(MaxTarget, value)); }
+        }
+        internal int Cuts { get; private set; }
         internal int Rebuffers { get; private set; }
         internal int Left { get; private set; }
         internal int Right { get; private set; }
         internal int Level { get { return end - start; } }
         internal bool Running { get { return running; } }
+
+        // What was sent to the output last, before the volume. For display:
+        // the window reads it from its own thread.
+        const int Kept = 4096;
+        readonly short[] kept = new short[Kept * 2];
+        int written;
+        internal int Latest(short[] dst)
+        {
+            lock (kept)
+            {
+                int n = Math.Min(Math.Min(dst.Length / 2, Kept), written);
+                for (int i = 0; i < n; ++i)
+                {
+                    int at = ((written - n + i) & (Kept - 1)) * 2;
+                    dst[2 * i] = kept[at];
+                    dst[2 * i + 1] = kept[at + 1];
+                }
+                return n;
+            }
+        }
+
+        // The render queue: what the engine takes at once and a margin for
+        // this thread waking up late.
+        internal static int Goal(int period, int frames)
+        {
+            return Math.Min(frames, period + Math.Max(period / 2, 72));
+        }
+
+        // Both engines work in fixed steps with clocks of their own. At the
+        // worst moment a pull happens just before the next captured packet:
+        // that packet, the pull itself, the filter and 5 ms must be there.
+        internal static int Need(int packet, int goal)
+        {
+            return packet + goal + Reach + Rate / 200;
+        }
 
         // Windowed sinc fractional delay. Unit DC gain for every phase.
         static float[] BuildKernel()
@@ -51,8 +102,9 @@ namespace DSiMusic
         internal void Reset()
         {
             if (running) ++Rebuffers;
-            running = false;
+            running = cut = false;
             phase = error = gain = 0;
+            lock (kept) written = 0;
             start = end = 0;
             Left = Right = 0;
             // The first tap reads the region immediately before frame 0.
@@ -82,24 +134,47 @@ namespace DSiMusic
         // With an empty output queue the ring must cover the entire target.
         internal bool CanStart { get { return Level >= Target; } }
 
+        // Drop the oldest audio. Only while the gain is zero.
+        void Trim(int padding)
+        {
+            int extra = Level + padding - Target;
+            if (extra <= 0) return;
+            start += Math.Min(extra, Level);
+            error = 0;
+        }
+
         internal void Pull(short[] dst, int frames, int padding, int volume)
         {
-            if (frames < 0 || frames > Prime - Taps || padding < 0 || dst.Length < 2 * frames)
+            if (frames < 0 || frames > MaxPull || padding < 0 || dst.Length < 2 * frames)
                 throw new ArgumentOutOfRangeException("frames");
-            if (!running && Level >= Prime && padding >= Target - Level) running = true;
-            if (!running || Level < frames + Half + 8)
+            if (!running && Level + padding >= Target)
+            {
+                running = true;
+                Trim(padding);
+            }
+            // Both ends of a cut are silent: fade out, skip the backlog, fade in.
+            if (cut && gain == 0)
+            {
+                Trim(padding);
+                ++Cuts;
+                cut = false;
+            }
+            if (!running || Level < frames + Reach)
             {
                 if (running) Reset();
                 Array.Clear(dst, 0, 2 * frames);
                 return;
             }
-            // Limit the correction to 0.2%. Low-pass the 10 ms WASAPI
+            // Limit the correction to 0.2%, 3 cents. Low-pass the 10 ms WASAPI
             // packet jitter before estimating clock drift from occupancy.
             double smoothing = Math.Min(1, frames / 24000.0);
             error += (Level + padding - Target - error) * smoothing;
-            double step = 1 + Math.Max(-0.002, Math.Min(0.002, error * 0.000002));
+            double step = 1 + Math.Max(-0.002, Math.Min(0.002, error * Bend));
             double to = Math.Max(0, Math.Min(100, volume)) / 100.0;
+            if (error > Excess) cut = true;
+            if (cut) to = 0;
             int left = 0, right = 0;
+            lock (kept)
             for (int i = 0; i < frames; ++i)
             {
                 double l = 0, r = 0;
@@ -112,6 +187,10 @@ namespace DSiMusic
                     l += w * data[at];
                     r += w * data[at + 1];
                 }
+                int slot = (written & (Kept - 1)) * 2;
+                kept[slot] = (short)Clamp(l);
+                kept[slot + 1] = (short)Clamp(r);
+                if (++written >= 1 << 30) written -= 1 << 29;
                 gain += Math.Max(-1.0 / 240, Math.Min(1.0 / 240, to - gain));
                 int a = Clamp(l * gain);
                 int b = Clamp(r * gain);

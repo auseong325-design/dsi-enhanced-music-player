@@ -21,7 +21,11 @@ typedef struct {
     catalog_phase_t phase;
     uint32_t revision;
     unsigned found, skipped, bytes;
+    unsigned unread;            // folders left out because of a read error
     bool resumed, cached_order;
+    bool partial;               // ran out of room, the first tracks are kept
+    bool automatic;             // not asked for by the user
+    bool quiet;                 // checks for changes behind a usable list
 } catalog_status_t;
 
 const catalog_status_t *catalog_status(void);
@@ -29,6 +33,9 @@ bool catalog_busy(void);
 void catalog_init(void);
 void catalog_free(void);
 bool catalog_start(const char *root); // Empty string for both mounted drives
+// Looks for new and removed files and probes only the new ones. A list that
+// is already right is left alone. Without a list this is a full scan.
+bool catalog_refresh(void);
 void catalog_cancel(void);
 bool catalog_step(void); // At most one entry, one file, or a bounded merge
 int catalog_count(void);

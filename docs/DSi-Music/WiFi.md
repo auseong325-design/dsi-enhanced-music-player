@@ -6,7 +6,7 @@
 
 ## 1. 처음 설치할 때
 
-1. 통합본 `DSi-Music-0.54.0-alpha.2.zip`의 `SD/` 안에 있는 `roms/`와 `_dsimusic/`를 카드 루트에 합칩니다. 카드 전용 `DSi-Music-0.54.0-alpha.2-SD.zip`을 받았다면 같은 두 폴더를 합칩니다. 0.53에서 갱신한다면 `roms/dsi_music.nds`를 바꾸고 새 테마 폴더 `folder`, `soda`, `orbit`을 추가합니다. 이전 판에서 등록한 카드와 PC는 같은 계정에서 그대로 연결합니다.
+1. 통합본 `DSi-Music-0.54.0-alpha.7.zip`의 `SD/` 안에 있는 `roms/`와 `_dsimusic/`를 카드 루트에 합칩니다. 카드 전용 `DSi-Music-0.54.0-alpha.7-SD.zip`을 받았다면 같은 두 폴더를 합칩니다. 0.53에서 갱신한다면 `roms/dsi_music.nds`를 바꾸고 새 테마 폴더 `folder`, `soda`, `orbit`, `ipod`, `itunes`, `classicamp`, `luna`, `diner`를 추가합니다. 이전 판에서 등록한 카드와 PC는 같은 계정에서 그대로 연결합니다.
 2. 처음 등록하는 PC에서는 `PC/DSi-Music.exe`를 열고 **연결(F5) → Wi-Fi 연결 → SD 등록 · 확인**에서 플레이어를 설치한 FAT32 이동식 카드의 루트를 선택합니다. DSpico라면 microSD를 리더에 꽂습니다. `RPI-RP2`는 DSpico의 부트로더 드라이브이므로 선택하거나 파일을 복사하지 않습니다.
 3. 등록 완료 후 안전하게 제거하고 DSi에 넣습니다. 플레이어는 자신을 실행한 저장 장치에서 설정과 테마를 읽습니다. 본체 SD의 홈브루 메뉴에서 실행하면 본체 SD(`sd:/`)를, 카트리지에서 실행하면 카트리지(`fat:/`)를 먼저 쓰고, 열 수 없을 때만 다른 쪽을 씁니다. 두 카드가 모두 있다면 플레이어를 실행하는 카드에 등록해야 합니다.
 
@@ -46,7 +46,7 @@ PC 앱과 본체는 함께 0.54로 갱신하는 것을 권장합니다. 0.54 PC 
 | DSi → PC | **받기**에서 폴더를 두 번 눌러 열고 파일을 선택합니다. 여러 파일은 Ctrl이나 Shift로 선택합니다. **선택 받기**를 누르면 기본적으로 사용자 폴더 아래 `Downloads/DSi Music/`에 저장합니다. **바꾸기**로 저장할 곳을 지정할 수 있습니다. |
 | PC에서 곡 선택 | **받기**에서 MP3 또는 FLAC 한 곡을 골라 **DSi에서 재생**을 누릅니다. 여러 곡은 **대기열 추가**를 사용합니다. 새로 보낸 곡도 선택할 수 있습니다. |
 | PC에서 조작 | DS형의 아래 화면이나 실용형의 **재생 기기**에서 **Wi-Fi**를 고릅니다. 현재 곡과 진행 시간을 보면서 이전·다음 곡, 재생·일시 정지, 앞뒤 10초, 음량, 음소거, 반복, 셔플을 조작합니다. 재생바와 음량 막대를 누르거나 끌면 0.54 본체는 그 위치와 음량으로 바로 옮기고, 0.53 본체는 10초·한 단계씩 따라갑니다. 소리는 DSi에서 납니다. |
-| 테마 맞추기 | [PC 도구](Desktop.md)의 **테마(F6)**에서 **DSi에 적용**을 누르거나 **DSi에서 가져오기**로 현재 본체 테마를 PC에도 씁니다. 0.52 Wi-Fi판은 테마 전환을 지원하지 않습니다. 새 테마 세 개를 본체에 적용하려면 먼저 본체를 0.54로 갱신하고 `_dsimusic/themes/`에 `folder`, `soda`, `orbit`을 복사합니다. |
+| 테마 맞추기 | [PC 도구](Desktop.md)의 **테마(F6)**에서 **DSi에 적용**을 누르거나 **DSi에서 가져오기**로 현재 본체 테마를 PC에도 씁니다. 0.52 Wi-Fi판은 테마 전환을 지원하지 않습니다. 새 테마를 본체에 적용하려면 먼저 본체를 0.54로 갱신하고 `_dsimusic/themes/`에 `folder`, `soda`, `orbit`, `ipod`, `itunes`, `classicamp`, `luna`, `diner`를 복사합니다. |
 | DSi에서 조작 | 연결 중 A로 재생·일시 정지, L/R로 이전·다음 곡을 선택합니다. 파일 전송 중에는 A 또는 X로 취소하고 B로 연결을 닫습니다. |
 
 - 공유되는 카드 폴더는 루트의 `music`, `photo`, `video`, `books`, `documents`, `inbox`입니다. 기존 하위 폴더도 열어 받을 수 있습니다. PC에서 보낼 때는 선택한 폴더 바로 아래에 새 파일을 만듭니다. 해당 폴더가 없으면 만듭니다. 자동 분류에서 모르는 확장자는 `inbox`로 갑니다.
@@ -75,11 +75,11 @@ Wi-Fi와 [DSpico USB 오디오](USB.md)는 함께 쓰지 않습니다. USB를 �
 
 카드의 `_dsimusic/wifi/`는 개인 등록 정보입니다. 타인과 공유하거나 다른 카드에 복제하지 마세요. Windows에서는 해당 계정으로 보호한 파일을 `%LOCALAPPDATA%\DSiMusic\WiFi\identity.bin`에 저장합니다. 카드가 분실되면 대기를 중지하세요. 등록을 교체하려면 대기를 끄고 도구를 종료한 후 기존 PC 등록 파일과 보유한 카드의 등록 폴더를 별도 안전한 위치로 옮겨 둡니다. 새로 등록하면 기존 등록을 공유하던 다른 카드도 다시 등록해야 합니다.
 
-0.54.0-alpha.2 알파판입니다. Windows와 가상 DSi(melonDS)의 연결에서는 무선 장치와 소켓을 시험용으로 대체했습니다. 암호화 연결, 파일 송수신 및 가상 카드 기록, 음악 제어와 재생바·음량 지정을 시험했습니다. 이 문서의 화면도 그 모의 실행에서 찍었습니다. 실제 DSi와 공유기의 인증, 무선 처리량, 런처별 동작, 무선 사용 중 터치 화면 깜빡임은 확인하지 않았습니다. 3DS에서도 DSi용 TWL 경로를 사용하며 별도 교차 시험은 하지 않았습니다.
+0.54.0-alpha.7 알파판입니다. Windows와 가상 DSi(melonDS)의 연결에서는 무선 장치와 소켓을 시험용으로 대체했습니다. 암호화 연결, 파일 송수신 및 가상 카드 기록, 음악 제어와 재생바·음량 지정을 시험했습니다. 이 문서의 화면도 그 모의 실행에서 찍었습니다. 실제 DSi와 공유기의 인증, 무선 처리량, 런처별 동작, 무선 사용 중 터치 화면 깜빡임은 확인하지 않았습니다. 3DS에서도 DSi용 TWL 경로를 사용하며 별도 교차 시험은 하지 않았습니다.
 
 ## English quick start
 
-1. Extract `DSi-Music-0.54.0-alpha.2.zip` and copy the contents of `SD/` to the player's card, or use the card-only `DSi-Music-0.54.0-alpha.2-SD.zip`. When updating from 0.53, replace the ROM and add the `folder`, `soda` and `orbit` theme folders. Open `PC/DSi-Music.exe` on Windows x64. Use **Connect → Wi-Fi link → Pair / check SD** with the FAT32 card root once. Never pick `RPI-RP2`, the DSpico bootloader. Keep your previous pairing if upgrading on the same Windows account. Eject the card safely and insert it in the console. Settings and pairing are read from the drive the player was launched from.
+1. Extract `DSi-Music-0.54.0-alpha.7.zip` and copy the contents of `SD/` to the player's card, or use the card-only `DSi-Music-0.54.0-alpha.7-SD.zip`. When updating from 0.53, replace the ROM and add the `folder`, `soda`, `orbit`, `ipod`, `itunes`, `classicamp`, `luna` and `diner` theme folders. Open `PC/DSi-Music.exe` on Windows x64. Use **Connect → Wi-Fi link → Pair / check SD** with the FAT32 card root once. Never pick `RPI-RP2`, the DSpico bootloader. Keep your previous pairing if upgrading on the same Windows account. Eject the card safely and insert it in the console. Settings and pairing are read from the drive the player was launched from.
 2. In DSi System Settings, use Internet → Connection Settings → Advanced Setup → an empty connection 4–6 → WPS push button. Use a 2.4 GHz WPA2-Personal AES network with DHCP. Connect the PC to the same private LAN.
 3. Choose the PC address and **Start listener**. Launch `roms/dsi_music.nds` in DSi (TWL) mode from a DSpico or a launcher such as TWiLight Menu++, then press **X → Y → A** in Files. During discovery, Y lets you enter the PC address manually. B disconnects.
 4. Use **Send** to upload and **Receive** to browse the six media folders. Select MP3 or FLAC to play or queue it on the DSi. Choose **Wi-Fi** as the **Playback source** to control playback. With a 0.54 player the seek bar and volume jump straight to the chosen value. A 0.53 player follows in 10-second and single volume steps. Transfers pause music and preserve existing files. Keep each file under 2 GiB. A or X cancels a transfer. Use **Skins** to apply the selected look independently on either device. Finish with **Stop listener**.

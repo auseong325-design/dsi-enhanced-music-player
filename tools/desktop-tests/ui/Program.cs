@@ -78,6 +78,22 @@ internal static class Program
                       $"Slider {slider.Key} {slider.Area} overlaps {other.Key} {other.Area} in {name}");
             }
         if (name != null) bmp.Save(Path.Combine(output, name + ".png"), ImageFormat.Png);
+        if(name is "matrix-76" or "folder-76")
+        {
+            void Crop(string part,RectangleF region)
+            {
+                var src=Rectangle.Round(new RectangleF(region.X*z,region.Y*z,region.Width*z,region.Height*z));
+                using var crop=new Bitmap(3*src.Width,3*src.Height);
+                using var g=Graphics.FromImage(crop);
+                g.PixelOffsetMode=System.Drawing.Drawing2D.PixelOffsetMode.Half;
+                g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+                g.DrawImage(bmp,new Rectangle(Point.Empty,crop.Size),src,GraphicsUnit.Pixel);
+                crop.Save(Path.Combine(output,name+"-"+part+".png"),ImageFormat.Png);
+            }
+            var deck=Read<RectangleF>("deck");
+            Crop("keys",new(deck.X+4,deck.Y+3,137,82));
+            Crop("tiles",RectangleF.Union(Hits.Single(h=>h.Key=="nav.Music").Area,Hits.Single(h=>h.Key=="nav.Themes").Area));
+        }
     }
     private static string RowText(object row, string field) => (string)row.GetType().GetProperty(field)!.GetValue(row)!;
 
@@ -118,6 +134,31 @@ internal static class Program
             Render(id + "-en");
             Click("lang");
         }
+        var themes = Read<ThemeBank>("bank");
+        Check(Prefs.Blur && themes.Skins.All(s => s.Cover.Size == new Size(96,96)), "DS art by default");
+        Click("blur");
+        using (var reopened = new StudioForm(link, settings, true))
+        {
+            var field=typeof(StudioForm).GetField("bank",Private)!;
+            Check(!((ThemeBank)field.GetValue(reopened)!).Blur, "Restart with blur disabled");
+        }
+        Check(!Preferences.Read(settings).Blur && themes.Skins.All(s => s.Cover.Size == new Size(384,384)), "Sharp shelf saved");
+        foreach (string id in skins)
+        {
+            Click("skin." + id);
+            Check(!themes.Current.Blur && themes.Current.Surface("top_now").Width == (id=="arcade" ? 256 : 512),
+                  "Sharp backdrop " + id);
+            Check(themes.Current.TransportFace(1,false).Width == (id=="arcade" ? 62 : 248), "Sharp play key " + id);
+            if (id is "lagoon" or "luna" or "classicamp" or "ipod")
+            {
+                typeof(StudioForm).GetField("messageUntil", Private)!.SetValue(ui, 0L);
+                SendMessage(ui.Handle, 0x2a3, 0, 0);
+                Render(id + "-sharp");
+            }
+        }
+        Click("blur");
+        Check(Preferences.Read(settings).Blur && themes.Skins.All(s => s.Cover.Width == 96), "Restore DS shelf");
+        Console.WriteLine($"PASS Blur ON/OFF, {skins.Length} skins, settings, backdrops, covers and keys");
         // Releasing the previous skin must bound native handle use during repeated previews.
         uint handles = GetGuiResources(Process.GetCurrentProcess().Handle, 0);
         for (int j = 0; j < 2; j++) foreach (var id in skins) Click("skin." + id);
@@ -310,15 +351,34 @@ internal static class Program
         File.WriteAllText(old, """{"Theme":"tape","Sound":false,"Motion":true,"Volume":40,"English":true,"LastPage":1,"Width":1200,"Height":700,"Unknown":5}""");
         var p = Preferences.Read(old);
         Check(p.Version == Preferences.Current && p.Theme == "tape" && !p.Sound && p.Volume == 40 && p.English &&
-              p.LastPage == Sheet.Send && p.Width == 1200 && p.Scale == 0 && !p.Library && p.LastFolder == "", "0.53 settings");
+              p.Blur && p.LastPage == Sheet.Send && p.Width == 1200 && p.Scale == 0 && !p.Library && p.LastFolder == "", "0.53 settings");
         File.WriteAllText(old, """{"Version":2,"Theme":"","Scale":133,"Library":true,"Width":-5,"Height":99999,"LastFolder":null}""");
         p = Preferences.Read(old);
         Check(p.Theme == "crystal" && p.Scale == 0 && p.Library && p.Width == 0 && p.Height == 0 && p.LastFolder == "", "Out of range values");
         File.WriteAllText(old, """{"Version":2,"Scale":125}""");
         Check(Preferences.Read(old).Scale == 125, "Valid scale");
+        Check(p.UsbAuto && p.UsbOutput == "", "Older settings listen on arrival, on the Windows output");
+        File.WriteAllText(old, """{"Version":2,"UsbAuto":false,"UsbOutput":null}""");
+        p = Preferences.Read(old);
+        Check(!p.UsbAuto && p.UsbOutput == "", "Listening on arrival turned off");
         File.WriteAllText(old, "{ broken");
         Check(Preferences.Read(old).Theme == "crystal", "Broken file");
         Console.WriteLine("PASS settings migration from 0.53, invalid values and broken files");
+    }
+
+    // A DSi that appears is played once, also after a stop, and again when it returns.
+    private static void UsbRules()
+    {
+        var dsi = new StudioForm.Arrival();
+        Check(!dsi.Check(null) && dsi.Check("a") && !dsi.Check("a") && !dsi.Check("a"), "One start per arrival");
+        Check(!dsi.Check(null) && dsi.Check("a") && dsi.Check("b") && !dsi.Check("b"), "Another arrival");
+        // Longer level bars get more blocks, never wider ones.
+        for (int w = 60; w <= 1400; w += 7)
+        {
+            float pitch = (w + 1.25f) / StudioForm.PeakBlocks(w);
+            Check(pitch is > 5.1f and < 6f, $"Level block pitch {pitch} at {w}");
+        }
+        Console.WriteLine("PASS USB arrival and level bar rules");
     }
 
     // Scale steps, Ctrl shortcuts, window growth, layout toggle and the remote sliders.
@@ -348,6 +408,9 @@ internal static class Program
         Key(Keys.Control | Keys.D0);
         Check(ui.ScalePercent == 0 && !ui.ScaleLimited && Preferences.Read(settings).Scale == 0, "Ctrl 0 = Auto");
         Check(Throws<ArgumentOutOfRangeException>(() => ui.SetScale(80)), "Unknown scale");
+        // Ctrl+0 reinstates the monitor minimum. Avoid a stale client rectangle
+        // when forcing this offscreen window below that minimum on high DPI.
+        ui.MinimumSize = Size.Empty;
         ui.ClientSize = new Size(1060, 660);
         Key(Keys.Control | Keys.L);
         Check(ui.LibraryLayout && Preferences.Read(settings).Library, "Library layout saved");
@@ -919,8 +982,87 @@ internal static class Program
         bool audio = real != null && songs.All(t => File.Exists(Path.Combine(real, t.File)));
         if (audio) folder = real!;
         else foreach (var t in songs) Tagged(Path.Combine(folder, t.File), t.Title, t.Artist, t.Album);
+        void Contact(string kind)
+        {
+            if (Environment.GetEnvironmentVariable("DSI_CONTACT") is not ("1" or "2")) return;
+            var original = Id;
+            var size = ui.ClientSize;
+            var scale = ui.ScalePercent;
+            if (!ui.LibraryLayout) Click("layout");
+            Call("Go", Sheet.Music);
+            ui.SetScale(0);
+            int n=Environment.GetEnvironmentVariable("DSI_CONTACT")=="2"?2:1;
+            ui.MinimumSize=Size.Empty;
+            ui.ClientSize=new Size(1060*n,660*n);
+            foreach (string id in skins)
+            {
+                Call("SelectSkin",Read<ThemeBank>("bank").Skins.Single(s=>s.Id==id),false);
+                Call("ShowFiles");
+                Idle();
+                Check(ui.Size==new Size(1060*n,660*n) && Read<float>("zoom")==n,"Contact scale "+ui.Size);
+                Render($"{id}-{kind}-{n}");
+                English($"{id}-{kind}-en-{n}");
+            }
+            if(kind=="empty" && n==2)
+            {
+                var bank=Read<ThemeBank>("bank");
+                var fonts=Read<Typefaces>("fonts");
+                using var sheet=new Bitmap(7*184,skins.Length*156);
+                using var grid=Graphics.FromImage(sheet);
+                grid.Clear(Color.FromArgb(36,36,36));
+                int row=0;
+                foreach(var skin in bank.Skins)
+                {
+                    Call("SelectSkin",skin,false);
+                    new Canvas(grid,skin,fonts,1,null,null,null).Text(skin.Id,new(12,row+40,164,76),Color.White,22);
+                    foreach(var panel in Enum.GetValues<Sheet>())
+                    {
+                        Call("Go",panel);
+                        using var b=new Bitmap(410,860);
+                        using var g=Graphics.FromImage(b);
+                        var c=new Canvas(g,skin,fonts,2,null,null,null);
+                        Call("DrawSidebar",c);
+                        var tile=c.Hits.Single(h=>h.Key=="nav."+panel).Area;
+                        int x=(int)Math.Round(tile.X*2),y=(int)Math.Round(tile.Y*2);
+                        grid.DrawImage(b,new Rectangle(184*(1+(int)panel),row,180,152),
+                                       new Rectangle(x,y,180,152),GraphicsUnit.Pixel);
+                    }
+                    row+=156;
+                }
+                sheet.Save(Path.Combine(output,"selection-102.png"),ImageFormat.Png);
+                Call("Go",Sheet.Music);
+                foreach(var panel in Enum.GetValues<Sheet>())
+                {
+                    Call("Go",panel);
+                    Idle();
+                    Render("panel-"+panel);
+                    English("panel-"+panel+"-en");
+                    if(panel==Sheet.Devices)
+                    {
+                        Click("device.usb");
+                        Render("panel-usb");
+                        English("panel-usb-en");
+                    }
+                }
+                Call("Go",Sheet.Music);
+                Render();
+                Click("layout");
+                Render("panel-DS");
+                Click("mini");
+                Render("panel-mini");
+                Click("mini");
+                Click("layout");
+            }
+            Call("SelectSkin",Read<ThemeBank>("bank").Skins.Single(s=>s.Id==original),false);
+            ui.SetScale(scale);
+            ui.ClientSize = size;
+            Call("ShowFiles");
+            Render();
+        }
+        Contact("empty");
         var scan = ui.ImportFolder(folder);
         WaitFor(() => scan.IsCompleted && !ui.TagsPending, "Capture tags");
+        Contact("songs");
         Check(Files.Items.Count == songs.Length && ui.TrackInfo(Path.Combine(folder, songs[2].File)) == (songs[2].Title, songs[2].Artist, songs[2].Album),
               "Capture songs " + Files.Items.Count);
         if (!ui.LibraryLayout) Click("layout");
@@ -973,6 +1115,122 @@ internal static class Program
         Idle();
         Render("library-view");
         English("library-view-en");
+        string prior = Id;
+        void Switch(string name)
+        {
+            Call("SelectSkin",Read<ThemeBank>("bank").Skins.Single(s=>s.Id==name),true);
+            Idle();
+            Render();
+        }
+        Switch("ipod");
+        Check(!ui.LibraryLayout && Active("wheel.center"),"Default click wheel layout");
+        Render("ipod-deck");
+        var bounds=Read<RectangleF>("deck");
+        float scale=Read<float>("zoom");
+        nint Wheel(int x,int y) => (int)((bounds.X+bounds.Width*x/256)*scale) |
+            ((int)((bounds.Y+6+bounds.Width*(192+y)/256)*scale)<<16);
+        void TurnWheel()
+        {
+            SendMessage(ui.Handle,0x201,1,Wheel(128,52));
+            SendMessage(ui.Handle,0x200,1,Wheel(168,68));
+            SendMessage(ui.Handle,0x202,0,Wheel(168,68));
+        }
+        double beforeWheel=ui.DisplayVolume;
+        TurnWheel();
+        Check(ui.DisplayVolume>beforeWheel && Read<Sheet>("page")==Sheet.Music,"Wheel adjusts volume without Menu");
+        Click("wheel.center");
+        Check(Read<bool>("podSeek"),"Wheel switches to seek");
+        if(audio)
+        {
+            double start=ui.DisplayProgress, volume=ui.DisplayVolume;
+            TurnWheel();
+            Check(ui.DisplayProgress>start+.03 && ui.DisplayVolume==volume && Read<bool>("playing"),
+                  "Wheel seeks without changing volume or pausing");
+        }
+        Click("go.list");
+        Render("ipod-menu");
+        Click("wheel.center");
+        TurnWheel();
+        Render("ipod-songs");
+        Check(Read<int>("podRow")==2 && ui.Browsing,"Turn to third song");
+        Click("go.list");
+        TurnWheel();
+        Click("wheel.center");
+        Check(Read<string[]>("podGroups").Length==4,"Wheel album groups");
+        Click("wheel.center");
+        Render("ipod-album");
+        Click("go.list");
+        Click("go.list");
+        Click("go.list");
+        Check(!ui.Browsing,"MENU returns from albums to Now Playing");
+        if(audio)
+        {
+            Click("go.list");
+            Click("wheel.center");
+            SendMessage(ui.Handle,0x201,1,Wheel(128,52));
+            SendMessage(ui.Handle,0x200,1,Wheel(150,56));
+            SendMessage(ui.Handle,0x202,0,Wheel(150,56));
+            Render();
+            Check(Read<int>("podRow")==1,"One detent to second track");
+            Click("wheel.center");
+            WaitFor(()=>Read<bool>("playing") && Read<string>("localTitle")==songs[1].Title,"Click wheel plays second song");
+            Check(!ui.Browsing && Files.SelectedIndex==1,"Selection follows wheel");
+            Files.ClearSelected();
+            Files.SelectedIndex=2;
+            Click("music.play");
+            WaitFor(()=>Read<bool>("playing") && Read<string>("localTitle")==songs[2].Title,"Restore third song");
+            Call("SeekLocal",.42);
+            WaitFor(()=>Read<object?>("coverRequest")==null,"Restore third cover");
+        }
+        foreach(string skinId in new[]{"classicamp","diner","luna"})
+        {
+            Switch(skinId);
+            if(ui.LibraryLayout) Click("layout");
+            if(skinId=="luna" && File.Exists(Path.Combine(AppContext.BaseDirectory,"LunaXP","bliss.jpg")))
+                Check(Luna.For(Read<ThemeBank>("bank").Skins.Single(s=>s.Id=="luna"))!=null,"Luna resources loaded");
+            Render(skinId+"-player");
+            Call("ToggleBlur");
+            WaitFor(()=>Read<object?>("coverRequest")==null,"Sharp player artwork");
+            Render(skinId+"-player-sharp");
+            Call("ToggleBlur");
+            WaitFor(()=>Read<object?>("coverRequest")==null,"Soft player artwork");
+            Click("layout");
+            Render(skinId+"-library");
+        }
+        Switch("itunes");
+        Check(ui.LibraryLayout && Active("view.list") && Active("albums"),"Cover Flow layout");
+        WaitFor(()=>Read<object?>("sleeveJob")==null,"Cover Flow thumbnails");
+        if(audio)
+        {
+            var cache=Read<Dictionary<string,Bitmap?>>("sleeves");
+            Check(cache.Count==4 && cache.Values.All(art=>art?.Width==192),"Four album thumbnails");
+            Call("ToggleBlur");
+            Render();
+            WaitFor(()=>Read<object?>("sleeveJob")==null,"Sharp Cover Flow");
+            Check(cache.Count==4 && cache.Values.All(art=>art?.Width==384),"Four sharp albums");
+            Render("itunes-flow-sharp");
+            Call("ToggleBlur");
+            Render();
+            WaitFor(()=>Read<object?>("sleeveJob")==null,"Restore Cover Flow");
+            Check(cache.Count==4 && cache.Values.All(art=>art?.Width==192),"Restore four thumbnails");
+        }
+        Click("album.1.1");
+        Check(Files.SelectedIndex==1,"Album navigation");
+        Idle();
+        Render("itunes-flow");
+        English("itunes-flow-en");
+        Click("view.list");
+        Check(!Active("albums"),"List view");
+        Click("view.flow");
+        Check(Active("albums"),"Restore Cover Flow");
+        Click("layout");
+        Check(!ui.LibraryLayout,"Alternate SilverMix DS deck");
+        Click("layout");
+        Switch(prior);
+        Check(ui.LibraryLayout,"Independent layout preference");
+        Files.ClearSelected();
+        Files.SelectedIndex=2;
+        Console.WriteLine("PASS Wheel wheel volume, seek, menu, songs, albums and back, SilverMix album navigation, list and layout switching");
         English("music-search-en", () =>
         {
             Call("SetMusicFilter", "night");
@@ -988,6 +1246,7 @@ internal static class Program
         Check(ui.MusicFilter == "" && Files.Items.Count == songs.Length, "Clear by click");
         if (audio)
         {
+            Features(ui);
             Check(Read<bool>("playing"), "Still playing after the captures");
             Click("transport.1");
         }
@@ -1039,6 +1298,13 @@ internal static class Program
             WaitFor(() => Read<object?>("coverRequest") == null, "Timed out decoding art");
             Check(Read<Bitmap?>("albumArt")?.Size == new Size(192, i == 0 ? 192 : 144),
                   $"Embedded {(i == 0 ? "JPEG" : "PNG")} thumbnail");
+            Call("ToggleBlur");
+            WaitFor(() => Read<object?>("coverRequest") == null, "Sharp embedded art");
+            Check(Read<Bitmap?>("albumArt")?.Size == (i == 0 ? new Size(384,384) : new Size(512,384)), "Source resolution");
+            Call("ToggleBlur");
+            WaitFor(() => Read<object?>("coverRequest") == null, "Restore embedded art");
+            Check(Read<Bitmap?>("albumArt")?.Width == 192 && player == Read<System.Windows.Media.MediaPlayer>("player")
+                  && Read<bool>("playing"), "Changing artwork must keep the player running");
             WaitFor(() => player.Position.TotalMilliseconds >= 80, "Position did not advance");
             Click("seek", fraction: .49f);
             WaitFor(() => player.Position.TotalSeconds >= 14, "Seek did not advance");
@@ -1053,6 +1319,13 @@ internal static class Program
         using (var tiny = new Bitmap(90, 135)) tiny.Save(side, ImageFormat.Png);
         using (var front = AlbumCover.Load(fake, null, default))
             Check(front?.Size == new Size(90, 135), "Folder art fallback");
+        using (var small = AlbumCover.Load(fake, null, default, true))
+            Check(small?.Size == new Size(90,135), "Do not upscale small originals");
+        using (var large = new Bitmap(1024, 768)) large.Save(side, ImageFormat.Png);
+        using (var sharp = AlbumCover.Load(fake, null, default, true))
+            Check(sharp?.Size == new Size(512,384), "Sharp folder art limit");
+        using (var soft = AlbumCover.Load(fake, null, default))
+            Check(soft?.Size == new Size(192,144), "Original folder art limit");
         File.WriteAllBytes(side, [137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]);
         using (var broken = AlbumCover.Load(fake, null, default)) Check(broken == null, "Truncated PNG fallback");
         File.Delete(side);
@@ -1080,6 +1353,226 @@ internal static class Program
         Console.WriteLine("PASS external converter to Wi-Fi send list including photo classification");
     }
 
+    private static void Lettering()
+    {
+        using var fonts=new Typefaces();
+        foreach(bool large in new[]{false,true})
+            foreach(char ch in "가힣한글ABC123あいう")
+                Check(fonts.Has(ch,large),"Missing UF12 glyph "+ch);
+        Check(!fonts.Has(0x1f3b5),"Expected supplementary fallback");
+        const string tiny="Wi-Fi USB DS형 DSi를 음량 012";
+        Check(fonts.Measure(tiny,12,true)==fonts.Measure(tiny,12,false),"12-dot native width");
+        Check(fonts.Measure("111",12,false)==fonts.Measure("888",12,false),"Tabular figures");
+        const string sample="여름の音楽 0123 A long song title 🎵";
+        string fit=fonts.Trim(sample,12,true,90);
+        Check(fit.EndsWith('…') && fonts.Measure(fit,12,true)<=90,"Ellipsis");
+        using var bank=new ThemeBank();
+        var keys=new HashSet<string>();
+        foreach(var skin in bank.Skins)
+        {
+            bank.Set(skin.Id);
+            // Repaint only the decorative foot in a sentinel colour. Even after
+            // scaling and filtering it must never reach the glyphs on press.
+            var key=skin.Navigation(true);
+            using var marked=(Bitmap)key.Clone();
+            using(var brush=Graphics.FromImage(marked))
+                brush.FillRectangle(Brushes.Magenta,0,key.Height-Skin.Foot,key.Width,Skin.Foot);
+            foreach(int height in new[]{60,76})
+            foreach(float scale in new[]{.75f,1f,1.5f,2f,3f})
+            {
+                Bitmap Paint(Bitmap image)
+                {
+                    var b=new Bitmap((int)(90*scale),(int)(height*scale));
+                    using var g=Graphics.FromImage(b);
+                    var c=new Canvas(g,skin,fonts,scale,null,null,null);
+                    c.Image(image,new(1,1,88,height-2),pixel:skin.Id=="arcade");
+                    return b;
+                }
+                using var clean=Paint(key);
+                using var test=Paint(marked);
+                int bottom=(int)Math.Round((height-20)*scale)+(int)Math.Ceiling(12*scale);
+                for(int y=(int)((height-21)*scale);y<bottom;y++)
+                    for(int x=0;x<test.Width;x++)
+                        if(clean.GetPixel(x,y)!=test.GetPixel(x,y))
+                            throw new InvalidOperationException($"Indicator under caption {skin.Id} {scale} {x} {y}");
+            }
+            using var stream=new MemoryStream();
+            foreach(var name in new[]{"btn4_off","btn4_on","tab_on","row_sel20"})
+                skin[name].Save(stream,ImageFormat.Png);
+            Check(keys.Add(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream.ToArray()))),"Duplicate controls "+skin.Id);
+        }
+        foreach(float scale in new[]{.75f,1f,1.5f,2f,3f})
+        {
+            using var b=new Bitmap((int)(360*scale),(int)(44*scale));
+            using(var g=Graphics.FromImage(b))
+            {
+                var c=new Canvas(g,bank.Current,fonts,scale,null,null,null);
+                c.Text(sample,new(0,0,320,20),Color.White,12);
+                c.Text("🎵",new(0,21,30,22),Color.White,16);
+            }
+            bool drawn=false;
+            for(int y=(int)(22*scale);y<b.Height;y++)
+                for(int x=0;x<b.Width;x++) drawn|=b.GetPixel(x,y).A>0;
+            Check(drawn,"Fallback raster "+scale);
+            b.Save(Path.Combine(output,$"type-{scale*100}.png"),ImageFormat.Png);
+        }
+        Console.WriteLine("PASS UF12 coverage, fallback, tabular digits, ellipsis, five scales and distinct theme controls");
+    }
+
+    private static void PixelTests()
+    {
+        using var bank=new ThemeBank();
+        using var fonts=new Typefaces();
+        foreach(var skin in bank.Skins)
+        {
+            bank.Set(skin.Id);
+            foreach(bool on in new[]{false,true})
+            {
+                string suffix=on?"_on":"_off";
+                foreach(var face in new[]{ skin.Navigation(on),skin.KeyFace("seg82"+suffix,137),
+                    skin["seg32"+suffix],skin["pill48"+suffix],skin["tab_on"],skin.TabFace(false,on),skin["row_sel20"],
+                    skin.TransportFace(0,on),skin.TransportFace(1,on),skin.TransportFace(2,on) })
+                {
+                    using var b=new Bitmap(face.Width,face.Height);
+                    using var g=Graphics.FromImage(b);
+                    g.Clear(Color.Magenta);
+                    g.DrawImageUnscaled(face,0,0);
+                    foreach(int x in new[]{0,b.Width-1})
+                    foreach(int y in new[]{0,b.Height-1})
+                    {
+                        var p=b.GetPixel(x,y);
+                        Check(p.R>245 && p.B>245 && p.G<10,$"Corner {skin.Id} {face.Size} {x} {y} {p}");
+                    }
+                }
+            }
+            foreach(float dpi in new[]{1f,1.25f,1.5f,1.75f,2f})
+            foreach(int zoom in StudioForm.ScaleSteps)
+            {
+                float scale=dpi*zoom/100;
+                int width=zoom%2==0?836:372;
+                Bitmap Paint(double value)
+                {
+                    var b=new Bitmap((int)((width+28)*scale),(int)(44*scale));
+                    using var g=Graphics.FromImage(b);
+                    g.Clear(Color.Magenta);
+                    var c=new Canvas(g,skin,fonts,scale,null,null,null);
+                    c.Slider("volume","",new(12,0,width,24),value,_=>{});
+                    c.Progress(new(12,28,width,10),value);
+                    return b;
+                }
+                using var low=Paint(.37);
+                using var high=Paint(.76);
+                using var full=Paint(1);
+                foreach(int y in new[]{(int)(12*scale),(int)(33*scale)})
+                for(int x=(int)(16*scale);x<(width*.76f-2)*scale;x+=3)
+                {
+                    var p=full.GetPixel(x,y);
+                    Check(p==high.GetPixel(x,y) && (x>=(width*.37f-2)*scale || p==low.GetPixel(x,y)),
+                          $"Pitch {skin.Id} {scale} {x},{y}");
+                }
+            }
+        }
+        Console.WriteLine("PASS key, tile and transport corners, fixed slider and progress pitch at 37/76/100%, all skins x 5 DPI x 6 zoom");
+    }
+
+    private static void Features(StudioForm ui)
+    {
+        void Set(string name,object? value)=>typeof(StudioForm).GetField(name,Private)!.SetValue(ui,value);
+        var bank=Read<ThemeBank>("bank");
+        var old=bank.Current;
+        int volume=Prefs.Volume;
+        var player=Read<System.Windows.Media.MediaPlayer>("player");
+        var meter=Read<SongSpectrum>("songMeter");
+        bool motion=Prefs.Motion;
+        Prefs.Motion=true;
+        WaitFor(()=>meter.Count>60 || meter.Finished,"Meter ready");
+        Console.WriteLine($"Spectrum frames {meter.Count} / {meter.Work.Status} {meter.Work.Exception}");
+        Check(meter.Count>60,"Missing decoded spectrum");
+        var song=SongLyrics.Parse("[00:00]잠든 거리\n[01:00]작은 불빛 하나\n[01:30]바다 위의 라디오\n[01:48]창가로 흐르는 노래\n[02:06]여름의 시작")!;
+        var title=Read<string>("localTitle");
+        Set("localTitle",new string('가',500));
+        Render("long-title");
+        Set("localTitle",title);
+        Click("clock"); Check(Prefs.Remaining,"Remaining time"); Click("clock");
+        Key(Keys.Control|Keys.Y);
+        Check(Active("lyric.empty"),"Missing lyrics");
+        Set("lyrics",song);
+        var overlay=typeof(StudioForm).GetNestedType("Overlay",BindingFlags.NonPublic)!;
+        foreach(bool line in new[]{true,false})
+        {
+            using var popup=(Form)Activator.CreateInstance(overlay,Private,null,[ui,line],null)!;
+            if(line) overlay.GetMethod("Lyric",Private)!.Invoke(popup,[song,97d]);
+            else overlay.GetMethod("Notice",Private)!.Invoke(popup,[280L]);
+            Check(!popup.Visible,"Overlay preview stole focus");
+            var surface=(Bitmap)overlay.GetField("surface",Private)!.GetValue(popup)!;
+            if(line) Check(surface.GetPixel(0,0).A==0,"Lyric transparency");
+            surface.Save(Path.Combine(output,line?"desk-line.png":"notice.png"),ImageFormat.Png);
+        }
+        Key(Keys.Control|Keys.Shift|Keys.Y);
+        Check(Prefs.DeskLyrics,"Desktop lyrics on");
+        Key(Keys.Control|Keys.Shift|Keys.Y);
+        var size=ui.ClientSize;
+        ui.ClientSize=new Size(2120,1320);
+        foreach(var skin in bank.Skins)
+        {
+            Call("SelectSkin",skin,false);
+            Prefs.Panel=0;
+            Call("Sample",meter,1d,1000L);
+            Check(Read<bool>("ready"),"Live display");
+            Render();
+            if(skin.Id is not ("matrix" or "folder" or "studio")) continue;
+            foreach(int level in new[]{37,76})
+            {
+                Prefs.Volume=level;
+                Set("hover","nav.Devices");
+                Render($"{skin.Id}-{level}");
+            }
+            Set("hover",null);
+            Click("display");
+            Call("Sample",meter,1d,1040L);
+            Render(skin.Id+"-wave");
+            Click("display");
+            Call("Sample",meter,1d,1080L);
+            Render(skin.Id+"-level");
+            Click("display"); Click("display");
+            Check(Prefs.Panel==0,"Panel cycle");
+        }
+        ui.ClientSize=size;
+        Check(Read<bool>("playing"),"Skin change preserves playback");
+        Call("SelectSkin",bank.Skins.Single(s=>s.Id=="folder"),false);
+        Call("Sample",meter,1d,1120L);
+        Click("layout");
+        Render("lyrics-ds");
+        Click("mini"); Render("lyrics-mini"); Click("mini");
+        Click("layout");
+        Click("lyric.1");
+        WaitFor(()=>player.Position.TotalSeconds>=107,"Lyric seek");
+        Set("lyrics",SongLyrics.Parse("봄날\n창가에서\n꽃잎 한 장"));
+        Render("plain");
+        Set("lyrics",song);
+        Key(Keys.Control|Keys.Y);
+        Call("SelectSkin",old,false);
+        Prefs.Volume=volume;
+        Prefs.Motion=motion;
+        Set("lyrics",null);
+        long now=Read<Stopwatch>("clock").ElapsedMilliseconds;
+        Set("sleepEnd",now+10000);
+        Call("ExtrasTick",now+5000);
+        Check(Math.Abs(player.Volume-volume*.005)<.001,"Sleep fade");
+        Call("ExtrasTick",now+10001);
+        Check(!Read<bool>("playing") && Read<long>("sleepEnd")==0 && Math.Abs(player.Volume-volume*.01)<.001,"Sleep pause");
+        long phase=Read<long>("motionTime");
+        Call("Tick");
+        Check(phase==Read<long>("motionTime"),"Paused motion");
+        Click("transport.1");
+        ui.WindowState=FormWindowState.Minimized;
+        Call("Tick");
+        Check(Read<long>("motionAt")==0,"Minimized motion");
+        ui.WindowState=FormWindowState.Normal;
+        Render();
+        Console.WriteLine("PASS player panel, lyrics, clocks, motion and sleep timer");
+    }
+
     [STAThread]
     public static int Main(string[] args)
     {
@@ -1087,7 +1580,8 @@ internal static class Program
         output = Directory.CreateDirectory(Path.GetFullPath(args[0])).FullName;
         string tmp = Directory.CreateTempSubdirectory("DSi-DesktopTests-").FullName;
         settings = Path.Combine(tmp, "prefs.json");
-        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        Application.SetHighDpiMode(Environment.GetEnvironmentVariable("DSI_CONTACT")=="1"
+            ? HighDpiMode.DpiUnaware : HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         try
@@ -1108,8 +1602,46 @@ internal static class Program
                 Console.WriteLine("PASS unified and legacy card recognition, bad registration isolation");
             }
             using (var bank = new ThemeBank()) skins = bank.Skins.Select(s => s.Id).ToArray();
+            Lettering();
+            if(Environment.GetEnvironmentVariable("DSI_BENCH")!="1") PixelTests();
             Migration(tmp);
+            UsbRules();
             using var link = new TestLink(@"C:\Music\DSi Inbox");
+            if (Environment.GetEnvironmentVariable("DSI_CONTACT") is "1" or "2")
+            {
+                Captures(link, tmp, null);
+                return 0;
+            }
+            if(Environment.GetEnvironmentVariable("DSI_FEATURES")=="1")
+            {
+                new Preferences {Library=true,LastPage=Sheet.Music}.Write(settings);
+                Captures(link,tmp,Path.GetFullPath(args[1]));
+                return 0;
+            }
+            if (Environment.GetEnvironmentVariable("DSI_BENCH")=="1")
+            {
+                using var ui=Open(link);
+                if(!ui.LibraryLayout) Click("layout");
+                Click("skin.matrix");
+                Click("nav.Music");
+                if(args.Length>1)
+                {
+                    Call("PlayLocal",Path.Combine(Path.GetFullPath(args[1]),"gallery","03 sea.mp3"));
+                    WaitFor(()=>Read<bool>("playing") && Read<object?>("coverRequest")==null,"Bench song");
+                    WaitFor(()=>Read<SongSpectrum>("songMeter").Finished,"Bench decode");
+                }
+                else typeof(StudioForm).GetField("playing",Private)!.SetValue(ui,true);
+                Prefs.Motion=true;
+                using var proc=Process.GetCurrentProcess();
+                var cpu=proc.TotalProcessorTime;
+                var watch=Stopwatch.StartNew();
+                var timer=Read<System.Windows.Forms.Timer>("timer");
+                timer.Start();
+                while(watch.ElapsedMilliseconds<6000) { Application.DoEvents(); Thread.Sleep(5); }
+                timer.Stop();
+                Console.WriteLine($"6s UI playback CPU {(proc.TotalProcessorTime-cpu).TotalMilliseconds} ms");
+                return 0;
+            }
             Gallery(link);
             Caption(link);
             Transfer(link, tmp, args.Length > 1 ? Path.GetFullPath(args[1]) : null);

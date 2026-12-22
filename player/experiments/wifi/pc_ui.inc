@@ -32,7 +32,7 @@ static void draw_usb(const app_model_t *m,const usb_view_t *u)
     const char *headline="",*line1="",*line2="",*line3="",*tip="";
     const char *a=NULL,*y=NULL,*b=TX("B 닫기","B Close");
     char stat[72];
-    bool speaker=u->kind==USB_KIND_SPEAKER;
+    bool speaker=u->kind==USB_KIND_SPEAKER,lit=false;
     stat[0]=0;
     switch (u->step)
     {
@@ -88,21 +88,24 @@ static void draw_usb(const app_model_t *m,const usb_view_t *u)
         b=NULL;
         break;
     case USB_STEP_FAULT:
-        headline=TX("USB 연결이 끊겼습니다","USB session lost");
+        headline=u->cause==USB_LOST_SPENT?TX("USB를 더 시작할 수 없습니다","No more USB starts"):
+                                          TX("USB 연결이 끊겼습니다","USB session lost");
         line1=u->cause==USB_LOST_BUSY?TX("본체 타이머가 사용 중입니다","A console timer is in use"):
               u->cause==USB_LOST_SLOT?TX("카트리지가 빠졌거나 꺼졌습니다","Cartridge removed or off"):
+              u->cause==USB_LOST_SPENT?TX("전원을 켠 뒤 3번 모두 썼습니다","All 3 starts since power-on used"):
               u->cause==USB_LOST_SILENT?TX("본체 응답이 없습니다","No reply from the console"):
                                         TX("카트리지가 응답하지 않았습니다","The cartridge did not answer");
         line2=u->cause==USB_LOST_BUSY?TX("B 해제 · Wi-Fi 뒤라면 앱 재실행","B Release. After Wi-Fi, relaunch"):
+              u->cause==USB_LOST_SPENT?TX("케이블을 뽑고 본체 전원을 껐다 켜기","Unplug, then power off and on"):
                                       TX("A 다시 시도 · B 해제","A Retry   /   B Release");
         tip=TX("해제 전에는 카트리지 파일을 쉽니다","Cart files rest until released");
-        a=TX("A 재시도","A Retry");
+        if (u->cause!=USB_LOST_SPENT) a=TX("A 재시도","A Retry");
         b=TX("B 해제","B Release");
         break;
     case USB_STEP_DEAD:
         headline=TX("카트리지가 응답하지 않습니다","The cartridge is silent");
-        line1=TX("A로 다시 확인할 수 있습니다","Press A to check again");
-        line2=TX("안 되면 전원을 껐다 켜세요","If it stays silent, power off and on");
+        line1=TX("USB 케이블을 먼저 뽑으세요","Unplug the USB cable first");
+        line2=TX("본체 전원을 껐다가 다시 켜세요","Then turn the console off and on");
         line3=TX("본체 SD 음악은 계속 됩니다","Internal SD music still plays");
         tip=TX("그때까지 카트리지 파일을 쉽니다","Cart files rest until then");
         a=TX("A 다시 확인","A Check again");
@@ -137,6 +140,8 @@ static void draw_usb(const app_model_t *m,const usb_view_t *u)
             snprintf(stat,sizeof(stat),TX("48 kHz · 16비트 · 끊김 %u","48 kHz   /   16 bit   /   gaps %u"),
                      (unsigned)u->errors);
             line1=stat;
+            if (!speaker) line2=u->quiet?TX("소리는 PC에서만 납니다","Only the PC plays"):
+                                         TX("본체와 PC에서 함께 재생","The console plays along");
             break;
         case USB_SLEEP:
             headline=TX("PC 절전 또는 케이블 분리","PC asleep or cable out");
@@ -172,6 +177,8 @@ static void draw_usb(const app_model_t *m,const usb_view_t *u)
             tip=u->ram?TX("상하 음량 · 좌우 10초","Up/down volume   /   Left/right 10 s"):
                        TX("상하 음량 · 좌우 10초 · L/R 곡","Volume   /   Seek 10 s   /   L/R skip");
             a=m->np.state==PS_PLAYING?TX("A 멈춤","A Pause"):TX("A 재생","A Play");
+            y=TX("Y 본체 소리","Y Console");
+            lit=!u->quiet;
         }
         break;
     }
@@ -184,7 +191,7 @@ static void draw_usb(const app_model_t *m,const usb_view_t *u)
     }
     text_center(BOT,FONT_12,5,136,246,m->locked?TX("버튼 잠금","Keys locked"):tip,T->sub);
     if (b) pref_button(5,164,76,false,b);
-    if (y) pref_button(89,164,76,false,y);
+    if (y) pref_button(89,164,76,lit,y);
     if (a) pref_button(173,164,78,true,a);
 }
 #endif

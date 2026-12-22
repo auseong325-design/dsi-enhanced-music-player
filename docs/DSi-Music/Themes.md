@@ -2,29 +2,55 @@
 
 [홈](../../README.md) · [조작법](Guide.md) · [설계도](../../BUILD.md#구성--components) · [검증](../../BUILD.md)
 
-[오프라인 테마 갤러리](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.2/Theme-Gallery.html)를 브라우저에서 열면 테마별 화면 여섯 가지, 움직임과 조작음, Windows 화면을 비교할 수 있다.
+[오프라인 테마 갤러리](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/Theme-Gallery.html)를 브라우저에서 열면 테마별 화면 여섯 가지, 움직임과 조작음, Windows 화면을 비교할 수 있다.
 
 재생 중 **START → X → A**를 누르면 첫 줄의 테마 선택창이 열린다. 방향키로 고른 뒤 A로 적용하거나 그림을 터치한다. B 또는 X는 취소다. 화면 탭의 테마 줄에서 좌우를 누르면 하나씩 바로 바꿀 수 있다.
 
-| 선택창 첫 쪽 | 선택창 둘째 쪽 |
-|---|---|
-| ![테마 선택창 첫 쪽](images/grid.png) | ![테마 선택창 둘째 쪽](images/grid2.png) |
+| 선택창 첫 쪽 | 선택창 둘째 쪽 | 선택창 셋째 쪽 |
+|---|---|---|
+| ![테마 선택창 첫 쪽](images/grid.png) | ![테마 선택창 둘째 쪽](images/grid2.png) | ![테마 선택창 셋째 쪽](images/grid3.png) |
 
 아래쪽 좌우 화살표를 터치하면 다른 쪽으로 이동한다. 커서를 옮기면 해당 테마의 표지와 색상, 이름과 번호가 위 화면에 표시된다. 기본 설정에서 재생을 멈추고 움직이면 각 테마의 이동음도 들린다. 하단의 테마 이름을 눌러 선택을 확정할 수도 있다.
 
-[테마별 자판 17종](Keyboard.md)에서 한글과 영문으로 곡을 찾거나 대기열 이름을 붙이는 화면을 볼 수 있다.
+[테마별 자판 22종](Keyboard.md)에서 한글과 영문으로 곡을 찾거나 대기열 이름을 붙이는 화면을 볼 수 있다.
 
 ## PC에서 테마 고르기
+
+Windows의 **F6 → 흐림**은 테마 22종 공통 설정이다. 켜면 본체 글꼴과 기존 그림으로 돌아간다. 끄면 원화에서 다시 만든 고해상도 표지와 Windows 글꼴을 쓴다. [흐림을 끈 같은 화면](images/pc-themes-sharp.png)에서 차이를 볼 수 있다. 설정 파일과 폴더의 `ipod`와 `itunes`는 각각 Wheel Classic과 SilverMix 7의 내부 식별자다.
 
 ![Windows에서 Lagoon CD를 선택한 모습](images/pc-themes.png)
 
 [Windows 앱](Desktop.md)에서 **F6**을 누르고 원하는 표지를 한 번 누른다. 창과 버튼의 모습이 바로 바뀌고 다음 실행에도 유지된다. 방향키로 선택해도 저장된다. 본체와 Wi-Fi로 연결한 뒤 **DSi에 적용**을 누르면 본체도 같은 테마로 바뀐다. 반대로 **DSi에서 가져오기**를 누르면 PC가 현재 본체의 테마를 따른다.
 
-17개 테마의 배경, 버튼, 표지와 조작음 68개가 양쪽에서 같은 원본을 쓴다. PC의 **실용형 보기**로 전환하면 곡 목록을 넓게 보고, **DS형 보기**를 누르면 본체처럼 위아래로 쌓인 두 화면이 창 왼쪽에 나타난다. **Ctrl+M**은 미니 플레이어를 켜고 끈다.
+22개 테마의 배경, 버튼, 표지와 조작음 88개가 양쪽에서 같은 원본을 쓴다. PC의 **실용형 보기**로 전환하면 곡 목록을 넓게 보고, **DS형 보기**를 누르면 본체처럼 위아래로 쌓인 두 화면이 창 왼쪽에 나타난다. **Ctrl+M**은 미니 플레이어를 켜고 끈다.
 
 ## 본체에서 보는 화면
 
 선택창은 설치 폴더 이름순이다. 아래는 시험곡을 melonDS에서 재생한 화면이다. 곡 파일에 앨범 사진이 있으면 해당 사진이 기본 표지를 대신한다.
+
+## 클릭 휠과 데스크톱 음악 보관함
+
+| Wheel Classic · `ipod` | SilverMix 7 · `itunes` |
+|---|---|
+| ![회색 터치 휠](images/ipod.png) | ![은색 재생 단추](images/itunes.png) |
+
+**alpha.2에서 갱신할 때** 본체 ROM과 PC 앱을 교체하고 `_dsimusic/themes/`에 `ipod`, `itunes`, `classicamp`, `luna`, `diner` 다섯 폴더를 추가합니다. 기존 설정과 음악은 보존하세요.
+
+재생 중 **MENU**를 누르면 위 화면에 Wheel 메뉴가 열립니다. 아래 휠을 돌려 항목을 고르고 가운데를 눌러 엽니다. **음악 → 모든 곡**에서 곡을 선택하거나 **재생 대기열**에서 재생 순서를 따라갈 수 있습니다. MENU로 한 단계씩 돌아갑니다. 파일 작업과 대기열 편집은 X 메뉴를 씁니다.
+
+| Wheel 홈 | 음악 보관함 | 재생 대기열 |
+|---|---|---|
+| ![홈](images/ipod-home.png) | ![음악](images/ipod-music.png) | ![대기열](images/ipod-queue.png) |
+
+**Wheel Classic**은 아래 화면에서 휠을 돌려 음량을 조절합니다. 가운데를 한 번 누르면 탐색 모드가 됩니다. 휠을 돌리고 펜을 떼면 표시한 초만큼 이동합니다. 가운데를 다시 누르면 음량으로 돌아갑니다. 위는 메뉴, 아래는 재생·일시 정지, 왼쪽과 오른쪽은 이전 곡과 다음 곡입니다.
+
+**SilverMix 7**은 Windows에서 F6으로 테마를 고른 뒤 F1을 누릅니다. 표지나 아래 막대로 앨범을 고르고 가운데 표지를 눌러 재생합니다. Ctrl+L로 보기 방식을 전환합니다.
+
+PC 화면은 [2006년 SilverMix 가이드의 Cover Flow](https://www.maccast.com/download/mc_itunes_guide.pdf#page=14)를 참고했다. 두 테마 모두 [직접 그린 그림](../../player/tools/pocket/west.py)과 DSi Music의 재생 기능을 쓴다.
+
+| Amp 98 · `classicamp` | Luna XP · `luna` | Diner 45 · `diner` |
+|---|---|---|
+| ![금빛 번개와 분석기](images/classicamp.png) | ![초록 언덕과 푸른 하늘](images/luna.png) | ![주크박스와 체크무늬](images/diner.png) |
 
 ## 폴더폰과 슬라이드폰의 조작부
 
@@ -127,7 +153,7 @@
 
 ## 설치와 복원
 
-- 테마마다 `_dsimusic/themes/<폴더명>/theme.ini`와 `theme.pak`이 한 쌍이다. 표준 설치본은 17쌍이다. 0.53에서 갱신할 때 새 테마 세 폴더도 복사한다. 음악 파일을 다른 카드에서 골라도 테마와 설정은 시작 시 정해진 기준 카드에 남는다.
+- 테마마다 `_dsimusic/themes/<폴더명>/theme.ini`와 `theme.pak`이 한 쌍이다. 표준 설치본은 22쌍이다. 0.53에서 갱신할 때 새 테마 폴더도 복사한다. 음악 파일을 다른 카드에서 골라도 테마와 설정은 시작 시 정해진 기준 카드에 남는다.
 - 저장된 `theme_id`가 유효하면 폴더 순서가 달라져도 같은 테마를 고른다. 설정이 없을 때 `_dsimusic/theme.txt`의 첫 유효 행을 참고하고, 없으면 Crystal 또는 첫 테마로 시작한다.
 - 한 쪽에 최대 9개씩, 전체 32개까지 표시한다. 사용자가 직접 고른 팩이 손상돼 교체에 실패하면 기존 화면을 유지한다. 설치된 팩이 없으면 내장 밝은 화면과 어두운 화면을 쓸 수 있다.
 - 제작 원본은 [목록](../../player/tools/themes.txt), [생성기](../../player/tools/make_theme.py), [테마 그림 코드](../../player/tools/pocket/__init__.py), [음색 합성기](../../player/tools/chimes.py)에 있다. 새 그림을 만들 때는 한글 글자가 놓이는 위치, 눌린 버튼, 15비트 색 변환 결과와 다른 화면까지 함께 확인한다.

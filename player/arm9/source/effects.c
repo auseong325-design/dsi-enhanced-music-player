@@ -68,6 +68,7 @@ static int cue_for(action_t action, int arg)
     case ACT_QUEUE_EDIT: case ACT_SLEEP_SET: case ACT_LIST_DENSITY: case ACT_BRIGHTNESS:
     case ACT_TOP_VIEW: case ACT_LIST_VIEW: case ACT_HEADROOM_SET: case ACT_REPLAYGAIN:
     case ACT_BLOCK: case ACT_ECONOMY: case ACT_IDLE: case ACT_EQ_ON: case ACT_EQ_PRESET_STEP:
+    case ACT_TONE_STEP:
         return APPLY;
     default:
         return SILENT; // drag updates, transport, locking and wake never chime

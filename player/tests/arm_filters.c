@@ -2,6 +2,7 @@
 // data. Record output, state and clipping. Keep the trace case small.
 #include "resampler.h"
 #include "eq.h"
+#include "tone.h"
 #include "analyzer.h"
 #include <stdlib.h>
 #include <unistd.h>
@@ -169,12 +170,37 @@ static int spectrum(int windows)
     return 0;
 }
 
+// One settled block of a sound mode, then the fade back to the plain signal.
+static int sound(unsigned mode, int channels)
+{
+    static tone_t tone;
+    uint32_t seed = 20081101u + mode;
+    tone_init(&tone);
+    tone_set(&tone, mode);
+    tone_reset(&tone);
+    for (int part = 0; part < 4; part++)
+    {
+        for (int i = 0; i < N * 2; i++)
+        {
+            seed = seed * 1664525u + 1013904223u;
+            raw[i] = (int32_t)seed >> (part == 1 ? 0 : 3);
+        }
+        if (part == 2) tone_set(&tone, TONE_OFF);
+        if (!part) cost_begin();
+        tone_process(&tone, raw, N, channels);
+        if (!part) cost_end();
+        if (emit(raw, sizeof(raw)) != sizeof(raw)) return 1;
+    }
+    return 0;
+}
+
 int main(void)
 {
 #ifdef PROFILE
     if (run(44100,16,2,0) || run(44100,16,1,0) || run(44100,16,2,1)
         || run(48000,24,2,0) || run(96000,24,2,0) || run(96000,24,2,1)
-        || run(44100,24,1,0) || run(44100,16,2,2) || run(44100,16,2,3) || spectrum(1))
+        || run(44100,24,1,0) || run(44100,16,2,2) || run(44100,16,2,3) || spectrum(1)
+        || sound(TONE_RADIO,2) || sound(TONE_TAPE,2) || sound(TONE_GAME,2) || sound(TONE_KARAOKE,2))
         return 1;
 #else
     if (spectrum(1024)) return 3;
@@ -184,7 +210,11 @@ int main(void)
                 for (int mode=0;mode<16;mode++)
                     if (run(src_tables[i].rate,bits,channels,mode)) return 1;
     for (int channels=1;channels<=2;channels++)
+    {
         if (rails(channels,false) || rails(channels,true)) return 2;
+        for (unsigned mode=TONE_RADIO;mode<TONE_COUNT;mode++)
+            if (sound(mode,channels)) return 4;
+    }
 #endif
     return 0;
 }

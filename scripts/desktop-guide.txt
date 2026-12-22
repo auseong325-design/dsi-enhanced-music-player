@@ -1,20 +1,29 @@
-DSi Music 0.54.0-alpha.2  /  개발 중인 알파판  /  Public alpha
+DSi Music 0.54.0-alpha.7  /  Windows 0.54.0-alpha.7  /  개발 중인 알파판  /  Public alpha
 Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.
 RPSL 1.0  /  Source.zip  /  LICENSE.txt  /  NOTICE.txt
 
 변환(F4)을 쓸 때만 Windows용 Python 3.12 x64를 설치하고 인터넷에 연결한 뒤 `PC/Install-Converter.cmd`를 한 번 실행하세요. 쓰기 가능한 폴더에서 PC 폴더 전체를 유지하세요. 공개판 본체는 Xvid·DivX 등 MPEG-4 Part 2 영상을 강제 재생으로도 열지 않습니다. F4나 다른 변환 프로그램으로 H.264 또는 MJPEG로 바꿔 넣으세요.
 For conversion (F4) only, install Python 3.12 x64 and run `PC/Install-Converter.cmd` once while online. Keep the PC folder together in a writable location. The public player does not open Xvid, DivX or other MPEG-4 Part 2 video, even with Force play. Convert it to H.264 or MJPEG with F4 or another converter first.
 
-DSi Music 0.54.0-alpha.2
+DSi Music 0.54.0-alpha.7
+
+Wheel Classic
+  본체는 MENU → 음악 → 모든 곡, PC는 DS형 보기의 MENU → 노래를 선택합니다.
+  휠을 돌려 고르고 가운데를 눌러 재생합니다. MENU를 누르면 한 단계 돌아갑니다.
+
+alpha.2에서 갱신하는 경우
+  ROM과 PC 앱을 교체하고 _dsimusic/themes/에 ipod, itunes, classicamp, luna, diner를 추가합니다.
+  재생 중 START → X → A로 Wheel Classic을 선택합니다. 휠로 음량을 조절하고 가운데를 눌러 탐색으로 전환합니다.
+  PC에서는 F6으로 SilverMix 7을 선택하고 F1에서 표지를 넘깁니다. 가운데 표지를 누르면 재생합니다.
 
 0.53에서 갱신하는 경우
   카드의 roms/dsi_music.nds를 백업한 뒤 SD/roms/dsi_music.nds로 교체합니다.
-  SD/_dsimusic/themes/의 새 폴더 folder, soda, orbit을 카드에 복사합니다.
+  SD/_dsimusic/themes/의 새 폴더 folder, soda, orbit, ipod, itunes, classicamp, luna, diner를 카드에 복사합니다.
   기존 설정, 보관함 기록, 음악과 _dsimusic/wifi/를 보존합니다. 같은 Windows 계정이면 재등록이 필요 없습니다.
   PC 앱도 함께 바꾸세요. 0.53 본체와도 연결되지만 재생바와 음량은 10초·한 단계씩 움직입니다.
 
 처음 설치하는 경우
-  SD 폴더 안의 roms와 _dsimusic을 카드 루트에 복사합니다. 테마 폴더는 17개입니다.
+  SD 폴더 안의 roms와 _dsimusic을 카드 루트에 복사합니다. 테마 폴더는 22개입니다.
   DSpico나 TWiLight Menu++ 등에서 DSi(TWL) 모드로 실행합니다. DS·DS Lite와 DS 모드에는 별도 DS Music 경량판(ds_music.nds)을 사용하세요.
   PC/DSi-Music.exe는 Windows x64 PC에서 사용합니다. 펌웨어를 쓸 필요가 없습니다.
   RPI-RP2 드라이브는 DSpico의 부트로더입니다. 아무것도 복사하지 마세요.
@@ -24,6 +33,7 @@ PC 도구
   Ctrl+L 실용형·DS형 전환    Ctrl+M 미니 모드    돋보기 메뉴에서 자동 또는 75~150% 배율
   재생바와 음량은 누르거나 끌어서 조절합니다. USB 실시간 입력은 음량만 바꿉니다.
   Ctrl+Shift+O 폴더 추가, Ctrl+F 검색, 열 제목으로 정렬, # 원래 순서, Ctrl+S M3U8 저장.
+  F6의 흐림은 22개 테마 공통입니다. ON은 본체 글꼴과 표지, OFF는 선명한 글꼴과 고해상도 그림입니다.
   F6에서 표지를 한 번 누르면 PC 테마가 바로 바뀌고 저장됩니다.
   Wi-Fi로 연결하면 DSi에 적용 또는 DSi에서 가져오기로 본체와 테마를 맞출 수 있습니다.
 
@@ -53,13 +63,22 @@ English quick start
 
 Back up your card. Copy the contents of SD/ to the card root and keep PC/DSi-Music.exe
 on a Windows x64 PC. When updating from 0.53, replace roms/dsi_music.nds and add the folder,
-soda and orbit theme folders. Keep your settings, library data and pairing. No firmware update is needed.
+soda, orbit, ipod, itunes, classicamp, luna and diner theme folders. Keep your settings, library data and pairing. No firmware update is needed.
 Launch the player in DSi (TWL) mode from a DSpico or a launcher such as TWiLight Menu++.
 For DS, DS Lite and DS mode use the separate DS Music download (ds_music.nds). The file list opens right away.
+
+On Wheel Classic use MENU, Music, All tracks on DSi or MENU, Songs on PC in DS view.
+Turn the wheel to highlight a song and press the center to play. MENU goes back.
+
+Upgrading from alpha.2? Replace the ROM and PC app and add ipod, itunes, classicamp, luna and diner
+under _dsimusic/themes/. During playback press START, X, A and choose Wheel Classic. Trace the wheel
+to adjust volume. Tap the center to switch to seeking. On PC select SilverMix 7 with F6, then press F1
+to browse albums and click the center cover to play.
 
 Open the PC program and click English. F1 through F6 open PC Music, Send, Receive,
 Convert, Connect and Skins. Ctrl+L switches between the library and DS views. Ctrl+M toggles
 the Mini player. Pick Auto or 75-150% zoom from the magnifier. Drag the seek bar and volume.
+Turn off Blur in F6 for sharper text and artwork. The setting persists across all 22 PC skins.
 One click on a cover in Skins applies and saves it on the PC. Update the PC app together with
 the player for precise Wi-Fi seeking and volume. A 0.53 player still connects, with stepped control.
 

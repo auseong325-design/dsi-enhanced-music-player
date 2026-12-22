@@ -35,6 +35,14 @@ void library_scroll(int top);
 library_result_t library_select(int pos);
 bool library_back(void); // true means leave the library
 bool library_step(void);
+// The library is on screen. The first time in a run, look for music without
+// being asked: a full scan when there is no list yet, else only for changes.
+void library_sync(void);
+void library_changed(void); // files were added or removed, check them again
+bool library_pause(void);   // stop an automatic check for now, false if busy
+bool library_scan(const char *root); // the user's own scan, or stop the one shown
+bool library_scanning(void); // a scan the user can see and stop
+bool library_filling(void);  // the first list is still being made
 const char *library_key(int idx);   // text a keycap commits, "" for commands
 library_result_t library_type(int key); // a keycap without moving the focus
 void library_focus(int key);

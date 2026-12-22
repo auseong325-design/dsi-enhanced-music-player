@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from .paint import Sheet, alpha, blend
-from . import era, handset
+from . import era, handset, west
 
 
 @dataclass(frozen=True)
@@ -31,7 +31,11 @@ class Style:
 
     @property
     def dark(self):
-        return self.id in ("metro", "ion", "studio", "orbit")
+        return self.id in ("metro", "ion", "studio", "orbit", "classicamp")
+
+    @property
+    def western(self):
+        return self.id in ("ipod", "classicamp", "itunes", "luna", "diner")
 
     @property
     def phone(self):
@@ -46,6 +50,11 @@ class Style:
 
     def palette(self):
         scope_bg, scope_bar, scope_peak = {
+            "classicamp": ("080b0b", "32ef4b", "ffb822"),
+            "ipod": ("f2f5fa", "308bdb", "14418a"),
+            "itunes": ("e4e8ce", "566447", "243222"),
+            "luna": ("00247a", "89e138", "ffffff"),
+            "diner": ("321826", "ff4460", "ffeb8c"),
             "lagoon": ("003547", "00f1ef", "caff3d"),
             "matrix": ("b7cf7f", "344f2c", "112b19"),
             "berry": ("381335", "ff7fb3", "fff1aa"),
@@ -71,6 +80,16 @@ class Style:
 
 
 STYLES = {t.id: t for t in (
+    Style("classicamp", "Amp 98", "Amp 98", "252535", "101017", "adff88", "94d5ab", "0a0a14",
+          "8bff37", "a9c0cd", "151827", "383851", "454961", "353653", "c6d2d9", "22233a"),
+    Style("ipod", "Wheel Classic", "Wheel", "fafafa", "ffffff", "101010", "333d4b", "92969a",
+          "145ca8", "2578ce", "ffffff", "f5f5f5", "c7cbd0", "657c94", "56a5e7", "666970"),
+    Style("itunes", "SilverMix 7", "Mix 7", "d5d5d5", "f9fbff", "222426", "42484f", "838589",
+          "245da8", "3975ca", "ffffff", "d5d7da", "c6ced9", "66696e", "edefef", "353535"),
+    Style("luna", "Luna XP", "Luna", "ece9d8", "fffef9", "112241", "224473", "1b4993",
+          "1458c6", "2265d1", "ffffff", "eae9e5", "bfcae1", "1459d5", "60b824", "ffffff"),
+    Style("diner", "Diner 45", "Diner", "f6e6c1", "fff7e5", "432127", "794036", "782032",
+          "ae1733", "b71634", "fffada", "f1d799", "d2ae8a", "aa162a", "fd3047", "fffaeb"),
     Style("folder", "Folder Sky", "Folder", "e3e5ff", "f8f7ff", "24214f", "4a467a", "67658e",
           "5746a3", "5041a5", "ffffff", "dfddf8", "c0bee2", "44387e", "9875f9", "ffffff"),
     Style("soda", "Soda Beach", "Soda", "dcfff6", "f6fffa", "053c4e", "175a67", "258c95",
@@ -101,7 +120,9 @@ STYLES = {t.id: t for t in (
 
 
 def key(t, w, h, on):
-    if t.phone:
+    if t.western:
+        return west.key(t, w, h, on)
+    elif t.phone:
         return handset.key(t, w, h, on)
     if t.early:
         return era.key(t, w, h, on)
@@ -141,7 +162,9 @@ def key(t, w, h, on):
 
 
 def tab(c, t, x, on):
-    if t.phone:
+    if t.western:
+        return west.tab(c, t, x, on)
+    elif t.phone:
         return handset.tab(c, t, x, on)
     if t.early:
         return era.tab(c, t, x, on)
@@ -177,7 +200,9 @@ def tab(c, t, x, on):
 
 
 def skip(c, t, x, direction, down):
-    if t.phone:
+    if t.western:
+        return west.skip(c, t, x, direction, down)
+    elif t.phone:
         return handset.skip(c, t, x, direction, down)
     if t.early:
         return era.skip(c, t, x, direction, down)
@@ -229,7 +254,9 @@ def skip(c, t, x, direction, down):
 
 
 def play(c, t, down):
-    if t.phone:
+    if t.western:
+        return west.play(c, t, down)
+    elif t.phone:
         return handset.play(c, t, down)
     if t.early:
         return era.play(c, t, down)

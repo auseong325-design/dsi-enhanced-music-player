@@ -10,7 +10,7 @@ namespace DSiMusic
     internal static class RingTests
     {
         const int Packet = 480;       // 10 ms at 48 kHz
-        const int Goal = 1440;        // render goal used by AudioLink
+        const int Goal = 1440;        // the longest render queue AudioLink uses
         const int Room = 16384 - 40;  // AudioRing Capacity - Taps
 
         internal static void Run()
@@ -23,6 +23,8 @@ namespace DSiMusic
             Overflow();
             Discontinuity();
             Underflow();
+            Backlog(480);
+            Backlog(144);
             // Occupancy is compared with the 0 ppm run, so the test does not
             // depend on how AudioRing chooses its target.
             double baseline = Drift(0, 1234, 0);
@@ -67,7 +69,7 @@ namespace DSiMusic
         // with the render endpoint holding a steady 960 frames.
         sealed class Lockstep
         {
-            internal readonly AudioRing Ring = new AudioRing();
+            internal readonly AudioRing Ring = new AudioRing(AudioRing.MaxTarget);
             internal readonly short[] In = new short[Packet * 2];
             internal readonly short[] Out = new short[Packet * 2];
             long frame;
@@ -95,14 +97,14 @@ namespace DSiMusic
 
         static void Arguments()
         {
-            var ring = new AudioRing();
+            var ring = new AudioRing(AudioRing.MaxTarget);
             var buf = new short[Packet * 2];
             Throws(delegate { ring.Push(buf, -1, false, false); }, "negative push");
             Throws(delegate { ring.Push(null, Packet, false, false); }, "null audible push");
             Throws(delegate { ring.Push(new short[10], Packet, false, false); }, "short source");
             Throws(delegate { ring.Push(null, Room + 1, true, false); }, "oversized push");
             Throws(delegate { ring.Pull(new short[10], Packet, 0, 100); }, "short destination");
-            Throws(delegate { ring.Pull(new short[6000], AudioRing.Prime - 40 + 1, 0, 100); }, "oversized pull");
+            Throws(delegate { ring.Pull(new short[6000], AudioRing.MaxPull + 1, 0, 100); }, "oversized pull");
             Throws(delegate { ring.Pull(buf, Packet, -1, 100); }, "negative padding");
             ring.Push(null, Packet, true, false);
             Expect(ring.Level == Packet, "silent push without buffer is accepted");
@@ -330,6 +332,42 @@ namespace DSiMusic
             Console.WriteLine("Underflow: ok");
         }
 
+        // The computer stalls for 100 ms and the source keeps writing. The
+        // queue must come back to its target soon and without a click.
+        static void Backlog(int block)
+        {
+            int goal = AudioRing.Goal(block, 2880), target = AudioRing.Need(Packet, goal);
+            var ring = new AudioRing(target);
+            var input = new short[Packet * 2];
+            var output = new short[block * 2];
+            Wave tone = Sine(9000, 997);
+            long pushed = 0, pulled = 0;
+            int previous = 0, step = 0, settled = -1, padding = goal - block;
+            while (pulled < 4 * AudioRing.Rate)
+            {
+                bool stalled = pulled >= AudioRing.Rate && pushed - pulled < target + 4800;
+                while (pushed - pulled < (stalled || pulled >= AudioRing.Rate ? target + 4800 : target))
+                {
+                    Fill(input, pushed, Packet, tone, tone);
+                    ring.Push(input, Packet, false, false);
+                    pushed += Packet;
+                }
+                ring.Pull(output, block, padding, 100);
+                pulled += block;
+                for (int k = 0; k < block; ++k)
+                {
+                    step = Math.Max(step, Math.Abs(output[2 * k] - previous));
+                    previous = output[2 * k];
+                }
+                if (pulled > AudioRing.Rate + block && settled < 0 && ring.Level + padding < target + 960) settled = (int)(pulled - AudioRing.Rate);
+            }
+            string tag = "backlog, blocks of " + block + ": ";
+            Expect(ring.Cuts == 1 && ring.Rebuffers == 0 && ring.Running, tag + "cuts " + ring.Cuts + ", rebuffers " + ring.Rebuffers);
+            Expect(settled > 0 && settled < AudioRing.Rate / 2, tag + "settled after " + settled);
+            Expect(step < 1300, tag + "click, sample step " + step);
+            Console.WriteLine(tag + "ok, back after " + settled * 1000 / AudioRing.Rate + " ms, max step " + step);
+        }
+
         // Event simulation of two free-running clocks. The source delivers
         // 480-frame packets at 48 kHz * (1 + ppm), with up to 6 ms of jitter
         // and occasional 12 ms bursts. The render device drains at exactly
@@ -338,7 +376,7 @@ namespace DSiMusic
         {
             const double Seconds = 150, Tail = 30;
             var rnd = new Random(seed);
-            var ring = new AudioRing();
+            var ring = new AudioRing(AudioRing.MaxTarget);
             var input = new short[Packet * 2];
             var output = new short[Goal * 2];
             Wave left = Sine(9000, 997), right = Sine(6000, 441);
@@ -406,9 +444,9 @@ namespace DSiMusic
             Expect(underruns == 0, tag + "render underruns " + underruns);
             // Keep at least one 10 ms packet of headroom above a pull.
             Expect(minLevel >= Packet, tag + "ring headroom too small, min level " + minLevel);
-            // Proportional control: 2e-6 per frame of error, so the steady
-            // offset against the 0 ppm run is ppm / 2 frames.
-            Expect(ppm == 0 || Math.Abs(mean - baseline - ppm / 2.0) < 150,
+            // Proportional control: 8e-6 per frame of error, so the steady
+            // offset against the 0 ppm run is ppm / 8 frames.
+            Expect(ppm == 0 || Math.Abs(mean - baseline - ppm / 8.0) < 100,
                    tag + "steady occupancy offset " + (mean - baseline).ToString("F0"));
             Expect(tailMax - tailMin < 1500, tag + "occupancy wanders " + tailMin + ".." + tailMax);
             // A 997 Hz, 9000-peak sine moves at most ~1175 per sample.

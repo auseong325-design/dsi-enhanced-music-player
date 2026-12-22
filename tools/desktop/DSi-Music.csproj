@@ -14,7 +14,7 @@
     <AssemblyName>DSi-Music</AssemblyName>
     <RootNamespace>DsiMusic.Desktop</RootNamespace>
     <Product>DSi Music</Product>
-    <Version>0.54.0-alpha.2</Version>
+    <Version>0.54.0-alpha.7</Version>
     <Deterministic>true</Deterministic>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ArtPack>$(MSBuildProjectDirectory)\obj\Art</ArtPack>
@@ -22,7 +22,10 @@
     <MusicRoot Condition="'$(MusicRoot)' == ''">$(MSBuildProjectDirectory)\..\..\artifacts\music</MusicRoot>
   </PropertyGroup>
   <ItemGroup>
+    <PocketArt Include="../../player/tools/pocket/*.py" />
     <Compile Include="*.cs" />
+    <EmbeddedResource Include="../../player/arm9/data/font12.bin" LogicalName="UF12.12" />
+    <EmbeddedResource Include="../../player/arm9/data/font16.bin" LogicalName="UF12.16" />
     <Using Include="System.IO" />
     <Compile Include="..\wifi\DeviceLink.cs;..\wifi\IDeviceLink.cs;..\wifi\Pairing.cs;..\wifi\Wire.cs" LinkBase="WiFi" />
     <ProjectReference Include="usb\Usb.csproj" />
@@ -32,7 +35,7 @@
     <InternalsVisibleTo Include="DesktopTests" />
   </ItemGroup>
   <Target Name="OriginalThemes" BeforeTargets="PrepareForBuild"
-          Inputs="../../scripts/desktop_assets.py;../../player/tools/chimes.py;../../player/tools/themes.txt;$(MusicRoot)\player-files.sha256"
+          Inputs="../../scripts/desktop_assets.py;../../player/tools/make_theme.py;@(PocketArt);../../player/tools/chimes.py;../../player/tools/themes.txt;$(MusicRoot)\player-files.sha256"
           Outputs="$(ArtPack)\packs.zip;$(ArtPack)\cover.ico">
     <Exec Command="python -X utf8 ../../scripts/desktop_assets.py &quot;$(ArtPack)&quot; --music &quot;$(MusicRoot)&quot;" />
   </Target>

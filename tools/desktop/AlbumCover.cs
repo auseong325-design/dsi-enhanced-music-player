@@ -8,7 +8,6 @@ namespace DsiMusic.Desktop;
 internal static class AlbumCover
 {
     internal const int Limit = 4 * 1024 * 1024;
-    private const int Edge = 192;
     private static readonly string[] Neighbors =
         ["cover.jpg", "folder.jpg", "front.jpg", "album.jpg", "cover.png", "folder.png", "front.png", "album.png",
          "cover.jpeg", "folder.jpeg"];
@@ -42,7 +41,7 @@ internal static class AlbumCover
         return -1;
     }
 
-    private static Bitmap? TryRead(string file, FileTags.Picture? part, CancellationToken stop)
+    private static Bitmap? TryRead(string file, FileTags.Picture? part, CancellationToken stop, int edge)
     {
         try
         {
@@ -69,12 +68,12 @@ internal static class AlbumCover
             BitmapSource source = decoder.Frames[0];
             int w = source.PixelWidth, h = source.PixelHeight;
             if (w is < 1 or > 8192 || h is < 1 or > 8192 || (long)w * h > 16_777_216) return null;
-            double scale = (double)Edge / Math.Max(w, h);
+            double scale = (double)edge / Math.Max(w, h);
             if (scale < 1) source = new TransformedBitmap(source, new System.Windows.Media.ScaleTransform(scale, scale));
             source = new FormatConvertedBitmap(source, System.Windows.Media.PixelFormats.Pbgra32, null, 0);
             w = source.PixelWidth;
             h = source.PixelHeight;
-            if (w is < 1 or > Edge || h is < 1 or > Edge) return null;
+            if (w < 1 || w > edge || h < 1 || h > edge) return null;
             stop.ThrowIfCancellationRequested();
             var thumbnail = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
             try
@@ -90,19 +89,20 @@ internal static class AlbumCover
             InvalidOperationException or NotSupportedException or FormatException or COMException) { return null; }
     }
 
-    internal static Bitmap? Load(string song, FileTags.Picture? part, CancellationToken stop)
+    internal static Bitmap? Load(string song, FileTags.Picture? part, CancellationToken stop, bool sharp = false)
     {
+        int edge = sharp ? 512 : 192;
         // Skipping quickly between songs must never spin up concurrent image decoders.
         slot.Wait(stop);
         try
         {
-            if (part != null && TryRead(song, part, stop) is { } embedded) return embedded;
+            if (part != null && TryRead(song, part, stop, edge) is { } embedded) return embedded;
             if (Path.GetDirectoryName(song) is not { Length: > 0 } dir) return null;
             foreach (var name in Neighbors)
             {
                 stop.ThrowIfCancellationRequested();
                 string candidate = Path.Combine(dir, name);
-                if (File.Exists(candidate) && TryRead(candidate, null, stop) is { } external) return external;
+                if (File.Exists(candidate) && TryRead(candidate, null, stop, edge) is { } external) return external;
             }
             return null;
         }

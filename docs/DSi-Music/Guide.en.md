@@ -2,18 +2,22 @@
 
 [한국어 사용법](Guide.md) · [Wi-Fi to PC](WiFi.md) · [DSpico USB audio](USB.md) · [Themes](Themes.md) · [Project home](../../README.en.md) · [Validation](../../BUILD.md)
 
-**0.54.0-alpha.2** is a public alpha. The same `roms/dsi_music.nds` plays music, connects to the Windows app over Wi-Fi and offers USB audio on a detected DSpico. The Windows x64 app is `PC/DSi-Music.exe`. Neither changes firmware.
+**0.54.0-alpha.7** is a public alpha. The same `roms/dsi_music.nds` plays music, connects to the Windows app over Wi-Fi and offers USB audio on a detected DSpico. The Windows x64 app is `PC/DSi-Music.exe`. Neither changes firmware.
 
 **Wi-Fi.** Use a 2.4 GHz WPA2-PSK (AES) network in DSi Advanced Setup slots 4–6. You can use WPS for enrollment. WEP and open networks are unsupported. Pair the card with the PC once. Start listening in the PC app and press **X → Y → A** in the handheld file list or player. The [Wi-Fi guide](WiFi.md) covers two-way file transfers and remote control. Update both ends for precise volume and seeking.
 
 **DSpico USB.** Open **X → Y → Y** whenever you need USB audio. The last **Y USB** option appears only when the player detects a DSpico. For DSi to PC, play a track first. The internal SD keeps its queue. Cartridge audio buffers and repeats one track up to 10 MiB if memory permits. Select the direction with ↑↓ and press **A**. Attach the USB data cable when prompted. Plug headphones into the PC. To finish, press **B** and wait for confirmation before unplugging. See the [USB guide](USB.md).
 
+## Wheel Classic
+
+Tap **MENU** during playback. Spin the wheel to highlight an item on the upper screen and press the center to open it. Choose **Music → All tracks** or **Up Next**, turn to a song and press the center to play. MENU goes back one level. Use X for file actions and queue editing.
+
 ## Start here
 
 Use DSi (TWL) mode with access to your files. Launching from the internal SD through TWiLight Menu++ or similar environments is experimental. USB is hidden without a detected DSpico. For DS mode, an original DS or DS Lite, use the separate [DS Music](DS.md#getting-started-on-a-ds-or-ds-lite) download. Compatibility with specific launchers still needs hardware tests.
 
-1. Back up your card. Extract the combined `DSi-Music-0.54.0-alpha.2.zip` on your PC. On a healthy FAT32 card, copy the contents of its `SD` folder to the root and keep the `PC` folder on your Windows x64 PC. The card-only `DSi-Music-0.54.0-alpha.2-SD.zip` has two top-level folders to copy, `roms/` and `_dsimusic/`. Keep the guides and license files on the PC. Keep the paths `roms/dsi_music.nds` and `_dsimusic/themes/` intact. Each of the 17 theme folders contains a `theme.ini` and a `theme.pak`. Keep your existing music, saves and settings.
-   If your card has all 14 previous packs, replace `roms/dsi_music.nds` and add `folder/`, `soda/` and `orbit/` under `_dsimusic/themes/`. Preserve your custom themes, `_dsimusic.cfg` and `_dsimusic/wifi/`. Existing pairing data can be reused.
+1. Back up your card. Extract the combined `DSi-Music-0.54.0-alpha.7.zip` on your PC. On a healthy FAT32 card, copy the contents of its `SD` folder to the root and keep the `PC` folder on your Windows x64 PC. The card-only `DSi-Music-0.54.0-alpha.7-SD.zip` has two top-level folders to copy, `roms/` and `_dsimusic/`. Keep the guides and license files on the PC. Keep the paths `roms/dsi_music.nds` and `_dsimusic/themes/` intact. Each of the 22 theme folders contains a `theme.ini` and a `theme.pak`. Keep your existing music, saves and settings.
+   If your card has all 14 previous packs, replace `roms/dsi_music.nds` and add `folder/`, `soda/`, `orbit/`, `ipod/`, `itunes/`, `classicamp/`, `luna/` and `diner/` under `_dsimusic/themes/`. Preserve your custom themes, `_dsimusic.cfg` and `_dsimusic/wifi/`. Existing pairing data can be reused.
 2. Put a few MP3 or FLAC files in a folder such as `Music`. Launch `roms/dsi_music.nds` in TWL mode. The player tries the internal SD (`sd:/`) first when the launcher sets it as the default. Otherwise it tries the cartridge (`fat:/`) first. If the first drive is unavailable, it tries the other one. Settings and themes stay on the first available drive. Choose **Device → Storage** to browse another one.
 3. **Switch to English** by pressing START, X, X, A on a fresh Korean setup. With the stylus, tap **설정 → 조작 → English**. The language row always shows both language names. Menus change immediately. Your song titles, paths and lyrics stay as written.
 4. Open a folder or track with A. On a later launch the player can return to the last track, paused. Press A to continue.
@@ -91,7 +95,7 @@ This candidate ships no separate sample pack. Try the reader and player with you
 
 - Click or drag the playhead or volume control. Both bars in the DS view are seekable. USB audio is live, with no seek position.
 - Import a folder with **Ctrl+Shift+O**, search tags with **Ctrl+F**, and click a column heading to sort. Load M3U or M3U8 playlists and save M3U8 with **Ctrl+S**. Send selected tracks with **Ctrl+Shift+S**.
-- **F6** shows 17 themes. One click or an arrow key applies the selection on Windows and saves it. Syncing a theme with a paired DSi is a separate action over Wi-Fi.
+- **F6** shows 22 themes. One click or an arrow key applies the selection on Windows and saves it. Syncing a theme with a paired DSi is a separate action over Wi-Fi.
 
 ![Windows library layout](images/pc-library-en.png)
 
@@ -105,7 +109,7 @@ When an external drive is missing, its tracks stay in the library and their size
 |---|---|---|
 | ![Stride playback](images/en-stride.png) | ![Ion Wave settings](images/en-ion-settings.png) | ![Prism Air lyrics](images/en-prism-lyrics.png) |
 
-These DSi images come from the standard ROM running in melonDS. To compare all 17 themes and their sounds, use **Display → Theme** on the DSi or **Skins** (F6) in `DSi-Music.exe`.
+These DSi images come from the standard ROM running in melonDS. To compare all 22 themes and their sounds, use **Display → Theme** on the DSi or **Skins** (F6) in `DSi-Music.exe`.
 
 ## Default controls
 
@@ -134,9 +138,9 @@ These DSi images come from the standard ROM running in melonDS. To compare all 1
 - **Input → Buttons** assigns the player controls. Select a key, then an action. `L +` and `R +` mean holding the shoulder button. X resets just the selected binding. B returns one level. START, SELECT and the settings controls stay fixed. Even if you switch every binding off, press START → X → X → Down → A to return to Buttons. Select a key and press X to reset it.
 - **Input → Lid lock** blocks all button input while the lid is closed. Opening it restores the previous manual lock state. Music continues.
 - **Sound → UI sounds** offers Off, Idle, Soft and On. Idle is the default and stays silent while music plays. Soft and On allow cues over music. Mute silences both. Use Off for uninterrupted listening and recording.
-- **Display → Motion** controls the small animations on the player and tabs. **Display → Saver** selects a clock or track details. Test previews it. The lower screen goes dark. The clock shows `--:--` if the system time is unavailable. Tap the screen or press A to return. The wake action is consumed.
+- **Display → Motion** controls the small animations on the player and tabs. **Display → Saver** offers Off, a clock or track details. With Off the saver never appears. Pressing **X** while the saver is showing also turns it off. Choose Clock or Track in the same row to bring it back. Test previews it. The lower screen goes dark. The clock shows `--:--` if the system time is unavailable. Tap the screen or press A to return. The wake action is consumed.
 - **Device → Screen off** turns both screens off after 15, 30, 60 or 120 seconds. With the saver enabled it starts after 7, 15, 30 or 30 seconds respectively. With Screen off disabled the saver starts after 30 seconds. **Power save** reduces redraws and optional cover work. **Sound → Sleep** pauses playback and turns off the screens after 15, 30 or 60 minutes.
-- **Sound → EQ** opens the ten-band equalizer. Tap a preset arrow or press X. Press A to toggle EQ, then use Left and Right to select a band and Up and Down to adjust. If boosting bass, try −3 dB headroom.
+- **Sound → EQ** opens the ten-band equalizer. Tap a preset arrow or press X. Press A to toggle EQ, then use Left and Right to select a band and Up and Down to adjust. If boosting bass, try −3 dB headroom. Press **Y** to step through the sound modes: Radio, Cassette, 8-bit, Karaoke and Off. They imitate older devices and work separately from the EQ. Karaoke lowers voices recorded in the center, so the result depends on the song. Mono tracks play unchanged.
 
 | Lid lock | Clock | Track saver |
 |---|---|---|
@@ -144,7 +148,7 @@ These DSi images come from the standard ROM running in melonDS. To compare all 1
 
 ## Music library
 
-Open **X → Library → Rescan all** to build the index. Press Y in the library to open the [touch keyboard](Keyboard.md). Type in English or Korean, including Korean initials. X switches between languages, Y deletes and L or R moves the cursor. Press START for all matches. Tap the star in the player to change a favorite.
+Open **X → Library**. The first time you open the library or the search, the player looks for music on the cartridge and the internal SD by itself. The count goes up as it works and your music keeps playing. In later runs it only checks for new and removed files. Choose **Rescan all** after editing tags in files that kept their names. Folders that cannot be read are skipped and counted on the top screen. Press Y in the library to open the [touch keyboard](Keyboard.md). Type in English or Korean, including Korean initials. X switches between languages, Y deletes and L or R moves the cursor. Press START for all matches. Tap the star in the player to change a favorite.
 
 Open **Queue → X → Save M3U8** to name the current play order. Enter a name and press START. Leave it blank for a numbered name. An existing playlist keeps its contents. Reopen your list in **Library → Playlists**.
 
@@ -154,4 +158,4 @@ Use a matching `.lrc` file for timed lyrics. The player reads supported embedded
 
 The player stores settings and the resume position in `_dsimusic.cfg` and its library, artwork cache, history, favorites and queue in `_dsimusic/`. Preserve both when moving to a different card. Keep your original folder layout. The optional **Read test** checks a selected file at four block sizes. **Save logs** in the diagnostics menu writes a rolling playback report to `_dsimusic/Play-0001.csv` or the next available number.
 
-Screenshots in this guide were taken in melonDS and on Windows, and some may show an earlier development build. The Wi-Fi and USB screens come from simulated devices, not from a physical DSi, access point or DSpico USB connection. Physical DSi audio quality, battery life and cartridge behavior still need on-device testing. Pictures, books, portrait reading and forced video have not yet been tested on a physical DSi. The combined 0.54.0-alpha.2 ROM, USB audio started from PC Link, individual launchers such as TWiLight Menu++ and the Wi-Fi link to a physical access point also still need on-device testing.
+Screenshots in this guide were taken in melonDS and on Windows, and some may show an earlier development build. The Wi-Fi and USB screens come from simulated devices, not from a physical DSi, access point or DSpico USB connection. Physical DSi audio quality, battery life and cartridge behavior still need on-device testing. Pictures, books, portrait reading and forced video have not yet been tested on a physical DSi. The combined 0.54.0-alpha.7 ROM, USB audio started from PC Link, individual launchers such as TWiLight Menu++ and the Wi-Fi link to a physical access point also still need on-device testing.
