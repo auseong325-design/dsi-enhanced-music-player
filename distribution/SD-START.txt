@@ -1,8 +1,8 @@
-DSi Music 0.54.0-alpha.7  /  개발 중인 알파판  /  Public alpha
+DSi Music 0.54.0-alpha.10  /  개발 중인 알파판  /  Public alpha
 Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.
 RPSL 1.0  /  Source.zip  /  LICENSE.txt  /  NOTICE.txt
 
-DSi Music 0.54.0-alpha.7  /  SD
+DSi Music 0.54.0-alpha.10  /  SD
 
 처음 설치하는 분
   1. PC에 카드 내용을 백업합니다.

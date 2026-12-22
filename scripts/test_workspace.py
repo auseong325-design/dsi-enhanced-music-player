@@ -87,6 +87,7 @@ class LocalArtifacts(unittest.TestCase):
             self.assertTrue(set(ws.player_documents(self.root)) <= set(z.namelist()))
             self.assertIn("PC/Install-Converter.cmd", z.namelist())
             self.assertIn("PC/Converter/prepare_media.py", z.namelist())
+            self.assertIn("PC/Converter/to_dpg.py", z.namelist())
             self.assertFalse(any("xvid/" in n or "ffmpeg" in n.lower() or ".venv" in n for n in z.namelist()))
             self.assertEqual([n for n in z.namelist() if n.endswith(".nds")], ["SD/roms/dsi_music.nds"])
             self.assertCountEqual([n for n in z.namelist() if n.startswith("SD/")],

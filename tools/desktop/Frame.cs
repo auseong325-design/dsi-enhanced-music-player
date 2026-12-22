@@ -5,6 +5,10 @@ namespace DsiMusic.Desktop;
 
 internal sealed partial class StudioForm
 {
+    private static readonly string BuildLabel =
+        (System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(
+            typeof(StudioForm).Assembly)?.InformationalVersion ?? "DSi Music").Split('+')[0].Replace("-alpha.", " α");
+
     private RectangleF Body => LibraryLayout ? In(work, 2) : R(work.X + 2, work.Y + 41, work.Width - 4, work.Height - 43);
 
     private void DrawFrame(Canvas c)
@@ -121,7 +125,7 @@ internal sealed partial class StudioForm
                     R(width - 217, y + 1, 100, 25), s.Ink, 12, true);
             c.Hit("go.pair", T("연결 설정", "Connection setup"), R(width - 217, y + 1, 100, 25), () => DevicePage(false));
         }
-        c.Right("0.54 α7", R(width - 111, y + 1, 91, 25), s.Subtle, 11, true, "Tahoma");
+        c.Right(BuildLabel, R(width - 111, y + 1, 91, 25), s.Subtle, 11, true, "Tahoma");
         for (int i = 0; i < 3; i++) c.Line(width - 6 - i * 4, height - 4, width - 4, height - 6 - i * 4, s.Edge);
     }
 }

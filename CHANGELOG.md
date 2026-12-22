@@ -1,10 +1,86 @@
-# DS Music 0.54.0-alpha.10
+# DS Music · DSi Music · Windows 0.54.0-alpha.10
 
-## DS · DS Lite / NTR
+## DS · DS Lite · DSi · Windows x64
 
-**[DS Music alpha.10 다운로드](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.10/DS-Music-0.54.0-alpha.10-NTR.zip)** · [한글 사용법 / English guide](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.54.0-alpha.10/docs/DSi-Music/DS.md) · [DSi / Windows alpha.7](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.7)
+**기기에 맞는 파일 하나를 받으세요. / Choose your download.**
 
-이번 업데이트는 DS·DS Lite와 DS 모드용입니다. 카드 백업 후 ZIP의 `roms/ds_music.nds`를 교체하세요. 테마 18개를 더 쓰려면 `_dsmusic/skins/`만 카드 최상위의 같은 경로에 합치세요. 설정과 즐겨찾기는 그대로 두세요. DLDI 지원 런처가 필요합니다.
+| 기기 / Device | 다운로드 / Download |
+|---|---|
+| DSi + Windows x64 | [DSi-Music-0.54.0-alpha.10.zip](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.10/DSi-Music-0.54.0-alpha.10.zip) |
+| DSi 카드 전용 / SD only | [DSi-Music-0.54.0-alpha.10-SD.zip](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.10/DSi-Music-0.54.0-alpha.10-SD.zip) |
+| DS · DS Lite · DS mode | [DS-Music-0.54.0-alpha.10-NTR.zip](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.10/DS-Music-0.54.0-alpha.10-NTR.zip) |
+
+[테마 22종 오프라인 갤러리 / Theme gallery](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.10/Theme-Gallery.html) · [DSi 설명서](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.54.0-alpha.10/docs/DSi-Music/Guide.md) · [English guide](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.54.0-alpha.10/docs/DSi-Music/Guide.en.md) · [DS / Lite](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.54.0-alpha.10/docs/DSi-Music/DS.md)
+
+먼저 카드를 백업하세요. 통합 ZIP은 SD 폴더 안의 roms와 _dsimusic를 카드 루트에 합치고 PC 폴더는 Windows에 둡니다. 기존 설정과 음악, 직접 만든 테마는 보존하세요. 이미 이번 게시물에서 DS용 alpha.10을 받았다면 NDS 실행 파일은 그대로 사용하셔도 됩니다.
+
+## 무엇이 달라졌나요? · alpha.7 → alpha.10
+
+DSi에서 같은 검색어 ‘여름’을 선택한 화면입니다. 곡을 고르면 테마의 표지와 가수 정보가 보이고 아래 화면에 곡 목록이 남습니다. 화면 설정에는 보호기 선택 화살표와 미리 보기를 배치했습니다. DS판은 기존의 파일 목록 위주 화면에 앨범 표지와 곡 정보를 더했습니다.
+
+| DSi · alpha.7 | DSi · alpha.10 |
+|:---:|:---:|
+| ![DSi · alpha.7](docs/DSi-Music/images/a7-keys-result-ko.png) | ![DSi · alpha.10](docs/DSi-Music/images/keys-result-ko.png) |
+
+| 화면 설정 · alpha.7 | 화면 설정 · alpha.10 |
+|:---:|:---:|
+| ![화면 설정 · alpha.7](docs/DSi-Music/images/a7-lagoon-settings.png) | ![화면 설정 · alpha.10](docs/DSi-Music/images/lagoon-settings.png) |
+
+| 버튼 지정 · alpha.7 | 버튼 지정 · alpha.10 |
+|:---:|:---:|
+| ![버튼 지정 이전](docs/DSi-Music/images/a7-actions-ko.png) | ![버튼 지정 이후](docs/DSi-Music/images/actions-ko.png) |
+
+| DS Lite · alpha.7 | DS Lite · alpha.10 |
+|:---:|:---:|
+| ![DS Lite · alpha.7](docs/DSi-Music/images/a7-ds-aqua.png) | ![DS Lite · alpha.10](docs/DSi-Music/images/ds-lagoon.png) |
+
+*본체 화면은 가상 카드로 실행한 melonDS 캡처입니다. DS판은 각 버전의 시험곡이 다릅니다. / Emulator captures. DS examples use different test tracks.*
+
+## DSi · 보관함과 검색
+
+- 테마별 색상과 그림, 글자 배치를 검색 결과와 보관함에 적용했습니다. 가수·앨범·장르, 즐겨찾기와 최근 재생을 탐색할 때 위 화면이 선택한 항목에 맞춰 바뀝니다.
+- 두벌식과 초성으로 곡을 찾고, 결과 목록과 선택한 곡의 정보를 오갈 수 있습니다. 재생목록 이름을 입력할 때 저장할 곡을 미리 보여 줍니다.
+- 테마 선택, 버튼 지정, 조작 설정과 재생 메뉴의 선택 표시를 다듬었습니다.
+
+| Luna XP · 검색 | Matrix MD · 초성 | Amp 98 · 곡 정보 |
+|:---:|:---:|:---:|
+| ![Luna XP · 검색](docs/DSi-Music/images/a10-luna.png) | ![Matrix MD · 초성](docs/DSi-Music/images/a10-matrix.png) | ![Amp 98 · 곡 정보](docs/DSi-Music/images/a10-classicamp.png) |
+
+| Tape Deck · 보관함 | 목록 이름 입력 | 저장한 목록 |
+|:---:|:---:|:---:|
+| ![Tape Deck · 보관함](docs/DSi-Music/images/a10-tape.png) | ![목록 이름 입력](docs/DSi-Music/images/save-ko.png) | ![저장한 목록](docs/DSi-Music/images/library-saved.png) |
+
+### 네 가지 새 화면 보호기 / Four new screen savers
+
+설정 → 화면 → 화면 보호기에서 선택하고 미리 볼 수 있습니다. 기존 시계와 곡 정보도 유지했습니다.
+
+| 바늘시계 / Analog | 턴테이블 / Vinyl |
+|:---:|:---:|
+| ![바늘시계 / Analog](docs/DSi-Music/images/saver-analog.png) | ![턴테이블 / Vinyl](docs/DSi-Music/images/saver-vinyl.png) |
+
+| 호숫가 / Night | 카세트 / Cassette |
+|:---:|:---:|
+| ![호숫가 / Night](docs/DSi-Music/images/saver-night.png) | ![카세트 / Cassette](docs/DSi-Music/images/saver-cassette.png) |
+
+## Windows x64
+
+DSi alpha.10과 같은 테마 묶음으로 Windows 앱을 다시 빌드했습니다. 상태 표시줄에 이전 버전이 남아 있던 문제를 고쳤습니다. 음악 감상과 변환, Wi-Fi 전송, DSpico USB 오디오를 한 앱에서 사용하세요. 카드에 직접 넣을 DS용 영상은 별도 도구로 만들 수 있습니다. Python 3과 FFmpeg·ffprobe 설치 후 PC 폴더에서 실행하세요.
+
+`python Converter/to_dpg.py input.mp4 output.dpg`
+
+아래는 **같은 alpha.10**에서 F6 → 흐림을 바꾼 화면입니다. / Same Windows build, two blur settings.
+
+| 흐림 켬 / Blur on | 흐림 끔 / Blur off |
+|:---:|:---:|
+| ![흐림 켬 / Blur on](docs/DSi-Music/images/a10-pc-soft.png) | ![흐림 끔 / Blur off](docs/DSi-Music/images/a10-pc-sharp.png) |
+
+## DS · DS Lite
+
+| 한글 검색 | 스펙트럼 | 책갈피 |
+|:---:|:---:|:---:|
+| ![한글 검색](docs/DSi-Music/images/ds-search.png) | ![스펙트럼](docs/DSi-Music/images/ds-scope.png) | ![책갈피](docs/DSi-Music/images/ds-mark.png) |
+
+카드 백업 후 ZIP의 `roms/ds_music.nds`를 교체하세요. 테마 18개를 더 쓰려면 `_dsmusic/skins/`만 카드 최상위의 같은 경로에 합치세요. 설정과 즐겨찾기는 그대로 두세요. DLDI 지원 런처가 필요합니다.
 
 ### 공개 alpha.7 이후 변경 사항
 
@@ -21,7 +97,11 @@ melonDS의 DS 모드에서 120개 판정과 덮개 시험을 통과했습니다.
 
 ### English · Changes since public alpha.7
 
-This release updates DS and DS Lite only. Back up your card, replace `roms/ds_music.nds` and merge the optional `_dsmusic/skins/` folder at the card root. Keep your settings and favorites. A DLDI-capable launcher is required. DSi and Windows users should keep alpha.7.
+This update covers DS, DS Lite, DSi and Windows x64. Back up your card. For the combined package merge the contents of SD into the card root and keep PC on Windows. Existing NTR alpha.10 users can keep their ROM.
+
+- DSi search, library, playlist naming, button settings and playback menus now use the selected theme. Preview the analog clock, turntable, lakeside night and cassette in Display settings.
+- The Windows companion was rebuilt with the matching theme set. The status bar now reads the version from the application. The package also includes a separate Python/FFmpeg converter for DS movies. The two desktop shots compare the existing blur option.
+- DS and DS Lite use the NTR ZIP. Keep settings and favorites, replace `roms/ds_music.nds` and merge `_dsmusic/skins/` at the card root. A DLDI-compatible launcher is required.
 
 - Four built-in themes and 18 optional skins, 96×96 cover art, timed LRC lyrics, PCM WAV, M3U/M3U8 and sleep timers.
 - Search file names in the current list with SELECT + Up. The touch keyboard accepts Korean initials, Hangul and Latin letters.

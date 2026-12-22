@@ -98,7 +98,7 @@ int main(int argc, char **argv)
 {
     static const char source_notice[] =
         "Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved. "
-        "RPSL 1.0 source: Source.zip in DSi Music 0.54.0-alpha.7, see LICENSE.txt";
+        "RPSL 1.0 source: Source.zip in DSi Music " APP_VERSION ", see LICENSE.txt";
     __asm__ volatile ("" : : "r"(source_notice));
     (void)argc;
     (void)argv;

@@ -1,8 +1,5 @@
-> **0.54.0-alpha.7 · 개발 중인 알파판 / Public alpha**
+> **DSi Music 0.54.0-alpha.10 · 공개 알파 / Public alpha**
 > Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.
->
-> 본체 소스와 수정 내역은 같은 릴리스의 `Source.zip`에 있습니다.
-> Handheld source and modifications are in `Source.zip` under RPSL 1.0. See `NOTICE.txt` and the license text.
 
 변환(F4)을 쓸 때만 Windows용 Python 3.12 x64를 설치하고 인터넷에 연결한 뒤 `PC/Install-Converter.cmd`를 한 번 실행하세요. 쓰기 가능한 폴더에서 PC 폴더 전체를 유지하세요. 공개판 본체는 Xvid·DivX 등 MPEG-4 Part 2 영상을 강제 재생으로도 열지 않습니다. PC의 변환(F4)이나 다른 변환 프로그램으로 H.264 또는 MJPEG로 바꿔 넣으세요.
 
@@ -18,9 +15,9 @@ DSi Music은 Nintendo DSi에서 MP3와 FLAC을 듣는 플레이어입니다. DSi
 |---|---|---|
 | DSpico에서 DSi(TWL) 모드로 실행 | 사용 가능 | PC 연결 메뉴에서 선택 |
 | TWiLight Menu++ 등에서 DSi 모드로 실행 | 시험 지원. TWL 모드로 저장 장치에 접근할 수 있어야 합니다. | DSpico DLDI가 확인될 때만 표시 |
-| DS·DS Lite 또는 DS 모드 | 별도 `ds_music.nds`로 MP3·FLAC 재생 | 미지원 |
+| DS·DS Lite 또는 DS 모드 | 별도 `ds_music.nds`로 MP3·FLAC·WAV 및 레트로 음악 재생 | 미지원 |
 
-DS·DS Lite는 같은 릴리스의 **DS-Music-0.54.0-alpha.7-NTR.zip**을 받으세요. 아래의 설치 절차는 **DSi판** 기준입니다.
+DS·DS Lite는 같은 릴리스의 **DS-Music-0.54.0-alpha.10-NTR.zip**을 받으세요. 아래의 설치 절차는 **DSi판** 기준입니다.
 
 `dsi_music.nds`를 DS 모드로 열면 `DS / DS Lite or DS mode. Run this in DSi (TWL) mode.`가 표시되고 멈춥니다. 런처를 DSi 모드로 바꿔 다시 실행하세요.
 
@@ -28,8 +25,8 @@ DS·DS Lite는 같은 릴리스의 **DS-Music-0.54.0-alpha.7-NTR.zip**을 받으
 
 | 파일 | 들어 있는 것 | 이런 분께 |
 |---|---|---|
-| `DSi-Music-0.54.0-alpha.7.zip` | `SD/`(카드에 넣을 파일)와 `PC/`(Windows 프로그램) | 처음 쓰거나 PC 프로그램도 함께 쓰려는 분 |
-| `DSi-Music-0.54.0-alpha.7-SD.zip` | 최상위의 `roms/`와 `_dsimusic/`, 설명서와 고지문 | 카드만 갱신하려는 분 |
+| `DSi-Music-0.54.0-alpha.10.zip` | `SD/`(카드에 넣을 파일)와 `PC/`(Windows 프로그램) | 처음 쓰거나 PC 프로그램도 함께 쓰려는 분 |
+| `DSi-Music-0.54.0-alpha.10-SD.zip` | 최상위의 `roms/`와 `_dsimusic/`, 설명서와 고지문 | 카드만 갱신하려는 분 |
 
 두 ZIP 모두 음악, 사용자 설정, 재생 기록은 들어 있지 않습니다.
 
@@ -82,9 +79,11 @@ DS·DS Lite는 같은 릴리스의 **DS-Music-0.54.0-alpha.7-NTR.zip**을 받으
 
 ## DSi에서 곡 찾기와 재생목록 저장
 
-**X → 음악 보관함**을 처음 열면 카드의 음악을 저절로 찾습니다. 보관함에서 **Y**를 눌러 ‘여름’ 또는 초성 ‘ㅇㄹ’을 입력하세요. 위 화면에는 최대 네 곡이 먼저 표시됩니다. **START**로 결과 전체를 열고 **A**로 재생합니다. **X**는 한영 전환, **Y**는 지우기, **L·R**은 커서 이동입니다.
+**X → 음악 보관함**을 처음 열면 카드의 음악을 저절로 찾습니다. 보관함에서 **Y**를 눌러 ‘여름’ 또는 초성 ‘ㅇㄹ’을 입력하세요. 위 화면에는 최대 여섯 곡이 먼저 표시됩니다. **START**로 결과 전체를 열고 **A**로 재생합니다. **X**는 한영 전환, **Y**는 지우기, **L·R**은 커서 이동입니다.
 
-지금 순서를 보관하려면 **대기열 → X → M3U8 저장**을 선택하고 이름을 쓴 뒤 **START**를 누릅니다. 비워 두면 자동으로 번호를 붙입니다. 같은 이름이 있으면 이름을 고쳐 다시 저장하세요. **음악 보관함 → 저장한 목록**에서 다시 엽니다.
+지금 순서를 보관하려면 **대기열 → X → M3U8 저장**을 선택합니다. 위 화면에서 파일 이름과 첫 네 곡을 확인한 뒤 **START**를 누릅니다. 비워 두면 자동으로 번호를 붙입니다. 같은 이름이 있으면 이름을 고쳐 다시 저장하세요. **음악 보관함 → 저장한 목록**에서 다시 엽니다.
+
+**START → 화면 → 화면 보호기**에서 화살표로 디지털·곡 정보·아날로그·레코드·별밤·카세트 중 하나를 고르세요. 카세트는 곡을 들을수록 오른쪽 릴에 테이프가 감깁니다. 이름을 터치하거나 A로 미리 보고, 터치나 A로 돌아옵니다. 보호기를 끄려면 잠금을 풀고 X를 누르세요.
 
 ## DSi에서 테마 바꾸기
 

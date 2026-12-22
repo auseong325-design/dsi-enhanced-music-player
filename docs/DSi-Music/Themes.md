@@ -2,7 +2,7 @@
 
 [홈](../../README.md) · [조작법](Guide.md) · [설계도](../../BUILD.md#구성--components) · [검증](../../BUILD.md)
 
-[오프라인 테마 갤러리](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/Theme-Gallery.html)를 브라우저에서 열면 테마별 화면 여섯 가지, 움직임과 조작음, Windows 화면을 비교할 수 있다.
+[오프라인 테마 갤러리](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.10/Theme-Gallery.html)를 브라우저에서 열면 테마별 화면 여섯 가지, 움직임과 조작음, Windows 화면을 비교할 수 있다.
 
 재생 중 **START → X → A**를 누르면 첫 줄의 테마 선택창이 열린다. 방향키로 고른 뒤 A로 적용하거나 그림을 터치한다. B 또는 X는 취소다. 화면 탭의 테마 줄에서 좌우를 누르면 하나씩 바로 바꿀 수 있다.
 
@@ -10,7 +10,13 @@
 |---|---|---|
 | ![테마 선택창 첫 쪽](images/grid.png) | ![테마 선택창 둘째 쪽](images/grid2.png) | ![테마 선택창 셋째 쪽](images/grid3.png) |
 
-아래쪽 좌우 화살표를 터치하면 다른 쪽으로 이동한다. 커서를 옮기면 해당 테마의 표지와 색상, 이름과 번호가 위 화면에 표시된다. 기본 설정에서 재생을 멈추고 움직이면 각 테마의 이동음도 들린다. 하단의 테마 이름을 눌러 선택을 확정할 수도 있다.
+아래쪽 좌우 화살표를 터치하면 다른 쪽으로 이동한다. 커서를 옮기면 해당 테마의 표지와 색상, 이름과 번호가 위 화면에 표시된다. 기본 설정에서 재생을 멈추고 움직이면 각 테마의 이동음도 들린다. 표지 옆에는 테마마다 다른 작은 그림이 있고, 현재 사용 중인 테마는 삼각형으로 표시한다. 하단의 적용 버튼으로도 선택할 수 있다.
+
+보관함을 열면 테마의 표지와 목록이 이어진다. 가수나 앨범을 고르면 수록곡을 두 곡까지 미리 볼 수 있다. Diner 45는 주크박스 선곡 번호를, Tape Deck과 Amp 98은 트랙 번호를 쓴다. SilverMix 7은 한 줄씩 배경색을 번갈아 표시한다. Wheel Classic은 위 화면의 목록을 아래 화면의 휠로 넘긴다.
+
+| Luna XP · 가수 | Amp 98 · 수록곡 | Berry Charm · 저장한 목록 |
+|---|---|---|
+| ![가수와 대표 곡](images/library-artists.png) | ![수록곡과 앨범](images/library-songs.png) | ![저장한 목록](images/library-saved.png) |
 
 [테마별 자판 22종](Keyboard.md)에서 한글과 영문으로 곡을 찾거나 대기열 이름을 붙이는 화면을 볼 수 있다.
 

@@ -1,12 +1,12 @@
-# DSi Music · 0.54.0-alpha.7
+# DS Music · DSi Music · Windows 0.54.0-alpha.10
 
-**[DS Music · DS / DS Lite · 0.54.0-alpha.10](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.10)**
+[DS · DS Lite / DSi / Windows x64](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.10)
 
-**개발 중인 알파판**　·　[한국어](README.md)　·　[English](README.en.md)　·　[다운로드](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.7)　·　[빠른 시작](distribution/QuickStart.ko.md)
+**개발 중인 알파판**　·　[한국어](README.md)　·　[English](README.en.md)　·　[다운로드](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.10)　·　[빠른 시작](distribution/QuickStart.ko.md)
 
 위 화면에는 가사나 스펙트럼을 띄우고, 아래 화면에서는 다음 곡을 고르세요. DSi Music은 Nintendo DSi용 MP3·FLAC 플레이어입니다. Windows 앱과 22가지 테마를 공유하고, 음악을 듣던 기기에서 책과 사진, 짧은 영상도 열 수 있습니다. DS·DS Lite에서는 [DS Music 경량판](docs/DSi-Music/DS.md)으로 같은 음악을 들을 수 있습니다.
 
-**[alpha.7 변경 내역](CHANGELOG.md)** · Wheel Classic에서 휠로 곡을 고르고, SilverMix 7에서 앨범 표지를 넘겨 보세요. PC의 **F6 → 흐림**으로 22개 테마의 질감을 바꿀 수 있습니다. alpha.2의 빈 보관함과 DSpico USB 연결 오류도 고쳤습니다.
+**[alpha.7 이후 변경 내역](CHANGELOG.md)** · 테마별로 달라진 검색과 보관함, 네 가지 새 화면 보호기를 만나보세요. DS·DS Lite에서도 트래커 음악과 DPG 영상을 재생할 수 있습니다.
 
 | 곡과 앨범 표지 | 가사 따라 읽기 | 스펙트럼 |
 | :---: | :---: | :---: |
@@ -17,18 +17,22 @@
 | 기기 | 받을 파일 | 실행할 파일 |
 |---|---|---|
 | DS·DS Lite, DS 모드 | [**DS-Music-0.54.0-alpha.10-NTR.zip**](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.10/DS-Music-0.54.0-alpha.10-NTR.zip) · [경량판 사용법](docs/DSi-Music/DS.md) | `roms/ds_music.nds` |
-| DSi 모드 | [**DSi-Music-0.54.0-alpha.7-SD.zip**](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/DSi-Music-0.54.0-alpha.7-SD.zip) | `roms/dsi_music.nds` |
-| DSi 모드와 Windows x64 | [**DSi-Music-0.54.0-alpha.7.zip**](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/DSi-Music-0.54.0-alpha.7.zip) | 위 DSi판과 `PC/DSi-Music.exe` |
+| DSi 모드 | [**DSi-Music-0.54.0-alpha.10-SD.zip**](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.10/DSi-Music-0.54.0-alpha.10-SD.zip) | `roms/dsi_music.nds` |
+| DSi 모드와 Windows x64 | [**DSi-Music-0.54.0-alpha.10.zip**](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.10/DSi-Music-0.54.0-alpha.10.zip) | 위 DSi판과 `PC/DSi-Music.exe` |
 
-**DS·DS Lite에서 듣기**　카드를 백업하고 경량판의 `roms/ds_music.nds`와 음악을 복사하세요. DLDI 드라이버로 카드에 접근할 수 있는 홈브루 런처에서 실행합니다. 폴더 안에서 **A**로 재생하고 **START**로 멈추거나 이어 듣습니다. 즐겨찾기, 셔플·반복, 구간 탐색, 이어 듣기와 22가지 테마을 지원합니다. 카트리지별 실기 호환성은 확인 전입니다.
+**DS·DS Lite에서 듣기**　카드를 백업하고 경량판의 `roms/ds_music.nds`와 음악을 복사하세요. DLDI 드라이버로 카드에 접근할 수 있는 홈브루 런처에서 실행합니다. 폴더 안에서 **A**로 재생하고 **START**로 멈추거나 이어 듣습니다. 즐겨찾기, 셔플·반복, 구간 탐색, 이어 듣기와 22가지 테마를 지원합니다. 카트리지별 실기 호환성은 확인 전입니다. 추가 테마 18개는 ZIP의 `_dsmusic/skins/` 폴더를 카드 최상위의 같은 위치에 합치세요.
 
-| 아쿠아 · MP3 재생 | 그래파이트 · 즐겨찾기 | 라임 · FLAC 재생 |
+| Amp 98 | Tape Deck | Luna XP |
 |:---:|:---:|:---:|
-| ![DS에서 MP3 재생](docs/DSi-Music/images/ds-aqua.png) | ![DS 즐겨찾기와 반복](docs/DSi-Music/images/ds-graphite.png) | ![DS에서 FLAC 재생](docs/DSi-Music/images/ds-lime.png) |
+| ![Amp 98](docs/DSi-Music/images/ds-amp.png) | ![Tape Deck](docs/DSi-Music/images/ds-tape.png) | ![Luna XP](docs/DSi-Music/images/ds-luna.png) |
+
+| DSi · alpha.7 | DSi · alpha.10 | DS Lite · alpha.10 |
+|:---:|:---:|:---:|
+| ![Folder Sky 0.54.0-alpha.7](docs/DSi-Music/images/a7-keys-result-ko.png) | ![Folder Sky 0.54.0-alpha.10](docs/DSi-Music/images/keys-result-ko.png) | ![Lagoon CD](docs/DSi-Music/images/ds-lagoon.png) |
 
 ## DSi에서 처음 실행하기
 
-1. SD를 백업하고 [릴리스](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.7)에서 **DSi-Music-0.54.0-alpha.7.zip**을 풉니다. `SD/` **안의 내용**을 카드 최상위에 복사합니다. `-SD.zip`은 `roms/`와 `_dsimusic/` 두 폴더를 카드 최상위에 합칩니다. 기존 음악, 설정, 직접 수정한 테마와 Wi-Fi 등록 정보는 보존하세요.
+1. SD를 백업하고 [릴리스](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.10)에서 **DSi-Music-0.54.0-alpha.10.zip**을 풉니다. `SD/` **안의 내용**을 카드 최상위에 복사합니다. `-SD.zip`은 `roms/`와 `_dsimusic/` 두 폴더를 카드 최상위에 합칩니다. 기존 음악, 설정, 직접 수정한 테마와 Wi-Fi 등록 정보는 보존하세요.
 2. 홈브루 실행 환경에서 `roms/dsi_music.nds`를 DSi 모드로 엽니다. Windows x64에서는 `PC/DSi-Music.exe`를 실행합니다. 펌웨어 변경은 필요 없습니다.
 3. 양쪽 모두 **한국어와 영어**를 지원합니다. 이 알파판은 PC와 에뮬레이터에서 시험했습니다.
 
@@ -110,7 +114,7 @@ DSi판은 DSi의 확장 메모리와 134 MHz CPU를 사용하고 Wi-Fi는 고급
 | :---: | :---: | :---: |
 | ![Folder Sky](docs/DSi-Music/images/folder.png) | ![Soda Beach](docs/DSi-Music/images/soda.png) | ![Orbit Black](docs/DSi-Music/images/orbit.png) |
 
-[오프라인 테마 갤러리](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/Theme-Gallery.html)를 내려받아 브라우저에서 열면 22종의 본체와 Windows 화면을 비교하고 조작음을 직접 들어 볼 수 있습니다.
+[오프라인 테마 갤러리](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.10/Theme-Gallery.html)를 내려받아 브라우저에서 열면 22종의 본체와 Windows 화면을 비교하고 조작음을 직접 들어 볼 수 있습니다.
 
 ## PC와 연결하기
 

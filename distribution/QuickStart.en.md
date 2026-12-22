@@ -1,8 +1,5 @@
-> **0.54.0-alpha.7 · 개발 중인 알파판 / Public alpha**
+> **DSi Music 0.54.0-alpha.10 · 공개 알파 / Public alpha**
 > Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.
->
-> 본체 소스와 수정 내역은 같은 릴리스의 `Source.zip`에 있습니다.
-> Handheld source and modifications are in `Source.zip` under RPSL 1.0. See `NOTICE.txt` and the license text.
 
 For conversion (F4) only, install Python 3.12 x64 and run `PC/Install-Converter.cmd` once while online. Keep the PC folder together in a writable location. The public player does not open Xvid, DivX or other MPEG-4 Part 2 video, even with Force play. Convert it to H.264 or MJPEG with Convert (F4) or another converter first.
 
@@ -18,9 +15,9 @@ DSi Music plays MP3 and FLAC on a Nintendo DSi. A single ROM (`roms/dsi_music.nd
 |---|---|---|
 | DSpico in DSi (TWL) mode | Available | Choose it from PC Link |
 | DSi mode from a launcher such as TWiLight Menu++ | Experimental. Needs storage access in TWL mode | Shown only when the DSpico DLDI is identified |
-| DS, DS Lite or DS mode | MP3 and FLAC via the separate `ds_music.nds` | Unsupported |
+| DS, DS Lite or DS mode | MP3, FLAC, WAV and retro music via the separate `ds_music.nds` | Unsupported |
 
-For DS and DS Lite use **DS-Music-0.54.0-alpha.7-NTR.zip** from the same release. The rest of this guide covers **DSi Music**.
+For DS and DS Lite use **DS-Music-0.54.0-alpha.10-NTR.zip** from the same release. The rest of this guide covers **DSi Music**.
 
 In DS mode `dsi_music.nds` shows `DS / DS Lite or DS mode. Run this in DSi (TWL) mode.` and stops. Switch the launcher to DSi mode and start it again.
 
@@ -28,8 +25,8 @@ In DS mode `dsi_music.nds` shows `DS / DS Lite or DS mode. Run this in DSi (TWL)
 
 | File | What it holds | Choose it if |
 |---|---|---|
-| `DSi-Music-0.54.0-alpha.7.zip` | `SD/` for the card and `PC/` for the Windows program | You are new or want the PC program too |
-| `DSi-Music-0.54.0-alpha.7-SD.zip` | Top-level `roms/` and `_dsimusic/` folders, guides and notices | You only need to update the card |
+| `DSi-Music-0.54.0-alpha.10.zip` | `SD/` for the card and `PC/` for the Windows program | You are new or want the PC program too |
+| `DSi-Music-0.54.0-alpha.10-SD.zip` | Top-level `roms/` and `_dsimusic/` folders, guides and notices | You only need to update the card |
 
 Neither ZIP contains music, personal settings or play history.
 
@@ -82,9 +79,11 @@ Open **설정 → 조작 → 언어** and select **English**. From the player or
 
 ## Find a song and save a playlist on DSi
 
-Choose **X → Library**. The first visit looks for music on the card by itself. Press **Y** in the library to type. The top screen shows up to four matches. Press **START** for the full list, then **A** to play. **X** changes language, **Y** deletes, and **L** or **R** moves the cursor.
+Choose **X → Library**. The first visit looks for music on the card by itself. Press **Y** in the library to type. The top screen shows up to six matches. Press **START** for the full list, then **A** to play. **X** changes language, **Y** deletes, and **L** or **R** moves the cursor.
 
-To save the current order, choose **Queue → X → Save M3U8**. Enter a name and press **START**. A blank name gets a number. If the name is taken, edit it and try again. Find your list under **Library → Playlists**.
+To save the current order, choose **Queue → X → Save M3U8**. Enter a name, check the filename and first four tracks on the top screen, then press **START**. A blank name gets a number. If the name is taken, edit it and try again. Find your list under **Library → Playlists**.
+
+Use the arrows under **START → Display → Saver** to pick Digital, Track, Analog, Vinyl, Night or Cassette. The tape winds onto the right reel as the track plays. Tap the name or press A to preview. Tap or press A to return. Press X while unlocked to disable the saver.
 
 ## Changing the theme on the DSi
 

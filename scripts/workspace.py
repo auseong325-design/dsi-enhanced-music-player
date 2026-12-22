@@ -236,6 +236,7 @@ def desktop_inventory(outputs, digests):
         ("PC/Converter/requirements.txt", ROOT / "scripts/requirements-media.txt"),
         ("PC/Converter/prepare_media.py", ROOT / "scripts/prepare_media.py"),
         ("PC/Converter/prepare_documents.py", ROOT / "scripts/prepare_documents.py"),
+        ("PC/Converter/to_dpg.py", ROOT / "player/ntr/tools/to_dpg.py"),
     ]:
         add_text(entries, dest, path, outputs if path.is_relative_to(outputs) else ROOT)
     for link in re.findall(r"\]\(([^)#\s]+)", (VAULT / "Desktop.md").read_text("utf8")):

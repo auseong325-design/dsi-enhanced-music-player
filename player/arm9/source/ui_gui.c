@@ -753,7 +753,10 @@ static void draw_top(const app_model_t *m)
     bool preview = m->mode == MODE_BROWSER && m->br->count > 0;
     int view = pod_list(m) ? 7 : m->mode == MODE_SETTINGS ? 6 : m->mode == MODE_LIBRARY ? 3 : m->top_view == 2 ? 5 : preview ? 1 :
                m->top_view == 3 ? 4 : m->top_view == 1 ? 2 : 0;
-    if (use_chrome(TOP, view == 2 ? "top_lyrics" : "top_now"))
+    bool find = view == 3 && (m->library->naming ||
+                ((m->library->page == LIB_KEYBOARD && m->library->matches != 1) ||
+                 (m->library->page == LIB_RESULTS && !m->library->count)));
+    if (use_chrome(TOP, view == 2 || find ? "top_lyrics" : "top_now"))
         invalidate(TOP);
     static int was_view = -1;
     if (view != was_view)
@@ -1301,6 +1304,30 @@ static const char *bottom_chrome(const app_model_t *m)
 #include "pc_ui.inc"
 #endif
 
+static int menu_icon(const menu_item_t *item)
+{
+    switch (item->act)
+    {
+    case ACT_SHOW_LIST: case ACT_LIST_OPEN: return IC_DIR;
+    case ACT_SHOW_QUEUE: return IC_LIST;
+    case ACT_LIBRARY: case ACT_LIBRARY_HOME: return IC_DISC;
+    case ACT_SEARCH: return IC_FIND;
+    case ACT_SCAN: case ACT_READ_CHECK: case ACT_PREPARE_SEEK: return IC_SCAN;
+    case ACT_FAVORITE: return IC_STAR;
+    case ACT_LOG_WRITE: case ACT_QUEUE_EXPORT: return IC_SAVE;
+    case ACT_QUEUE_ADD: return item->arg ? IC_NEXT : IC_PLUS;
+    case ACT_QUEUE_EDIT: return IC_MOVE;
+    case ACT_QUEUE_NEXT: return IC_NEXT;
+    case ACT_QUEUE_REMOVE: case ACT_LOOP_CLEAR: return IC_REMOVE;
+    case ACT_MUTE_TOGGLE: return IC_MUTE;
+    case ACT_STOP: return IC_REWIND;
+    case ACT_LOOP: return IC_LOOP;
+    case ACT_LOG_DETAIL: case ACT_SHOW_SETTINGS: return IC_METER;
+    case ACT_DRIVES: return IC_DRIVE;
+    default: return IC_PLAY;
+    }
+}
+
 static void draw_menu(const app_model_t *m)
 {
     // Keep the same two-column hit targets. Repaint the two affected
@@ -1315,10 +1342,12 @@ static void draw_menu(const app_model_t *m)
                             m->mode == MODE_LIBRARY ? TX("보관함 메뉴","Library menu") :
                             m->mode == MODE_BROWSER ? TX("목록 메뉴","Files menu") : TX("재생 메뉴","Player menu");
 #ifdef MUSIC_WIFI
-        str(BOT, FONT_12, 0, 5, 108, title, T->tab_on_text, CENTER, false);
+        skin_stamp(BOT,7,5,T->tab_on_text);
+        str(BOT, FONT_12, 21, 5, 86, title, T->tab_on_text, CENTER, false);
         pref_button(108, 1, 82, false, TX("Y PC 연결","Y PC Link"));
 #else
-        str(BOT, FONT_12, 0, 5, 191, title, T->tab_on_text, CENTER, false);
+        skin_stamp(BOT,10,5,T->tab_on_text);
+        str(BOT, FONT_12, 24, 5, 160, title, T->tab_on_text, CENTER, false);
 #endif
         pref_button(194, 1, 60, false, TX("B 닫기","B Close"));
         for (int i = 0; i < 8; ++i) region_set(BOT, 8+i, false);
@@ -1326,13 +1355,18 @@ static void draw_menu(const app_model_t *m)
     for (int i = 0; i < m->menu_count; i++)
     {
         bool sel = m->menu_cursor == i;
-        if (!changed(BOT, 8+i, hs(hi(404, sel), m->menu[i].name))) continue;
+        int icon=menu_icon(&m->menu[i]);
+        if (!changed(BOT, 8+i, hs(hi(hi(404, sel),icon), m->menu[i].name))) continue;
         int x = 6 + 125 * (i % 2), y = 30 + 40 * (i / 2);
         fill(BOT, x, y, 119, 32, T->bg);
         if (!put_wide(BOT, sel ? "btn4_on" : "btn4_off", x, y, 119))
             rrect(BOT, x, y, 119, 32, sel ? T->accent : T->button);
-        str(BOT, FONT_12, x+3, y+(use_skin ? 9 : 10), 113, m->menu[i].name,
-            sel ? T->btn_on_text : T->btn_text, CENTER, !sel);
+        uint16_t ink=sel ? T->btn_on_text : T->btn_text;
+        const char *label=m->menu[i].name;
+        bool compact=utext_width_font(FONT_12,label)>91;
+        if (!compact) lcd_icon(x+8,y+10,icon,ink);
+        str(BOT,FONT_12,x+(compact ? 3 : 24),y+(use_skin ? 9 : 10),
+            compact ? 113 : 91,label,ink,compact ? CENTER : LEFT,!sel);
     }
 }
 

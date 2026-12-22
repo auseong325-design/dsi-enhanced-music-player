@@ -235,6 +235,15 @@ int main(int argc, char **argv)
     assert(settings.prefs.english && settings.prefs.still && settings.prefs.lid_lock &&
            settings.prefs.effects == FX_NORMAL && settings.prefs.saver == SAVER_CLOCK);
     assert(binding_action(&settings.prefs, BIND_HOLD_R) == FN_OFF);
+    for (int i = SAVER_OFF; i < SAVER_COUNT; ++i) {
+        settings.prefs.saver = i;
+        assert(config_save(&settings));
+        settings.prefs.saver = 255;
+        assert(config_load(&settings) && settings.prefs.saver == i);
+    }
+    settings.prefs.saver = SAVER_COUNT;
+    assert(!config_save(&settings));
+    settings.prefs.saver = SAVER_CLOCK;
     settings.prefs.binding[BIND_A] = FN_COUNT;
     assert(!config_save(&settings));
     settings.prefs.binding[BIND_A] = FN_DEFAULT;

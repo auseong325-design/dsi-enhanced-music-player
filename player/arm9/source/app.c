@@ -459,7 +459,7 @@ static void open_entry(int index, enum movie_mode force)
     }
     if (br.entries[br.cursor].dir)
     {
-        if (!browser_enter(&br)) notice(TX("폴더를 열 수 없어요","Cannot open folder"));
+        if (!browser_enter(&br)) notice(TX("폴더 열기 실패","Cannot open folder"));
         return;
     }
     const char *path = browser_path(&br, br.cursor);
@@ -540,7 +540,7 @@ static void open_entry(int index, enum movie_mode force)
     }
     if (music_list_format(path) >= 0 ? player_load_list(path) : player_open_folder(&br, br.cursor, 0, false))
         mode = MODE_PLAYER;
-    else notice(TX("파일을 열 수 없어요","Cannot open file"));
+    else notice(TX("파일 열기 실패","Cannot open file"));
 }
 
 // Storage read check of the entry under the cursor (playback pauses).
@@ -561,7 +561,7 @@ static void read_check(void)
 {
     if (br.count == 0 || br.entries[br.cursor].dir)
     {
-        notice(TX("목록에서 파일을 먼저 골라 주세요","Select a file in the browser first."));
+        notice(TX("목록에서 파일을 선택하세요","Select a file in the browser first."));
         return;
     }
     bool resume = player_playing();
@@ -594,7 +594,7 @@ static void read_check(void)
         char file[32];
         readcheck_format(&result, report, sizeof(report));
         if (diagnostics_save_read(path, report, file, sizeof(file))) notice(file);
-        else notice(TX("읽기 결과를 저장할 수 없어요","Cannot save the read test."));
+        else notice(TX("검사 결과 저장 실패","Cannot save the read test."));
     }
     if (resume) player_toggle_pause();
     ui_repaint();
@@ -680,7 +680,7 @@ static void menu_open(void)
         menu_add(TX("폴더 보기","Browse files"), ACT_SHOW_LIST, 0);
         menu_add(TX("대기열에 추가","Add to queue"), ACT_QUEUE_ADD, 0);
         menu_add(TX("다음 곡으로","Play next"), ACT_QUEUE_ADD, 1);
-        menu_add(TX("즐겨찾기 전환","Toggle favorite"), ACT_FAVORITE, 0);
+        menu_add(TX("즐겨찾기 전환","Favorite +/-"), ACT_FAVORITE, 0);
         menu_add(TX("초성 검색","Search tracks"), ACT_SEARCH, 0);
         menu_add(library_scanning() ? TX("찾기 중단","Stop scan") : TX("현재 폴더 찾기","Scan folder"), ACT_SCAN, 1);
         menu_add(library_scanning() ? TX("찾기 중단","Stop scan") : TX("전체 다시 찾기","Rescan all"), ACT_SCAN, 0);
@@ -726,11 +726,11 @@ static void menu_open(void)
                 menu_add(TX("구간 지우기","Clear A-B"), ACT_LOOP_CLEAR, 0);
             else
                 menu_add(scan < 0 ? TX("정밀 탐색 준비","Index for seek") : scan == SEEK_SCAN_DONE ?
-                         (np.approximate ? TX("시각 맞추기","Align time") : TX("정밀 탐색 준비됨","Seek index ready")) : TX("탐색 준비 중단","Cancel indexing"),
+                         (np.approximate ? TX("시각 맞추기","Align time") : TX("탐색 준비 완료","Seek index ready")) : TX("탐색 준비 중단","Cancel indexing"),
                          ACT_PREPARE_SEEK, scan);
         }
-        menu_add(TX("음소거 전환","Mute / unmute"), ACT_MUTE_TOGGLE, 0);
-        menu_add(TX("처음으로","Rewind to start"), ACT_STOP, 0);
+        menu_add(TX("음소거","Mute / unmute"), ACT_MUTE_TOGGLE, 0);
+        menu_add(TX("처음으로","From start"), ACT_STOP, 0);
     }
     else if (mode == MODE_QUEUE)
     {
@@ -742,7 +742,7 @@ static void menu_open(void)
         menu_add(TX("M3U8 저장","Save M3U8"), ACT_QUEUE_EXPORT, 0);
     }
     menu_add(TX("음악 보관함","Library"), ACT_LIBRARY, 0);
-    menu_add(TX("즐겨찾기 전환","Toggle favorite"), ACT_FAVORITE, 0);
+    menu_add(TX("즐겨찾기 전환","Favorite +/-"), ACT_FAVORITE, 0);
 }
 
 // The keyboard accepted a playlist name. On any error the name stays on
@@ -754,8 +754,8 @@ __attribute__((noinline)) static void save_named(void)
     if (r != EXPORT_SAVED)
     {
         notice(r == EXPORT_NAME ? TX("쓸 수 없는 이름이에요","That name is not allowed.") :
-               r == EXPORT_EXISTS ? TX("같은 이름의 목록이 있어요","That name is already taken.") :
-               TX("저장할 수 없어요","Cannot save."));
+               r == EXPORT_EXISTS ? TX("같은 이름이 있습니다","That name is already taken.") :
+               TX("저장 실패","Cannot save."));
         return;
     }
     library_name_end();
@@ -789,10 +789,10 @@ static bool focused_song(song_t *song)
 static void toggle_favorite(void)
 {
     song_t s;
-    if (!focused_song(&s)) { notice(TX("먼저 곡을 선택해 주세요","Select a track first.")); return; }
+    if (!focused_song(&s)) { notice(TX("곡을 먼저 선택하세요","Select a track first.")); return; }
     bool had = collection_contains(&s);
-    if (!collection_star(&s)) { notice(TX("즐겨찾기를 변경할 수 없어요","Cannot change favorites.")); return; }
-    notice(had ? TX("즐겨찾기에서 뺐어요","Removed from favorites") : TX("즐겨찾기에 넣었어요","Added to favorites"));
+    if (!collection_star(&s)) { notice(TX("즐겨찾기 변경 실패","Cannot change favorites.")); return; }
+    notice(had ? TX("즐겨찾기 해제","Removed from favorites") : TX("즐겨찾기 등록","Added to favorites"));
     collection_dirty = true;
     library_refresh();
 }
@@ -802,12 +802,12 @@ static void queue_add(bool next)
     song_t s;
     if (!focused_song(&s))
     {
-        notice(TX("MP3나 FLAC을 골라 주세요","Select an MP3 or FLAC track."));
+        notice(TX("MP3 또는 FLAC을 선택하세요","Select an MP3 or FLAC track."));
         return;
     }
     if (player_add_song(&s, next))
-        notice(next ? TX("다음 곡으로 추가했어요","Added as next track") : TX("대기열에 추가했어요","Added to queue"));
-    else notice(TX("추가할 수 없어요","Cannot add track."));
+        notice(next ? TX("다음 곡으로 추가","Added as next track") : TX("대기열에 추가","Added to queue"));
+    else notice(TX("곡 추가 실패","Cannot add track."));
 }
 
 static void queue_next(void)
@@ -818,7 +818,7 @@ static void queue_next(void)
     if (player_move(queue_cursor, to))
     {
         queue_cursor = to;
-        notice(TX("다음 순서로 옮겼어요","Moved to next"));
+        notice(TX("다음 곡으로 이동","Moved to next"));
     }
 }
 
@@ -923,8 +923,8 @@ void app_do(action_t act, int32_t arg)
         if (result == LIB_PLAY) mode = MODE_PLAYER;
         if (result == LIB_SCAN) app_do(ACT_SCAN, 0);
         if (result == LIB_NAME) save_named();
-        if (result == LIB_FULL) notice(TX("더 입력할 수 없어요","The line is full."));
-        if (result == LIB_ERROR) notice(TX("목록과 파일을 확인해 주세요","Check the list and the file."));
+        if (result == LIB_FULL) notice(TX("입력 길이 초과","The line is full."));
+        if (result == LIB_ERROR) notice(TX("목록 또는 파일 확인 필요","Check the list and the file."));
         break;
     }
     case ACT_LIBRARY_FOCUS:
@@ -934,7 +934,7 @@ void app_do(action_t act, int32_t arg)
         library_caret(arg);
         break;
     case ACT_SCAN:
-        if (!library_scan(arg ? br.cwd : "")) notice(TX("찾기를 시작할 수 없어요","Cannot start scan."));
+        if (!library_scan(arg ? br.cwd : "")) notice(TX("음악 찾기 시작 실패","Cannot start scan."));
         else if (!catalog_busy())
             notice(catalog_count() ? TX("찾기 중단 · 기존 목록 유지","Scan stopped. Library kept.") :
                                      TX("찾기 중단","Scan stopped"));
@@ -1004,7 +1004,7 @@ void app_do(action_t act, int32_t arg)
             static now_playing_t current;
             player_now(&current);
             if (current.valid && current.approximate) player_seek_ms(current.pos_ms);
-            notice(TX("이 곡은 정밀 탐색이 가능해요","Seek index already available."));
+            notice(TX("정밀 탐색 준비 완료","Seek index already available."));
         }
         else if (scan >= 0)
         {
@@ -1013,7 +1013,7 @@ void app_do(action_t act, int32_t arg)
         }
         else if (scan == SEEK_SCAN_IDLE && arg == SEEK_SCAN_IDLE && player_index_begin())
             notice_time = 0;
-        else notice(TX("지금은 준비할 수 없어요","Indexing unavailable now."));
+        else notice(TX("지금은 정밀 탐색 불가","Indexing unavailable now."));
         break;
     }
     case ACT_LOOP:
@@ -1040,16 +1040,16 @@ void app_do(action_t act, int32_t arg)
         {
             int n = player_queue_len();
             if (queue_cursor >= n) queue_cursor = n ? n - 1 : 0;
-            notice(TX("대기열에서 뺐어요","Removed from queue"));
+            notice(TX("대기열에서 제거","Removed from queue"));
         }
-        else notice(TX("목록을 변경할 수 없어요","Cannot change queue."));
+        else notice(TX("목록 변경 실패","Cannot change queue."));
         break;
     case ACT_QUEUE_NEXT:
         queue_next();
         break;
     case ACT_QUEUE_EXPORT:
         // Name the playlist first. START with an empty line numbers it.
-        if (!player_queue_len()) notice(TX("저장할 수 없어요","Cannot save."));
+        if (!player_queue_len()) notice(TX("저장 실패","Cannot save."));
         else
         {
             queue_edit = false;
@@ -1197,7 +1197,7 @@ void app_do(action_t act, int32_t arg)
         {
             app_do(ACT_WAKE, 0);
             app_activity();
-            notice(TX("화면 보호기를 껐어요 · 설정에서 다시 켜기","Saver is off. Turn it on in Settings."));
+            notice(TX("화면 보호기 꺼짐   START 설정","Saver is off. Turn it on in Settings."));
         }
         break;
     case ACT_SAVER_PREVIEW:
@@ -1274,7 +1274,7 @@ void app_do(action_t act, int32_t arg)
         char file[32];
         if (!diagnostics_count()) notice(TX("재생 후 잠시 기다려 주세요","Wait a moment after starting."));
         else if (diagnostics_save(file, sizeof(file))) notice(file);
-        else notice(TX("진단 기록을 저장할 수 없어요","Cannot save logs."));
+        else notice(TX("진단 기록 저장 실패","Cannot save logs."));
         break;
     }
     case ACT_READ_CHECK:
@@ -1571,7 +1571,7 @@ void app_model(app_model_t *m, bool with_status)
     if (player_take_load_failure())
     {
         if (mode == MODE_PLAYER && !player_queue_len()) mode = MODE_BROWSER;
-        notice(TX("재생 가능한 곡이 없어요","No playable tracks."));
+        notice(TX("재생할 수 있는 곡이 없습니다","No playable tracks."));
     }
     m->notice = player_loading() ? TX("재생 가능한 곡 찾는 중 · B 취소","Finding music  ·  B Cancel") :
                 notice_time > 0 ? notice_text : NULL;
@@ -1699,7 +1699,7 @@ void app_background(void)
         if (found->phase == CAT_VOLATILE) notice(TX("찾기 완료 · 색인 저장 실패","Scan done. Cannot save index."));
         else if (found->partial)
         {
-            snprintf(note, sizeof(note), TX("공간이 모자라 %u곡까지 담았어요","Library full at %u tracks."), found->found);
+            snprintf(note, sizeof(note), TX("보관함 용량 부족   %u곡 등록","Library full at %u tracks."), found->found);
             notice(note);
         }
         else if (found->unread && !found->quiet)

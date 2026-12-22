@@ -1512,7 +1512,10 @@ internal static class Program
         Check(Prefs.DeskLyrics,"Desktop lyrics on");
         Key(Keys.Control|Keys.Shift|Keys.Y);
         var size=ui.ClientSize;
-        ui.ClientSize=new Size(2120,1320);
+        // Windows can cap a borderless form below the requested client
+        // size on a 1080p display. Use the actual monitor for live captures.
+        var available=Screen.FromControl(ui).WorkingArea;
+        ui.Size=new Size(Math.Min(2120,available.Width),Math.Min(1320,available.Height));
         foreach(var skin in bank.Skins)
         {
             Call("SelectSkin",skin,false);

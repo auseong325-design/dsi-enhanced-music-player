@@ -51,7 +51,7 @@ static void draw_theme_grid(const app_model_t *m)
     bool entering = changed(BOT, 1, hi(7931, page));
     if (entering)
     {
-        rect(BOT, 0, TAB_H, 256, 192 - TAB_H, T->bg);
+        fill(BOT, 0, TAB_H, 256, 192 - TAB_H, T->bg);
         for (int slot = 0; slot < count; slot++)
         {
             int x = PICK_X + slot % 3 * PICK_DX, y = PICK_Y + slot / 3 * PICK_DY;
@@ -60,10 +60,11 @@ static void draw_theme_grid(const app_model_t *m)
             rect(BOT, x + 3, y + 5, 32, 32, p->accent);
             icon_play(BOT, x + 19, y + 21, p->bg);
             text_center(BOT, FONT_12, x + 37, y + 8, 43, skin_short_name(first + slot), p->text);
-            rect(BOT, x + 42, y + 25, 32, 4, p->accent);
-            rect(BOT, x + 42, y + 30, 32, 2, p->text);
+            const char *id=skin_id(first+slot);
+            theme_mark(BOT,x+52,y+23,p->text,id,skin_motif(id));
+            rect(BOT,x+36,y+5,1,32,blend(p->bg,p->text,50));
             if (m->theme == first + slot)
-                rect(BOT, x + 3, y + 38, 32, 2, p->accent);
+                triangle(BOT,x+70,y+24,6,9,1,p->accent);
         }
         pending = 0;
     }
@@ -72,15 +73,15 @@ static void draw_theme_grid(const app_model_t *m)
         for (int slot = 0; slot < count; slot++)
             theme_border(PICK_X + slot % 3 * PICK_DX, PICK_Y + slot / 3 * PICK_DY,
                          first + slot == m->theme_cursor ? T->accent : T->line);
-        rect(BOT, 0, 163, 256, 29, T->bg);
+        fill(BOT, 0, 163, 256, 29, T->bg);
         button(BOT, "seg54", 4, 166, 54, SET_H, false, TX("B 취소","B Back"));
         char prompt[72];
         bool applied = m->theme_cursor == skin_current();
-        snprintf(prompt, sizeof(prompt), "%s · %s", skin_name(m->theme_cursor), applied ? TX("사용 중","In use") : TX("A 적용","A Set"));
+        snprintf(prompt,sizeof(prompt),"%s    %d / %d",applied ? TX("사용 중","In use") : TX("A 적용","A Set"),
+                 page+1,(skin_count()+8)/9);
         bool pages = skin_count() > 9;
         int width = pages ? 125 : 192;
-        rrect(BOT, 60, 166, width, SET_H, T->panel);
-        text_center(BOT, FONT_12, 60, 170, width, prompt, T->text);
+        pref_button(60,166,width,applied,prompt);
         if (pages)
         {
             button(BOT, "seg32", 186, 166, 32, SET_H, false, "◀");
