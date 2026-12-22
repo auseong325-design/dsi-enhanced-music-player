@@ -1,5 +1,7 @@
 # DSi Music · 0.54.0-alpha.7
 
+**[DS Music · DS / DS Lite · 0.54.0-alpha.10](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.10)**
+
 **Alpha · in development**　·　[한국어](README.md)　·　[English](README.en.md)　·　[Download](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.7)　·　[Quick start](distribution/QuickStart.en.md)
 
 Put lyrics or a spectrum on the upper screen and browse tracks on the lower one. DSi Music plays MP3 and FLAC on Nintendo DSi. Its Windows companion shares all 22 themes. The handheld also opens books, photos and short videos. The [DS Music edition](docs/DSi-Music/DS.md) plays MP3 and FLAC on the original DS and DS Lite.
@@ -14,11 +16,11 @@ Put lyrics or a spectrum on the upper screen and browse tracks on the lower one.
 
 | Hardware | Download | Launch |
 |---|---|---|
-| DS, DS Lite or DS mode | [**DS-Music-0.54.0-alpha.7-NTR.zip**](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/DS-Music-0.54.0-alpha.7-NTR.zip) · [DS guide](docs/DSi-Music/DS.md#getting-started-on-a-ds-or-ds-lite) | `roms/ds_music.nds` |
+| DS, DS Lite or DS mode | [**DS-Music-0.54.0-alpha.10-NTR.zip**](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.10/DS-Music-0.54.0-alpha.10-NTR.zip) · [DS guide](docs/DSi-Music/DS.md#getting-started-on-a-ds-or-ds-lite) | `roms/ds_music.nds` |
 | DSi mode | [**DSi-Music-0.54.0-alpha.7-SD.zip**](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/DSi-Music-0.54.0-alpha.7-SD.zip) | `roms/dsi_music.nds` |
 | DSi mode and Windows x64 | [**DSi-Music-0.54.0-alpha.7.zip**](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/DSi-Music-0.54.0-alpha.7.zip) | DSi player and `PC/DSi-Music.exe` |
 
-**On a DS or DS Lite** back up your card, copy `roms/ds_music.nds` and your music, and launch through a homebrew loader with a working DLDI driver. Press **A** to play a file and **START** to pause or resume. The small edition includes favorites, shuffle, repeat, seeking, resume and four colors. Compatibility with individual cartridges still needs hardware tests.
+**On a DS or DS Lite** back up your card, copy `roms/ds_music.nds` and your music, and launch through a homebrew loader with a working DLDI driver. Press **A** to play a file and **START** to pause or resume. The small edition includes favorites, shuffle, repeat, seeking, resume and 22 themes. Compatibility with individual cartridges still needs hardware tests.
 
 | Aqua · MP3 | Graphite · Favorites | Lime · FLAC |
 |:---:|:---:|:---:|
@@ -40,7 +42,7 @@ Put lyrics or a spectrum on the upper screen and browse tracks on the lower one.
 |---|---|---|
 | DSi mode with DSpico | Available | Select from PC Link with a supported DSpico |
 | DSi mode via a launcher such as TWiLight Menu++ | Experimental. Requires storage access in TWL mode | Off without DSpico |
-| DS, DS Lite or DS mode | MP3 and FLAC via the separate `ds_music.nds` | Unsupported |
+| DS, DS Lite or DS mode | MP3, FLAC, WAV and retro music via the separate `ds_music.nds` | Unsupported |
 
 The DSi edition uses the extra memory and 134 MHz CPU mode of the DSi. Wi-Fi uses the advanced network profiles. USB audio is confirmed on a real DSpico with a PC. Launcher compatibility and wireless association still need hardware tests.
 

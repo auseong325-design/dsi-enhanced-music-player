@@ -32,7 +32,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define UI_API_VERSION 1
+#define UI_API_VERSION 3
 
 #define UI_W 256
 #define UI_H 192
@@ -119,6 +119,7 @@ typedef enum {
     UI_ROW_SETTINGS,        // virtual folder at the top of the root
     UI_ROW_SETTING,         // one option line ("Lid closed: keep playing")
     UI_ROW_INFO,            // read-only line (diagnostics, empty folder)
+    UI_ROW_WAV, UI_ROW_LIST, UI_ROW_TEXT, UI_ROW_PHOTO, UI_ROW_RETRO, UI_ROW_FILM,
 } ui_row_kind_t;
 
 // ui_row_t.flags
@@ -136,7 +137,7 @@ typedef struct {
 typedef enum {
     UI_LIST_FOLDER = 0,     // a card folder (fat:/...)
     UI_LIST_FAVORITES,
-    UI_LIST_SETTINGS,
+    UI_LIST_SETTINGS, UI_LIST_PLAYLIST,
 } ui_list_kind_t;
 
 // ui_snapshot_t.changed (also passed to skin_draw) - what differs from the
@@ -151,16 +152,30 @@ typedef enum {
 #define UI_CHANGED_PRESS    0x0040  // pressed control / row
 #define UI_CHANGED_MESSAGE  0x0080
 #define UI_CHANGED_CLOCK    0x0100  // minute or battery
+#define UI_CHANGED_PAGE     0x0400
 #define UI_CHANGED_PALETTE  0x0200
 #define UI_CHANGED_ALL      0xFFFF
 
 #define UI_VOLUME_MAX   31
 #define UI_METER_MAX    32      // meter_* steps: 0 = below -48 dBFS, 32 = 0 dBFS
 
+enum { VIEW_DECK, VIEW_WORDS, VIEW_BOOK, VIEW_PHOTO, VIEW_FILM, VIEW_SAVER, VIEW_FIND, VIEW_SCOPE };
+#define PAGE_LINES 10
+typedef struct {
+    int mode, page, pages, length[PAGE_LINES];
+    int bookmark, option;
+    const char *keys[40];
+    const char *line[PAGE_LINES];
+    const uint16_t *picture;
+    const char *name;
+} ui_page_t;
+
 typedef struct {
     uint16_t api_version;   // UI_API_VERSION
     uint16_t changed;       // UI_CHANGED_*
     uint32_t frame;         // increments per skin_draw call
+    const uint16_t *cover; // optional 96x96 sleeve
+    const ui_page_t *page; // optional upper-screen replacement
     uint32_t now_ms;        // monotonic milliseconds since boot
 
     // --- Now playing (top screen) ---
@@ -170,6 +185,7 @@ typedef struct {
     bool favorite;          // playing track is a favourite
     uint8_t volume;         // 0..UI_VOLUME_MAX
     uint8_t palette;        // 0..skin_palette_count()-1
+    uint8_t levels[16],second;
     uint8_t meter_l, meter_r;       // 0..UI_METER_MAX, log scale, with decay
     uint16_t peak_l, peak_r;        // 0..32767 linear peak of the last ~33 ms
     const char *title;      // tag title, else file name without extension

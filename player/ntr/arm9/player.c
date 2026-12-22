@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "audio.h"
 #include "ntr_ipc.h"
@@ -306,6 +307,16 @@ static uint32_t seed(void)
 bool player_play(const char *cwd, const entry_t *entries, int count, int selected, uint32_t ms,
                  bool paused)
 {
+    if (selected>=0 && selected<count && !entries[selected].dir)
+    {
+        const char *ext=strrchr(entries[selected].name,'.');
+        if (ext && !strcasecmp(ext,".dpg"))
+        {
+            entries+=selected;
+            count=1;
+            selected=0;
+        }
+    }
     plan_t plan;
     if (selected < 0 || selected >= count ||
         !mq_build(entries, count, selected, cwd, &plan, NULL, 0, 0))

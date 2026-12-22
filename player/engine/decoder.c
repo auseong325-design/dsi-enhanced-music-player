@@ -60,9 +60,25 @@ static const char *extension(const char *path)
     return dot ? dot + 1 : "";
 }
 
+#ifdef MUSIC_NTR
+extern const decoder_ops_t wav_ops, retro_ops, film_ops;
+static const decoder_ops_t *ntr_codec(const char *ext)
+{
+    if (!strcasecmp(ext,"wav")) return &wav_ops;
+    if (!strcasecmp(ext,"dpg")) return &film_ops;
+    if (!strcasecmp(ext,"mod") || !strcasecmp(ext,"xm") || !strcasecmp(ext,"s3m") ||
+        !strcasecmp(ext,"nsf") || !strcasecmp(ext,"gbs") || !strcasecmp(ext,"vgm"))
+        return &retro_ops;
+    return NULL;
+}
+#endif
+
 bool decoder_supported(const char *path)
 {
     const char *ext = extension(path);
+#ifdef MUSIC_NTR
+    if (ntr_codec(ext)) return true;
+#endif
     return strcasecmp(ext, "flac") == 0 || strcasecmp(ext, "mp3") == 0;
 }
 
@@ -96,7 +112,12 @@ static decoder_t *file_open(const char *path, char *err, size_t errlen, uint32_t
         ops = &flac_ops;
     else if (strcasecmp(ext, "mp3") == 0)
         ops = &mp3_ops;
+#ifdef MUSIC_NTR
+    else ops = ntr_codec(ext);
+    if (!ops)
+#else
     else
+#endif
     {
         snprintf(err, errlen, "Unsupported file type");
         return NULL;

@@ -9,7 +9,7 @@ CC := $(PREFIX)gcc
 OBJDUMP := $(PREFIX)objdump
 export BLOCKSDS WONDERFUL_TOOLCHAIN
 
-VERSION := $(shell awk -F'"' '$$1 ~ / APP_VERSION / {print $$2}' arm9/source/app.h)
+VERSION := $(shell awk -F'"' '$$1 ~ / APP_VERSION / {print $$2}' ntr/version.h)
 B := ntr/build
 OUTDIR ?= ../artifacts/music/ds
 ROM := $(OUTDIR)/ds_music.nds
@@ -20,12 +20,15 @@ GAME_ICON := ntr/icon.gif
 # --- ARM9 -----------------------------------------------------------------
 ENGINE := engine/decoder.c engine/dec_mp3.c engine/dec_flac.c engine/drflac_impl.c \
           engine/resampler.c engine/cp949_table.c
-SRC9_C := $(sort $(wildcard ntr/arm9/*.c)) ntr/skin.c $(ENGINE) \
+SRC9_C := $(sort $(wildcard ntr/arm9/*.c)) ntr/skin.c \
+          $(wildcard ntr/vendor/xmp/*.c ntr/vendor/xmp/loaders/*.c) codecs/kjmp2/mp2.c codecs/plmpeg/mpeg1.c arm9/source/typing.c arm9/source/picture.c arm9/source/view_stream.c arm9/source/movie_dpg.c arm9/source/movie_avc.c arm9/source/lyrics.c codecs/tjpgd/tjpgd.c $(ENGINE) \
           $(sort $(wildcard codecs/helix/*.c))
-SRC9_S := engine/src_dot16_arm.s codecs/helix_arm/asmpoly_gcc.s
+SRC9_S := ntr/skins.s engine/src_dot16_arm.s codecs/helix_arm/asmpoly_gcc.s
 FONT := arm9/data/font12.bin
-OBJ9 := $(addprefix $(B)/arm9/,$(SRC9_C:=.o) $(SRC9_S:=.o)) $(B)/arm9/font12.bin.o
-INC9 := -Intr -Intr/arm9 -Iengine -Icodecs/helix -Icodecs/drflac -I$(B)/arm9 \
+GME := $(wildcard ntr/vendor/gme/*.cpp)
+OBJ9 := $(addprefix $(B)/arm9/,$(GME:=.o))
+OBJ9 += $(addprefix $(B)/arm9/,$(SRC9_C:=.o) $(SRC9_S:=.o)) $(B)/arm9/font12.bin.o
+INC9 := -Intr -Intr/arm9 -Icodecs/tjpgd -Iengine -Icodecs/helix -Icodecs/drflac -I$(B)/arm9 \
         -I$(BLOCKSDS)/libs/libnds/include
 SPECS9 := $(BLOCKSDS)/sys/crts/ds_arm9.specs
 DEF9 := -D__NDS__ -D__BLOCKSDS__ -DARM9 -DARM -DMUSIC_NTR -DNTR_VERSION=\"$(VERSION)\"
@@ -44,7 +47,7 @@ QUEUE_LIB := $(QUEUE_DIR)/armv5te-none-eabi/release/libmusic_queue.a
 DLDI_SIZE := 32768
 LDFLAGS9 := -mthumb -mcpu=arm946e-s+nofp -L$(BLOCKSDS)/libs/libnds/lib -Wl,-Map,$(B)/arm9.map \
             -Wl,--defsym=__dldi_size=$(DLDI_SIZE) \
-            -Wl,--start-group $(QUEUE_LIB) -lnds9 -lc -Wl,--end-group -specs=$(SPECS9)
+            -Wl,--start-group $(QUEUE_LIB) -lnds9 -lstdc++ -lm -lc -Wl,--end-group -specs=$(SPECS9)
 
 # --- ARM7 -----------------------------------------------------------------
 SRC7_C := ntr/arm7/main.c
@@ -59,18 +62,29 @@ LDFLAGS7 := -mthumb -mcpu=arm7tdmi -L$(BLOCKSDS)/libs/libnds/lib -Wl,-Map,$(B)/a
 .PHONY: all clean
 all: $(ROM)
 
+$(B)/arm9/arm9/source/picture.c.o: CFLAGS9 += -Os -mthumb
+$(B)/arm9/ntr/vendor/xmp/%.c.o: ntr/vendor/xmp/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS9) -mthumb -Os -DNDEBUG -DLIBXMP_CORE_PLAYER -DLIBXMP_CORE_DISABLE_IT -Intr/vendor/xmp -MMD -MP -c $< -o $@
+
+$(B)/arm9/%.cpp.o: %.cpp
+	@mkdir -p $(dir $@)
+	$(PREFIX)g++ $(filter-out -std=gnu11,$(CFLAGS9)) -std=gnu++17 -Os -fno-exceptions -fno-rtti -fno-threadsafe-statics -DNDEBUG -DNSF_EMU_APU_ONLY=1 -DBLIP_BUFFER_FAST=1 -DBLARGG_LITTLE_ENDIAN=1 -DVGM_YM2612_GENS -MMD -MP -c $< -o $@
+
 # Both files come from the same recipe; do not race bin2c in parallel builds.
 $(B)/arm9/font12.bin.o $(B)/arm9/font12_bin.h &: $(FONT)
 	@mkdir -p $(B)/arm9
 	$(BLOCKSDS)/tools/bin2c/bin2c $< $(B)/arm9
 	$(CC) $(CFLAGS9) -c -o $(B)/arm9/font12.bin.o $(B)/arm9/font12_bin.c
 
-# The program and settings page embed the version from the shared header.
-$(B)/arm9/ntr/arm9/main.c.o $(B)/arm9/ntr/arm9/library.c.o: arm9/source/app.h
+# The program and settings page embed the version from the NTR header.
+$(B)/arm9/ntr/arm9/main.c.o $(B)/arm9/ntr/arm9/library.c.o: ntr/version.h
 
 $(B)/arm9/%.c.o: %.c | $(B)/arm9/font12_bin.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS9) -MMD -MP -c -o $@ $<
+
+$(B)/arm9/ntr/skins.s.o: ntr/skins/lagoon.dsk ntr/skins/classicamp.dsk ntr/skins/tape.dsk ntr/skins/luna.dsk
 
 $(B)/arm9/%.s.o: %.s
 	@mkdir -p $(@D)
@@ -83,7 +97,7 @@ $(B)/arm7/%.c.o: %.c
 # Same crate and lock file as the DSi build, separate target directory.
 # --offline: the build never fetches; the locked dependency must be cached.
 $(QUEUE_LIB): rust/queue/Cargo.toml rust/queue/Cargo.lock $(wildcard rust/queue/src/*.rs)
-	cd rust/queue && cargo +nightly-2026-12-04 build --offline --locked -Z build-std=core \
+	cd rust/queue && cargo +nightly-2026-12-04 build --features ntr --offline --locked -Z build-std=core \
 		--release --target armv5te-none-eabi --target-dir ../../$(QUEUE_DIR)
 
 # Link flags (DLDI area, libraries) live in this file: relink when it changes.

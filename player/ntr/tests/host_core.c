@@ -609,7 +609,7 @@ static void folders(void)
     mkdir("fat:/System Volume Information", 0777);
     touch("fat:/Music/Album/02 b.flac");
     touch("fat:/Music/Album/01 A..B.mp3");
-    touch("fat:/Music/Album/notes.txt");
+    touch("fat:/Music/Album/notes.dat");
     touch("fat:/Music/Album/.hidden.mp3");
     touch("fat:/root song.mp3");
     mkdir("fat:/Big", 0777);
@@ -735,7 +735,7 @@ static void read_errors(void)
     lib_card_ok = true;
     lib_init(pump, progress);
 
-    // Album: two tracks among ".", "..", notes.txt and a hidden file. The
+    // Album: two tracks among ".", "..", notes.dat and a hidden file. The
     // last call of a complete read is the one that finds the end.
     CHECK(open_failing(album, 0, 0) && lib.count == 2 && !lib.truncated, "complete read: %d", lib.count);
     int end = dir_calls;
