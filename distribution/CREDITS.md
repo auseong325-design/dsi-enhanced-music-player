@@ -1,4 +1,4 @@
-> **0.54.0-alpha.7 · 개발 중인 알파판 / Alpha build**
+> **0.54.0-alpha.10 · 개발 중인 알파판 / Alpha build**
 > Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.
 >
 > 본체 소스와 수정 내역은 같은 릴리스의 `Source.zip`에 있습니다.

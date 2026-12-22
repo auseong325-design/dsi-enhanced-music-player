@@ -51,7 +51,7 @@ void library_caret(int at);
 // are kept as they were and come back with library_name_end.
 void library_name(void);
 void library_name_end(void);
-const char *library_result_name(int idx);
+bool library_result_song(int idx, song_t *song);
 void library_refresh(void);
 bool library_lists(void);
 #endif

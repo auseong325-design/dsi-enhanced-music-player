@@ -1,12 +1,12 @@
-# DSi Music · 0.54.0-alpha.7
+# DS Music · DSi Music · Windows 0.54.0-alpha.10
 
-**[DS Music · DS / DS Lite · 0.54.0-alpha.10](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.10)**
+[DS · DS Lite / DSi / Windows x64](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.10)
 
-**Alpha · in development**　·　[한국어](README.md)　·　[English](README.en.md)　·　[Download](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.7)　·　[Quick start](distribution/QuickStart.en.md)
+**Alpha · in development**　·　[한국어](README.md)　·　[English](README.en.md)　·　[Download](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.10)　·　[Quick start](distribution/QuickStart.en.md)
 
 Put lyrics or a spectrum on the upper screen and browse tracks on the lower one. DSi Music plays MP3 and FLAC on Nintendo DSi. Its Windows companion shares all 22 themes. The handheld also opens books, photos and short videos. The [DS Music edition](docs/DSi-Music/DS.md) plays MP3 and FLAC on the original DS and DS Lite.
 
-**[What changed in alpha.7](CHANGELOG.md#english)** · Browse songs with the Wheel Classic dial or flip through albums in SilverMix 7. **F6 → Blur** switches the look of all 22 PC skins. This build also addresses the empty library and DSpico USB connection failures in alpha.2.
+**[Changes since alpha.7](CHANGELOG.md)** · Search and playlists now follow the selected skin. Try four new screen savers or use the separate DS edition for tracker music and DPG movies.
 
 | Now playing | Lyrics | Spectrum |
 | :---: | :---: | :---: |
@@ -17,18 +17,22 @@ Put lyrics or a spectrum on the upper screen and browse tracks on the lower one.
 | Hardware | Download | Launch |
 |---|---|---|
 | DS, DS Lite or DS mode | [**DS-Music-0.54.0-alpha.10-NTR.zip**](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.10/DS-Music-0.54.0-alpha.10-NTR.zip) · [DS guide](docs/DSi-Music/DS.md#getting-started-on-a-ds-or-ds-lite) | `roms/ds_music.nds` |
-| DSi mode | [**DSi-Music-0.54.0-alpha.7-SD.zip**](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/DSi-Music-0.54.0-alpha.7-SD.zip) | `roms/dsi_music.nds` |
-| DSi mode and Windows x64 | [**DSi-Music-0.54.0-alpha.7.zip**](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/DSi-Music-0.54.0-alpha.7.zip) | DSi player and `PC/DSi-Music.exe` |
+| DSi mode | [**DSi-Music-0.54.0-alpha.10-SD.zip**](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.10/DSi-Music-0.54.0-alpha.10-SD.zip) | `roms/dsi_music.nds` |
+| DSi mode and Windows x64 | [**DSi-Music-0.54.0-alpha.10.zip**](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.10/DSi-Music-0.54.0-alpha.10.zip) | DSi player and `PC/DSi-Music.exe` |
 
-**On a DS or DS Lite** back up your card, copy `roms/ds_music.nds` and your music, and launch through a homebrew loader with a working DLDI driver. Press **A** to play a file and **START** to pause or resume. The small edition includes favorites, shuffle, repeat, seeking, resume and 22 themes. Compatibility with individual cartridges still needs hardware tests.
+**On a DS or DS Lite** back up your card, copy `roms/ds_music.nds` and your music, and launch through a homebrew loader with a working DLDI driver. Press **A** to play a file and **START** to pause or resume. The small edition includes favorites, shuffle, repeat, seeking, resume and 22 themes. Compatibility with individual cartridges still needs hardware tests. Merge `_dsmusic/skins/` at the card root for the 18 additional themes.
 
-| Aqua · MP3 | Graphite · Favorites | Lime · FLAC |
+| Amp 98 | Tape Deck | Luna XP |
 |:---:|:---:|:---:|
-| ![MP3 on DS](docs/DSi-Music/images/ds-aqua.png) | ![Favorite and repeat on DS](docs/DSi-Music/images/ds-graphite.png) | ![FLAC on DS](docs/DSi-Music/images/ds-lime.png) |
+| ![Amp 98](docs/DSi-Music/images/ds-amp.png) | ![Tape Deck](docs/DSi-Music/images/ds-tape.png) | ![Luna XP](docs/DSi-Music/images/ds-luna.png) |
+
+| DSi · alpha.7 | DSi · alpha.10 | DS Lite · alpha.10 |
+|:---:|:---:|:---:|
+| ![Folder Sky 0.54.0-alpha.7](docs/DSi-Music/images/a7-keys-result-ko.png) | ![Folder Sky 0.54.0-alpha.10](docs/DSi-Music/images/keys-result-ko.png) | ![Lagoon CD](docs/DSi-Music/images/ds-lagoon.png) |
 
 ## First run on DSi
 
-1. Back up your card. Extract **DSi-Music-0.54.0-alpha.7.zip** from the [release](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.7). Copy the **contents** of `SD/` to the card root. For `-SD.zip`, merge just `roms/` and `_dsimusic/` into the root. Preserve your settings, music, custom skins and pairing data.
+1. Back up your card. Extract **DSi-Music-0.54.0-alpha.10.zip** from the [release](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.10). Copy the **contents** of `SD/` to the card root. For `-SD.zip`, merge just `roms/` and `_dsimusic/` into the root. Preserve your settings, music, custom skins and pairing data.
 2. Open `roms/dsi_music.nds` in DSi mode with a homebrew launcher. Run `PC/DSi-Music.exe` on Windows x64. No firmware change is required.
 3. Both interfaces support **Korean and English**. This alpha was mostly tested on a host and in emulation. USB audio is confirmed on a real DSpico. Wireless association and long playback still need device testing.
 
@@ -110,7 +114,7 @@ Folder Sky pairs a backlit keypad with a silver hinge. Soda Beach has a summer w
 | :---: | :---: | :---: |
 | ![Folder Sky](docs/DSi-Music/images/en-folder.png) | ![Soda Beach](docs/DSi-Music/images/en-soda.png) | ![Orbit Black](docs/DSi-Music/images/en-orbit.png) |
 
-Open the [offline theme gallery](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/Theme-Gallery.html) in a browser to switch between the 22 designs, play their sounds and compare the handheld and Windows screens.
+Open the [offline theme gallery](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.10/Theme-Gallery.html) in a browser to switch between the 22 designs, play their sounds and compare the handheld and Windows screens.
 
 ## Connect to a PC
 

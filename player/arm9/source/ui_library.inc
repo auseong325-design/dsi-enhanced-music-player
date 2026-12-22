@@ -30,6 +30,154 @@ static bool page_indexed(library_page_t p)
 
 #include "ui_type.inc"
 
+// 11 x 11 LCD glyphs. Draw them with the skin's own selected/normal ink.
+enum library_icon {
+    IC_SONG, IC_ARTIST, IC_DISC, IC_TAG, IC_STAR, IC_CLOCK, IC_LIST, IC_SCAN,
+    IC_DIR, IC_PLAY, IC_PLUS, IC_NEXT, IC_FIND, IC_SAVE, IC_MOVE, IC_REMOVE,
+    IC_LOOP, IC_MUTE, IC_REWIND, IC_DRIVE, IC_METER, IC_PAUSE, IC_VOLUME
+};
+static void lcd_icon(int x,int y,int id,uint16_t c)
+{
+    static const uint16_t bits[][11]={
+        [IC_SONG]  ={0x003,0x03f,0x1ff,0x103,0x101,0x101,0x107,0x10f,0x707,0x780,0x300},
+        [IC_ARTIST]={0x070,0x088,0x088,0x088,0x070,0,0x1fc,0x202,0x401,0x401,0x7ff},
+        [IC_DISC]  ={0x0f8,0x104,0x212,0x421,0x471,0x451,0x471,0x421,0x212,0x104,0x0f8},
+        [IC_TAG]   ={0x7e0,0x410,0x508,0x404,0x402,0x401,0x202,0x104,0x088,0x050,0x020},
+        [IC_STAR]  ={0x020,0x020,0x070,0x070,0x7ff,0x3fe,0x1fc,0x0f8,0x1dc,0x18c,0x104},
+        [IC_CLOCK] ={0x0f8,0x104,0x222,0x421,0x421,0x439,0x401,0x401,0x202,0x104,0x0f8},
+        [IC_LIST]  ={0,0x5ff,0,0,0x5ff,0,0,0x5ff,0,0,0},
+        [IC_SCAN]  ={0x0f0,0x10a,0x206,0x21e,0,0,0,0x3c2,0x302,0x284,0x078},
+        [IC_DIR]   ={0,0x3c0,0x420,0x7ff,0x401,0x401,0x401,0x401,0x401,0x7ff,0},
+        [IC_PLAY]  ={0,0x100,0x1c0,0x1f0,0x1fc,0x1ff,0x1fc,0x1f0,0x1c0,0x100,0},
+        [IC_PLUS]  ={0,0x070,0x070,0x070,0x3fe,0x3fe,0x3fe,0x070,0x070,0x070,0},
+        [IC_NEXT]  ={0,0x202,0x382,0x3e2,0x3fa,0x3fe,0x3fa,0x3e2,0x382,0x202,0},
+        [IC_FIND]  ={0x1c0,0x220,0x410,0x410,0x410,0x220,0x1f0,0x018,0x00c,0x006,0x003},
+        [IC_SAVE]  ={0x7fe,0x492,0x492,0x4f9,0x401,0x5fd,0x505,0x505,0x505,0x505,0x7ff},
+        [IC_MOVE]  ={0x020,0x070,0x0f8,0x020,0x020,0x020,0x020,0x020,0x0f8,0x070,0x020},
+        [IC_REMOVE]={0,0,0,0,0x3fe,0x3fe,0x3fe,0,0,0,0},
+        [IC_LOOP]  ={0x008,0x1fc,0x202,0x408,0x400,0x401,0x001,0x081,0x202,0x1fc,0x080},
+        [IC_MUTE]  ={0,0x040,0x0c0,0x1d1,0x7ca,0x7c4,0x7ca,0x1d1,0x0c0,0x040,0},
+        [IC_REWIND]={0,0x021,0x063,0x0e7,0x1ef,0x3ff,0x1ef,0x0e7,0x063,0x021,0},
+        [IC_DRIVE] ={0x1fc,0x204,0x404,0x404,0x404,0x404,0x404,0x57c,0x554,0x554,0x7fc},
+        [IC_METER] ={0,0x00c,0x00c,0x00c,0x30c,0x30c,0x36c,0x36c,0x36c,0x36c,0},
+        [IC_PAUSE] ={0,0x198,0x198,0x198,0x198,0x198,0x198,0x198,0x198,0x198,0},
+        [IC_VOLUME]={0,0x044,0x0c2,0x1d1,0x7c9,0x7c9,0x7c9,0x1d1,0x0c2,0x044,0}
+    };
+    for (int j=0;j<11;j++)
+        for (unsigned b=bits[id][j],k=0;b;b>>=1,k++)
+            if (b&1) rect(BOT,x+10-k,y+j,1,1,c);
+}
+
+static void collection_page(const library_view_t *v)
+{
+    const catalog_status_t *s=catalog_status();
+    bool home=v->page==LIB_HOME, groups=v->page==LIB_GROUPS, lists=v->page==LIB_LISTS;
+    bool scanning=library_filling() || catalog_busy();
+    bool folder=groups || lists || (home && v->cursor==6);
+    if (changed(TOP,6,hi(904,folder)))
+    {
+        fill(TOP,0,16,256,176,T->bg);
+        draw_art(NULL,false,folder);
+    }
+    clear_title_panel();
+    fill(TOP,0,124,256,30,T->bg);
+    int total;
+    const char *name=library_row(v->cursor,&total);
+    const char *line1="", *line2="", *foot="";
+    char stats[80],pos[48],summary[96];
+    song_t song;
+    if (home)
+    {
+        if (v->cursor<4 && total>0)
+        {
+            catalog_order_t order=(catalog_order_t)v->cursor;
+            line1=catalog_field(catalog_index(order,0),order);
+            if (total>1) line2=catalog_field(catalog_index(order,catalog_boundary(order,1)),order);
+        }
+        else if (v->cursor==4 || v->cursor==5)
+        {
+            shelf_t shelf=v->cursor==4 ? STARS : HISTORY;
+            if (collection_get(shelf,0,&song))
+            {
+                line1=song.title && *song.title ? song.title : song.path;
+                line2=song.artist ? song.artist : "";
+            }
+            else line1=v->cursor==4 ? TX("별표를 붙인 곡","Starred tracks") : TX("재생 기록 없음","No history");
+        }
+        else if (v->cursor==6)
+        {
+            line1="M3U / M3U8 / CUE";
+            line2="_dsimusic";
+        }
+        else
+        {
+            snprintf(stats,sizeof(stats),TX("%d곡   앨범 %d","%d tracks   Albums %d"),
+                     catalog_count(),catalog_groups(SORT_ALBUM));
+            line1=stats;
+            line2=*catalog_root() ? catalog_root() : TX("카트리지 · 본체 SD","Cartridge + SD");
+        }
+        foot=v->cursor==7 ? TX("A 음악 찾기    X 메뉴","A Scan    X Menu") :
+                            TX("A 열기    Y 검색    X 메뉴","A Open    Y Find    X Menu");
+    }
+    else if (groups && v->count && total>0)
+    {
+        int start=catalog_boundary(v->order,v->cursor);
+        line1=catalog_field(catalog_index(v->order,start),SORT_TITLE);
+        if (total>1) line2=catalog_field(catalog_index(v->order,start+1),SORT_TITLE);
+        snprintf(summary,sizeof(summary),TX("%d곡    A 곡 목록","%d tracks    A Open"),total);
+        foot=summary;
+    }
+    else if (lists)
+    {
+        line1=v->count ? "M3U / M3U8 / CUE" : TX("저장된 목록 없음","No playlists");
+        foot=v->count ? TX("A 재생    B 뒤로","A Play    B Back") :
+                        TX("대기열  X 메뉴  M3U8 저장","Queue   X Menu   Save M3U8");
+    }
+    else if (library_song(v->cursor,&song))
+    {
+        line1=song.artist ? song.artist : "";
+        line2=song.album ? song.album : "";
+        foot=collection_contains(&song) ? TX("★ 즐겨찾기    A 재생","★ Favorite    A Play") :
+                                         TX("A 재생    X 메뉴    Y 검색","A Play    X Menu    Y Find");
+    }
+    else if (v->page==LIB_STARS)
+    {
+        line1=TX("즐겨찾기 없음","No favorites");
+        foot=TX("곡 선택 후 X  즐겨찾기 전환","Select a song   X   Favorite +/-");
+    }
+    else if (v->page==LIB_RECENT)
+    {
+        line1=TX("재생 기록 없음","No history");
+        foot=TX("재생한 곡을 64곡까지 표시","Last 64 tracks played");
+    }
+    else
+    {
+        line1=scanning ? catalog_state() : TX("등록된 음악 없음","No tracks");
+        foot=TX("A 음악 찾기    Y 검색","A Scan    Y Find");
+    }
+    draw_title(116,25,132,*name ? name : library_heading());
+    stext(TOP,FONT_12,116,61,132,line1,T->text);
+    stext(TOP,FONT_12,116,75,132,line2,T->sub);
+    if (v->count)
+    {
+        snprintf(pos,sizeof(pos),"%d / %d",v->cursor+1,v->count);
+        stext(TOP,FONT_12,116,89,132,pos,T->accent);
+    }
+    int w=v->count ? (240*(v->cursor+1)+v->count-1)/v->count : 0;
+    if (w && !put_bar(TOP,"prog_fill",8,128,w)) rect(TOP,8,128,w,6,T->accent);
+    str(TOP,FONT_12,8,138,240,library_heading(),T->text,CENTER,true);
+    if (scanning || s->unread || s->skipped || s->phase==CAT_ERROR ||
+        s->phase==CAT_CANCELLED || s->phase==CAT_VOLATILE)
+    {
+        snprintf(summary,sizeof(summary),TX("%s  %u곡  제외 %u  오류 %u","%s  %u  Skip %u  Errors %u"),
+                 catalog_state(),s->found,s->skipped,s->unread);
+        foot=summary;
+    }
+    fill(TOP,0,154,256,38,T->bg);
+    skin_stamp(TOP,16,167,T->accent);
+    stext(TOP,FONT_12,36,166,205,foot,T->text);
+}
+
 static void draw_library_top(const app_model_t *m)
 {
     const library_view_t *v = m->library;
@@ -37,66 +185,52 @@ static void draw_library_top(const app_model_t *m)
     const bool filling = library_filling();
     uint32_t key = hi(hi(hi(hi(503, v->revision), s->phase), s->found), s->skipped);
     key = hi(hi(hi(key, s->unread), s->quiet), filling);
-    if (v->page==LIB_KEYBOARD && v->naming) key=hi(key,m->np.count);
+    key = hi(key,collection_revision());
+    if (v->page==LIB_KEYBOARD && v->naming) key=hi(key,player_queue_revision());
     if (!changed(TOP, 1, key)) return;
-    if (v->page==LIB_KEYBOARD) { type_top(m); return; }
-    region_set(TOP,2,false); // Draw a fresh keyboard panel when we come back.
-    rect(TOP, 0, 16, 256, 176, T->bg);
-    char detail[96];
-    if (v->page==LIB_LISTS)
-        snprintf(detail,sizeof(detail),TX("%d개",v->count==1 ? "%d item" : "%d items"),v->count);
-    else
+    bool one=v->page==LIB_KEYBOARD && !v->naming && v->matches==1;
+    if (one || (v->page==LIB_RESULTS && v->count))
     {
-        int count=filling ? (int)s->found : v->page==LIB_RESULTS ? v->matches : catalog_count();
-        snprintf(detail,sizeof(detail),TX("%d곡",count==1 ? "%d track" : "%d tracks"),count);
+        // Keep the theme's own sleeve here. The playing song's cover
+        // may belong to another record entirely.
+        song_t match;
+        int pos=one ? 0 : v->cursor;
+        if (library_result_song(pos,&match))
+        {
+            region_set(TOP,2,false);
+            if (changed(TOP,6,hi(517,one)))
+            {
+                fill(TOP,0,16,256,176,T->bg);
+                draw_art(NULL,false,false);
+                if (one) search_shortcuts();
+            }
+            clear_title_panel();
+            draw_title(116,25,132,match.title);
+            stext(TOP,FONT_12,116,61,132,match.artist,T->text);
+            stext(TOP,FONT_12,116,75,132,match.album,T->sub);
+            char position[40];
+            snprintf(position,sizeof(position),"%d / %d",pos+1,v->matches);
+            stext(TOP,FONT_12,116,89,132,v->searching ? TX("검색 중","Searching...") :
+                  one ? TX("검색 결과  1곡","1 song") : position,T->accent);
+            fill(TOP,0,124,256,30,T->bg);
+            int w=240*(pos+1)/v->matches;
+            if (!put_bar(TOP,"prog_fill",8,128,w)) rect(TOP,8,128,w,6,T->accent);
+            const char *file=strrchr(match.path,'/');
+            str(TOP,FONT_12,8,138,240,one ? (file ? file+1 : match.path) :
+                library_heading(),T->text,CENTER,true);
+            if (!one) draw_info_panel(match.path,v->searching ? TX("검색 중","Searching...") :
+                TX("A 재생    B 검색어 수정    X 메뉴","A Play    B Edit search    X Menu"));
+            return;
+        }
     }
-    text(TOP, FONT_16, 10, 24, 173, library_heading(), T->text);
-    text_right(TOP, FONT_12, 182, 27, 64, detail, T->accent);
-    rrect(TOP, 8, 49, 240, 89, T->panel);
-    rect(TOP, 8, 51, 3, 85, T->accent);
-    song_t song;
-    if (v->page==LIB_LISTS)
+    if (v->page==LIB_KEYBOARD || (v->page==LIB_RESULTS && !v->count))
     {
-        int ignored;
-        text(TOP, FONT_16, 18, 58, 218, v->count ? library_row(v->cursor,&ignored) : TX("저장한 목록이 없어요","No playlists yet"), T->text);
-        text(TOP, FONT_12, 18, 85, 218, TX("대기열에서 X → M3U8 저장","Queue  X  →  Save M3U8"), T->sub);
-        text(TOP, FONT_12, 18, 111, 218, TX("선택하면 순서대로 재생해요","Choose a list to play in order"), T->accent);
+        region_set(TOP,6,false);
+        type_top(m);
+        return;
     }
-    else if (library_song(v->cursor, &song))
-    {
-        int ignored;
-        text(TOP, FONT_16, 18, 56, 218, library_row(v->cursor,&ignored), T->text);
-        text(TOP, FONT_12, 18, 78, 220, song.artist && *song.artist ? song.artist : TX("가수 정보 없음","Unknown artist"), T->sub);
-        text(TOP, FONT_12, 18, 96, 220, song.album && *song.album ? song.album : TX("앨범 정보 없음","Unknown album"), T->sub);
-        snprintf(detail,sizeof(detail),"%d / %d   %s",v->cursor+1,v->count,
-                 collection_contains(&song) ? TX("즐겨찾기","Favorites") : "");
-        text(TOP, FONT_12, 18, 116, 220, detail, T->accent);
-    }
-    else
-    {
-        int count;
-        const char *name = library_row(v->cursor,&count);
-        const bool looking = filling && page_indexed(v->page);
-        text(TOP, FONT_16, 18, 59, 222, looking ? TX("음악을 찾고 있어요","Looking for music") :
-             *name ? name : TX("아직 비어 있어요","Empty"), T->text);
-        if (filling) snprintf(detail,sizeof(detail),TX("다 찾으면 목록이 채워져요","The list fills in when done."));
-        else snprintf(detail,sizeof(detail),TX("가수 %d   앨범 %d   장르 %d","Artists %d  Albums %d  Genres %d"),
-                 catalog_groups(SORT_ARTIST),catalog_groups(SORT_ALBUM),catalog_groups(SORT_GENRE));
-        text(TOP, FONT_12, 18, 86, 222, detail, T->sub);
-        const char *source = catalog_root();
-        text(TOP, FONT_12, 18, 111, 222, *source ? source : TX("카트리지 · 본체 SD","Cartridge and SD"), T->accent);
-    }
-    if (v->page==LIB_LISTS) snprintf(detail,sizeof(detail),"M3U · M3U8 · CUE");
-    else if (s->phase == CAT_IDLE && !filling) snprintf(detail,sizeof(detail),TX("아래에서 전체 다시 찾기를 선택하세요","Select Rescan all to find music."));
-    else snprintf(detail,sizeof(detail),TX("%s  %u곡 · 제외 %u",s->found==1 ? "%s  %u track  ·  skipped %u" : "%s  %u tracks  ·  skipped %u"),catalog_state(),s->found,s->skipped);
-    if (v->page!=LIB_LISTS && s->unread)
-    {
-        size_t n=strlen(detail);
-        snprintf(detail+n,sizeof(detail)-n,TX(" · 못 읽은 폴더 %u","  ·  unread %u"),s->unread);
-    }
-    text(TOP, FONT_12, 10, 147, 236, detail, T->sub);
-    text(TOP, FONT_12, 10, 169, 236,
-         v->searching ? TX("검색 중 · 잠시만 기다려 주세요","Searching. Please wait.") : TX("A 선택   B 뒤로   X 메뉴   Y 검색","A Select   B Back   X Menu   Y Find"), T->accent);
+    region_set(TOP,2,false);
+    collection_page(v);
 }
 
 static void draw_library(const app_model_t *m)
@@ -108,7 +242,7 @@ static void draw_library(const app_model_t *m)
     uint32_t key = hi(hi(hi(hi(31,v->revision),s->phase),s->quiet),filling);
     if (!v->count && filling && indexed) key = hi(key,s->found);
     if (!changed(BOT, 1, key)) return;
-    rect(BOT,0,22,256,170,T->bg);
+    fill(BOT,0,22,256,170,T->bg);
     button(BOT,"pill46",2,25,46,14,false,TX("◀ 뒤로","◀ Back"));
     text(BOT,FONT_12,54,26,94,library_heading(),T->text);
     button(BOT,"pill48",152,25,48,14,false,TX("검색 Y","Find Y"));
@@ -116,30 +250,65 @@ static void draw_library(const app_model_t *m)
     if (!v->count)
     {
         char line[64];
-        if (indexed && filling) snprintf(line,sizeof(line),TX("음악을 찾고 있어요 · %u곡","Looking for music: %u"),s->found);
+        if (indexed && filling) snprintf(line,sizeof(line),TX("음악 검색 중  %u곡","Looking for music: %u"),s->found);
         else snprintf(line,sizeof(line),"%s",v->searching ? TX("검색 중","Searching") :
-                      indexed && !catalog_count() ? TX("아직 찾은 음악이 없어요","No music found yet") :
-                      v->page==LIB_RESULTS ? TX("일치하는 곡이 없어요","No matches") : TX("목록이 비어 있어요","Nothing here yet"));
-        text_center(BOT,FONT_12,6,95,244,line,T->text);
-        text_center(BOT,FONT_12,6,118,244,indexed && !filling && !catalog_count() ?
-                    TX("A를 누르면 음악을 찾아요","A Look for music") : TX("B로 돌아가기","B Back"),T->sub);
+                      indexed && !catalog_count() ? TX("등록된 음악 없음","No music found yet") :
+                      v->page==LIB_RESULTS ? TX("일치하는 곡 없음","No matches") : TX("빈 목록","Nothing here yet"));
+        if (!indexed)
+        {
+            int icon=v->page==LIB_STARS ? IC_STAR : v->page==LIB_RECENT ? IC_CLOCK : IC_LIST;
+            lcd_icon(8,46,icon,T->sub);
+            text(BOT,FONT_12,26,46,210,v->page==LIB_LISTS ? TX("저장한 목록 없음","No playlists") :
+                 v->page==LIB_STARS ? TX("즐겨찾기 없음","No favorites") : TX("재생 기록 없음","No history"),T->sub);
+        }
+        else text_center(BOT,FONT_12,6,95,244,line,T->text);
         return;
     }
+    const char *id=use_skin ? skin_id(cur_theme) : "";
+    bool striped=!strcmp(id,"itunes"), diner=!strcmp(id,"diner"), amp=!strcmp(id,"classicamp");
+    bool numbered=diner || amp || motif==REELS;
+    bool categories=v->page==LIB_HOME || v->page==LIB_GROUPS || v->page==LIB_LISTS;
     for (int i=0; i<8 && v->top+i<v->count; i++)
     {
         int pos=v->top+i, y=42+18*i, count;
         const char *name=library_row(pos,&count);
         bool sel=pos==v->cursor;
-        if (sel) rrect(BOT,4,y,241,18,T->accent);
-        else if (i) rect(BOT,8,y,233,1,T->line);
-        text(BOT,FONT_12,11,y+3,count<0 ? 229 : 184,name,sel ? T->on_accent : T->text);
+        uint16_t ink=T->text, color=T->accent;
+        if (sel)
+        {
+            gfx_clip(0,y,246,18);
+            if (put(BOT,"row_sel20",0,y-1)) ink=T->sel_text;
+            else { rect(BOT,0,y,246,18,T->accent); ink=T->on_accent; }
+            gfx_noclip();
+            color=ink;
+        }
+        else if (striped && (i&1)) rect(BOT,0,y,246,18,blend(T->panel,T->accent,23));
+        else if (diner || motif==REELS) rect(BOT,5,y+17,235,1,T->line);
+        int x=25;
+        if (numbered && pos<99)
+        {
+            char mark[16];
+            if (diner) snprintf(mark,sizeof(mark),"%c%d",'A'+pos/9,1+pos%9);
+            else snprintf(mark,sizeof(mark),"%02d",pos+1);
+            text(BOT,FONT_12,7,y+3,19,mark,color);
+            x=28;
+        }
+        else
+        {
+            int icon=v->page==LIB_HOME ? pos : v->page==LIB_LISTS ? IC_LIST :
+                     v->page==LIB_GROUPS ? (int)v->order : v->page==LIB_STARS ? IC_STAR : IC_SONG;
+            lcd_icon(8,y+3,icon,color);
+        }
+        text(BOT,FONT_12,x,y+3,(count>=0 ? 183 : categories ? 223 : 241)-x,name,ink);
         if (count>=0)
         {
             char size[16];
             if (filling && v->page==LIB_HOME && pos<4) strcpy(size,"...");
             else snprintf(size,sizeof(size),"%d",count);
-            text_right(BOT,FONT_12,192,y+3,46,size,sel ? T->on_accent : T->sub);
+            text_right(BOT,FONT_12,184,y+3,43,size,sel ? ink : T->sub);
         }
+        if (categories && !(v->page==LIB_HOME && pos==7))
+            triangle(BOT,233,y+5,5,8,1,color);
     }
     if (v->count>8)
     {

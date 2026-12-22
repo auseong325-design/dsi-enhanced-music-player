@@ -6,7 +6,7 @@
 // Preferences cross the Rust boundary as bytes. Zero in a key slot means
 // inherit the factory binding. A disabled key has its own explicit action.
 enum { PAGE_SOUND, PAGE_DISPLAY, PAGE_INPUT, PAGE_DEVICE, PAGE_COUNT };
-enum { PREF_ROWS = 5, PREF_STRIDE = 8 }; // touch column zero only focuses the row
+enum { PREF_ROWS = 5, PREF_STRIDE = 16 }; // touch column zero only focuses the row
 enum {
     ROW_HEADROOM, ROW_GAIN, ROW_EFFECTS, ROW_SLEEP, ROW_EQ,
     ROW_THEME, ROW_LIGHT, ROW_TOP, ROW_MOTION, ROW_SAVER,
@@ -21,7 +21,7 @@ enum { FN_DEFAULT, FN_PLAY, FN_FOLDER, FN_MENU, FN_VIEW,
        FN_PREV, FN_NEXT, FN_QUEUE, FN_STAR,
        FN_REPEAT, FN_SHUFFLE, FN_LOOP, FN_OFF, FN_COUNT };
 enum { FX_OFF, FX_IDLE, FX_SOFT, FX_NORMAL, FX_COUNT };
-enum { SAVER_OFF, SAVER_CLOCK, SAVER_TRACK, SAVER_COUNT };
+enum { SAVER_OFF, SAVER_CLOCK, SAVER_TRACK, SAVER_ANALOG, SAVER_VINYL, SAVER_NIGHT, SAVER_TAPE, SAVER_COUNT };
 
 typedef struct {
     uint8_t english, effects, still, saver, lid_lock;

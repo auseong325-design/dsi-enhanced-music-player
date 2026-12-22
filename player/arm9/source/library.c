@@ -264,9 +264,11 @@ void library_name_end(void)
     library_refresh();
 }
 
-const char *library_result_name(int idx)
+bool library_result_song(int idx, song_t *song)
 {
-    return idx >= 0 && idx < view.matches ? catalog_field(matches[idx], SORT_TITLE) : "";
+    if (idx < 0 || idx >= view.matches || !catalog_song(matches[idx],song)) return false;
+    song->title = catalog_field(matches[idx], SORT_TITLE);
+    return true;
 }
 
 const char *library_key(int idx)

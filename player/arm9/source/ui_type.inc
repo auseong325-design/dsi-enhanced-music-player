@@ -10,7 +10,7 @@ static uint16_t type_ink(uint16_t face)
 }
 
 // 13 x 11 LCD symbols for the keyboard's top strip. One row per halfword.
-static void type_stamp(int x, int y, uint16_t c)
+static void theme_mark(int screen, int x, int y, uint16_t c, const char *id, motif_t shape)
 {
     static const uint16_t stamp[][11] = {
         [GLASS]       ={0x0000,0x03f8,0x071c,0x0aaa,0x1fff,0x088a,0x0514,0x0228,0x0150,0x00e0,0x0040},
@@ -31,12 +31,26 @@ static void type_stamp(int x, int y, uint16_t c)
         [BEACH_WAVE]  ={0x0000,0x00c0,0x00c0,0x0700,0x0886,0x0886,0x0700,0x0000,0x0e38,0x11c7,0x0000},
         [ORBIT_DIAL]  ={0x01f0,0x020a,0x0406,0x080a,0x0812,0x0832,0x0862,0x0882,0x0504,0x0608,0x09f0},
     };
+    // The five later skins share key shapes but have their own emblems.
+    static const uint16_t wheel[]={0x01f0,0x060c,0x0802,0x11f1,0x1111,0x1b1b,0x1111,0x11f1,0x0802,0x060c,0x01f0};
+    static const uint16_t disc_mark[]={496,1548,2066,4241,4369,4545,4225,4225,2050,1548,496};
+    static const uint16_t panes[]={0,0xffe,0x842,0x842,0x842,0xffe,0x842,0x842,0x842,0xffe,0};
+    static const uint16_t jukebox[]={496,1548,2290,1290,1170,1170,1170,2046,1290,1290,2046};
+    static const uint16_t bolt[]={124,248,496,992,2044,504,240,224,192,128,256};
+    const uint16_t *mark=!strcmp(id,"ipod") ? wheel : !strcmp(id,"itunes") ? disc_mark :
+        !strcmp(id,"luna") ? panes : !strcmp(id,"diner") ? jukebox :
+        !strcmp(id,"classicamp") ? bolt : stamp[shape];
     for (int r=0;r<11;r++)
     {
-        unsigned v=stamp[motif][r];
+        unsigned v=mark[r];
         for (int i=0; i<13 && v; i++, v>>=1)
-            if (v&1) rect(BOT,x+12-i,y+r,1,1,c);
+            if (v&1) rect(screen,x+12-i,y+r,1,1,c);
     }
+}
+
+static void skin_stamp(int screen,int x,int y,uint16_t c)
+{
+    theme_mark(screen,x,y,c,use_skin ? skin_id(cur_theme) : "",motif);
 }
 
 static void type_banner(const app_model_t *m)
@@ -49,7 +63,7 @@ static void type_banner(const app_model_t *m)
     rect(BOT,CAP_BACK_WIDTH,3,1,15,edge);
     for (int i=0; i<5; i++) rect(BOT,5+i,10-i,1,1+i*2,T->accent);
     text_center(BOT,FONT_12,11,5,41,TX("뒤로","Back"),T->text);
-    type_stamp(64,5,T->accent);
+    skin_stamp(BOT,64,5,T->accent);
     text(BOT,FONT_12,83,5,116,v->naming ? TX("재생목록 이름","Playlist name") :
                                       TX("보관함 검색","Find music"),T->text);
     const char *name=v->keyboard==KBD_KO ? TX("한글","KO") :
@@ -326,23 +340,10 @@ static void type_deck(const app_model_t *m)
     previous=v->key;
 }
 
-// Compose one 16-pixel strip before showing it on the upper LCD. The
-// reader and video controls are never visible while the keyboard is open.
-// Clipping also keeps taller user fonts within the shared scratch space.
-static void type_line(int x, int y, int w, int font, const char *label,
-                      uint16_t ink, uint16_t paper, int align, int number)
+// The keyboard and the reader never need this strip at the same time.
+// Restore the actual skin pixels under the text, even on a textured LCD.
+static void type_present(int x,int y,int w)
 {
-    gfx_surface_t row={.px=strip};
-    gfx_bind(TOP,&row);
-    gfx_clip(x,0,w,16);
-    rect(TOP,x,0,w,16,paper);
-    if (number)
-    {
-        char mark[]={'0',(char)('0'+number),0};
-        text(TOP,FONT_12,x+1,2,19,mark,T->accent);
-        text(TOP,FONT_12,x+22,2,w-25,label,ink);
-    }
-    else str(TOP,font,x,font==FONT_16 ? 0 : 2,w,label,ink,align,false);
     gfx_noclip();
     gfx_bind(TOP,NULL);
     gfx_dirty(TOP,x,y,w,16);
@@ -350,69 +351,159 @@ static void type_line(int x, int y, int w, int font, const char *label,
     for (int j=0;j<16;j++) memcpy(lcd+j*256,strip+j*256+x,(size_t)w*2);
 }
 
+static void type_line(int x, int y, int w, int font, const char *label,
+                      uint16_t ink, uint16_t paper, int align, bool themed)
+{
+    const uint16_t *ch=themed ? gfx_chrome(TOP) : NULL;
+    gfx_surface_t row={.px=strip,.chrome=ch ? ch+y*256 : NULL};
+    gfx_bind(TOP,&row);
+    gfx_clip(x,0,w,16);
+    fill(TOP,x,0,w,16,paper);
+    str(TOP,font,x,font==FONT_16 ? 0 : 2,w,label,ink,align,themed);
+    type_present(x,y,w);
+}
+
+static void search_key(int x, int w, const char *key, const char *label)
+{
+    uint16_t cap=blend(T->panel,T->text,185);
+    rrect(TOP,x,165,w,15,cap);
+    text_center(TOP,FONT_12,x,166,w,key,type_ink(cap));
+    stext(TOP,FONT_12,x+w+3,166,46,label,T->text);
+}
+
+static void search_shortcuts(void)
+{
+    search_key(14,15,"X",TX("한영","ABC"));
+    search_key(63,15,"Y",TX("지움","Del"));
+    search_key(111,22,"LR",TX("커서","Move"));
+    search_key(167,39,"START",TX("전체","List"));
+}
+
+static void search_note(int x,int y)
+{
+    // A pair of eighth notes, drawn on the same grid as the 12px type.
+    static const uint8_t note[]={0x03,0x3f,0xff,0xc1,0x81,0x81,0x87,0x87,0x86,0xe0,0xe0,0xc0};
+    for(int j=0;j<12;j++)
+        for(int i=0;i<8;i++)
+            if(note[j] & (128>>i)) rect(TOP,x+2+i,y+j,1,1,T->accent);
+}
+
+static void search_preview(const library_view_t *v)
+{
+    const bool keyboard=v->page==LIB_KEYBOARD;
+    const bool filling=library_filling();
+    const bool spacious=v->matches<=3;
+    const uint16_t heading=gfx_chrome(TOP) ? type_ink(gfx_chrome(TOP)[26*256+15]) : T->text;
+    bool full=changed(TOP,2,hi(hi(hi(811,keyboard),spacious),!!v->query[0]));
+    if (full)
+    {
+        fill(TOP,0,16,256,176,T->bg);
+        if (!gfx_chrome(TOP)) rrect(TOP,6,40,244,148,T->panel);
+        stext(TOP,FONT_12,10,20,145,*v->query ? TX("검색 결과","Search results") :
+                                              TX("모든 곡","All songs"),heading);
+        rect(TOP,14,159,228,1,blend(T->panel,T->text,66));
+        if (keyboard) search_shortcuts();
+        else str(TOP,FONT_12,12,166,232,TX("B  검색어 수정","B  Edit search"),T->text,CENTER,true);
+    }
+    char buf[64];
+    snprintf(buf,sizeof(buf),TX("%d곡",v->matches==1 ? "%d song" : "%d songs"),v->matches);
+    const char *count=filling ? TX("음악 찾는 중","Scanning") : v->searching ? TX("검색 중","Searching") : buf;
+    if (changed(TOP,3,hs(43,count)) || full)
+        type_line(156,18,90,FONT_12,count,heading,T->bg,RIGHT,true);
+
+    // No per-keystroke file access. The catalog already holds every label.
+    // Two short lines for up to three matches, six compact rows otherwise.
+    for(int i=0;i<6;i++)
+    {
+        int y=46+19*i;
+        song_t song;
+        bool found=library_result_song(spacious ? i/2 : i,&song);
+        bool detail=spacious && (i&1);
+        const char *label="";
+        if (found)
+        {
+            label=song.title;
+            if (detail)
+            {
+                const char *file=strrchr(song.path,'/');
+                label=*song.artist ? song.artist : *song.album ? song.album :
+                      file ? file+1 : song.path;
+                if (!strcmp(label,song.title)) label=song.path;
+            }
+        }
+        else if (!v->matches && i==2)
+        {
+            if (filling) snprintf(buf,sizeof(buf),TX("%u곡 찾음","Found %u songs"),catalog_status()->found);
+            label=filling ? buf : v->searching ? TX("검색 중","Searching...") :
+                  !catalog_count() ? TX("보관함이 비어 있습니다","Library is empty") :
+                  TX("일치하는 곡이 없습니다","No matches");
+        }
+        bool empty=!v->matches;
+        const char *artist=found && !spacious ? song.artist : "";
+        if (!changed(TOP,8+i,hs(hs(hi(hi(71,found),empty),label),artist)) && !full) continue;
+        // Compose off-screen to avoid exposing half-painted rows to scanout.
+        const uint16_t *ch=gfx_chrome(TOP);
+        gfx_surface_t row={.px=strip,.chrome=ch ? ch+y*256 : NULL};
+        gfx_bind(TOP,&row);
+        gfx_clip(12,0,232,16);
+        fill(TOP,12,0,232,16,T->panel);
+        int w=211;
+        if (*artist && utext_width_font(FONT_12,label)<127)
+        {
+            str(TOP,FONT_12,167,2,76,artist,T->sub,RIGHT,true);
+            w=129;
+        }
+        if (found && !detail) search_note(14,2);
+        str(TOP,found && spacious && !detail ? FONT_16 : FONT_12,empty ? 12 : 32,
+            found && spacious && !detail ? 0 : 2,empty ? 232 : w,label,
+            detail ? T->sub : T->text,empty ? CENTER : LEFT,true);
+        type_present(12,y,232);
+    }
+}
+
 static void type_top(const app_model_t *m)
 {
     const library_view_t *v=m->library;
+    if (!v->naming) { search_preview(v); return; }
     char buf[sizeof(v->query)+16];
-    bool full=changed(TOP,2,hi(587,v->naming));
+    // Show the actual queue in export order, with no file opens on a keypress.
+    int count=player_queue_len();
+    bool full=changed(TOP,2,hi(587,player_queue_revision()));
     if (full)
     {
-        rect(TOP,0,16,256,176,T->bg);
-        text(TOP,FONT_16,10,23,158,v->naming ? TX("재생목록 저장","Save playlist") :
-                                            TX("검색 결과","Matches"),T->text);
-        rrect(TOP,8,46,240,91,T->panel);
-        rect(TOP,8,48,3,87,T->accent);
-        if (v->naming)
+        fill(TOP,0,16,256,176,T->bg);
+        if (!gfx_chrome(TOP)) rrect(TOP,6,40,244,148,T->panel);
+        uint16_t ink=gfx_chrome(TOP) ? type_ink(gfx_chrome(TOP)[26*256+15]) : T->text;
+        skin_stamp(TOP,10,21,ink);
+        stext(TOP,FONT_12,29,20,136,TX("재생목록 저장","Save playlist"),ink);
+        snprintf(buf,sizeof(buf),TX("%d곡",count==1 ? "%d song" : "%d songs"),count);
+        text_right(TOP,FONT_12,168,20,78,buf,ink);
+        rect(TOP,15,84,226,1,blend(T->panel,T->text,65));
+        for (int i=0;i<count && i<4;i++)
         {
-            text(TOP,FONT_12,20,54,216,TX("대기열을 이 이름으로 저장합니다","Save current queue as"),T->sub);
-            rect(TOP,20,100,212,1,T->line);
+            char number[]={'0',(char)('1'+i),0};
+            stext(TOP,FONT_12,17,89+i*17,18,number,T->accent);
+            stext(TOP,FONT_12,40,89+i*17,199,player_queue_name(i),T->text);
         }
-        else for (int i=1;i<4;i++) rect(TOP,18,49+21*i,220,1,T->line);
-        text_center(TOP,FONT_12,6,147,244,TX("X 한영    Y 지움    L R 커서 이동","X Language    Y Del    L R Move"),T->sub);
-        rrect(TOP,8,166,240,21,T->button);
-        text_center(TOP,FONT_12,9,171,238,v->naming ?
-                    TX("B 취소        START 저장","B Cancel       START Save") :
-                    TX("B 뒤로        START 전체 결과","B Back       START All results"),T->text);
+        rect(TOP,15,159,226,1,blend(T->panel,T->text,65));
+        search_key(14,15,"X",TX("한영","ABC"));
+        search_key(63,15,"Y",TX("지움","Del"));
+        search_key(111,22,"LR",TX("커서","Move"));
+        search_key(167,39,"START",TX("저장","Save"));
     }
-    int count=v->naming ? m->np.count : v->matches;
-    if (changed(TOP,3,hi(hi(43,count),v->searching)) || full)
+    // Preview the normalized name, including a user-typed extension.
+    if (!changed(TOP,4,hs(192,v->query)) && !full) return;
+    bool valid=!v->query[0] || session_name(v->query,buf,sizeof(buf));
+    if (!v->query[0]) strcpy(buf,"DSi-####.m3u8");
+    else if (!valid) strcpy(buf,v->query);
+    if (valid && utext_width_font(FONT_16,buf)>216)
     {
-        snprintf(buf,sizeof(buf),TX("%d곡",count==1 ? "%d track" : "%d tracks"),count);
-        type_line(168,24,78,FONT_12,!v->naming && v->searching ?
-                  TX("검색 중","Searching") : buf,T->accent,T->bg,RIGHT,0);
+        static const char end[]="...m3u8";
+        int n=utext_fit(FONT_16,buf,216-utext_width_font(FONT_16,end));
+        if ((size_t)n+sizeof(end)<=sizeof(buf)) memcpy(buf+n,end,sizeof(end));
     }
-    if (v->naming)
-    {
-        // Preview the normalized name, including a user-typed extension.
-        if (!changed(TOP,4,hs(192,v->query)) && !full) return;
-        bool valid=!v->query[0] || session_name(v->query,buf,sizeof(buf));
-        if (!v->query[0]) strcpy(buf,"DSi-####.m3u8");
-        else if (!valid) strcpy(buf,v->query);
-        if (valid && utext_width_font(FONT_16,buf)>216)
-        {
-            static const char end[]="...m3u8";
-            int n=utext_fit(FONT_16,buf,216-utext_width_font(FONT_16,end));
-            if ((size_t)n+sizeof(end)<=sizeof(buf)) memcpy(buf+n,end,sizeof(end));
-        }
-        type_line(20,76,216,FONT_16,buf,T->text,T->panel,LEFT,0);
-        if (changed(TOP,5,valid) || full)
-            type_line(20,109,216,FONT_12,valid ?
-                      TX("비워 두면 번호를 붙입니다","Leave blank to number it.") :
-                      TX("파일 이름을 다시 확인하세요","Check the file name."),T->accent,T->panel,LEFT,0);
-        return;
-    }
-    for (int i=0;i<4;i++)
-    {
-        bool empty=!v->matches && i==1;
-        if (empty && library_filling())
-            snprintf(buf,sizeof(buf),TX("음악을 찾고 있어요 · %u곡","Looking for music: %u"),catalog_status()->found);
-        const char *label=empty ? (library_filling() ? buf : v->searching ? TX("검색 중","Searching...") :
-                                  !catalog_count() ? TX("아직 찾은 음악이 없어요","No music found yet") :
-                                  TX("일치하는 곡이 없어요","No matches")) :
-                          i<v->matches ? library_result_name(i) : "";
-        int number=i<v->matches ? i+1 : 0;
-        if (changed(TOP,8+i,hs(hi(47,number),label)) || full)
-            type_line(18,52+21*i,220,FONT_12,label,empty ? T->sub : T->text,
-                      T->panel,empty ? CENTER : LEFT,number);
-    }
+    type_line(18,47,220,FONT_16,buf,T->text,T->panel,LEFT,true);
+    if (changed(TOP,5,hi(valid,!!v->query[0])) || full)
+        type_line(18,65,220,FONT_12,!valid ? TX("파일 이름 확인","Check file name") :
+            *v->query ? "_dsimusic/" : TX("자동 번호","Auto number"),T->sub,T->panel,LEFT,true);
 }

@@ -6,7 +6,7 @@
 
 ## 1. 처음 설치할 때
 
-1. 통합본 `DSi-Music-0.54.0-alpha.7.zip`의 `SD/` 안에 있는 `roms/`와 `_dsimusic/`를 카드 루트에 합칩니다. 카드 전용 `DSi-Music-0.54.0-alpha.7-SD.zip`을 받았다면 같은 두 폴더를 합칩니다. 0.53에서 갱신한다면 `roms/dsi_music.nds`를 바꾸고 새 테마 폴더 `folder`, `soda`, `orbit`, `ipod`, `itunes`, `classicamp`, `luna`, `diner`를 추가합니다. 이전 판에서 등록한 카드와 PC는 같은 계정에서 그대로 연결합니다.
+1. 통합본 `DSi-Music-0.54.0-alpha.10.zip`의 `SD/` 안에 있는 `roms/`와 `_dsimusic/`를 카드 루트에 합칩니다. 카드 전용 `DSi-Music-0.54.0-alpha.10-SD.zip`을 받았다면 같은 두 폴더를 합칩니다. 0.53에서 갱신한다면 `roms/dsi_music.nds`를 바꾸고 새 테마 폴더 `folder`, `soda`, `orbit`, `ipod`, `itunes`, `classicamp`, `luna`, `diner`를 추가합니다. 이전 판에서 등록한 카드와 PC는 같은 계정에서 그대로 연결합니다.
 2. 처음 등록하는 PC에서는 `PC/DSi-Music.exe`를 열고 **연결(F5) → Wi-Fi 연결 → SD 등록 · 확인**에서 플레이어를 설치한 FAT32 이동식 카드의 루트를 선택합니다. DSpico라면 microSD를 리더에 꽂습니다. `RPI-RP2`는 DSpico의 부트로더 드라이브이므로 선택하거나 파일을 복사하지 않습니다.
 3. 등록 완료 후 안전하게 제거하고 DSi에 넣습니다. 플레이어는 자신을 실행한 저장 장치에서 설정과 테마를 읽습니다. 본체 SD의 홈브루 메뉴에서 실행하면 본체 SD(`sd:/`)를, 카트리지에서 실행하면 카트리지(`fat:/`)를 먼저 쓰고, 열 수 없을 때만 다른 쪽을 씁니다. 두 카드가 모두 있다면 플레이어를 실행하는 카드에 등록해야 합니다.
 
@@ -75,11 +75,11 @@ Wi-Fi와 [DSpico USB 오디오](USB.md)는 함께 쓰지 않습니다. USB를 �
 
 카드의 `_dsimusic/wifi/`는 개인 등록 정보입니다. 타인과 공유하거나 다른 카드에 복제하지 마세요. Windows에서는 해당 계정으로 보호한 파일을 `%LOCALAPPDATA%\DSiMusic\WiFi\identity.bin`에 저장합니다. 카드가 분실되면 대기를 중지하세요. 등록을 교체하려면 대기를 끄고 도구를 종료한 후 기존 PC 등록 파일과 보유한 카드의 등록 폴더를 별도 안전한 위치로 옮겨 둡니다. 새로 등록하면 기존 등록을 공유하던 다른 카드도 다시 등록해야 합니다.
 
-0.54.0-alpha.7 알파판입니다. Windows와 가상 DSi(melonDS)의 연결에서는 무선 장치와 소켓을 시험용으로 대체했습니다. 암호화 연결, 파일 송수신 및 가상 카드 기록, 음악 제어와 재생바·음량 지정을 시험했습니다. 이 문서의 화면도 그 모의 실행에서 찍었습니다. 실제 DSi와 공유기의 인증, 무선 처리량, 런처별 동작, 무선 사용 중 터치 화면 깜빡임은 확인하지 않았습니다. 3DS에서도 DSi용 TWL 경로를 사용하며 별도 교차 시험은 하지 않았습니다.
+0.54.0-alpha.10 알파판입니다. Windows와 가상 DSi(melonDS)의 연결에서는 무선 장치와 소켓을 시험용으로 대체했습니다. 암호화 연결, 파일 송수신 및 가상 카드 기록, 음악 제어와 재생바·음량 지정을 시험했습니다. 이 문서의 화면도 그 모의 실행에서 찍었습니다. 실제 DSi와 공유기의 인증, 무선 처리량, 런처별 동작, 무선 사용 중 터치 화면 깜빡임은 확인하지 않았습니다. 3DS에서도 DSi용 TWL 경로를 사용하며 별도 교차 시험은 하지 않았습니다.
 
 ## English quick start
 
-1. Extract `DSi-Music-0.54.0-alpha.7.zip` and copy the contents of `SD/` to the player's card, or use the card-only `DSi-Music-0.54.0-alpha.7-SD.zip`. When updating from 0.53, replace the ROM and add the `folder`, `soda`, `orbit`, `ipod`, `itunes`, `classicamp`, `luna` and `diner` theme folders. Open `PC/DSi-Music.exe` on Windows x64. Use **Connect → Wi-Fi link → Pair / check SD** with the FAT32 card root once. Never pick `RPI-RP2`, the DSpico bootloader. Keep your previous pairing if upgrading on the same Windows account. Eject the card safely and insert it in the console. Settings and pairing are read from the drive the player was launched from.
+1. Extract `DSi-Music-0.54.0-alpha.10.zip` and copy the contents of `SD/` to the player's card, or use the card-only `DSi-Music-0.54.0-alpha.10-SD.zip`. When updating from 0.53, replace the ROM and add the `folder`, `soda`, `orbit`, `ipod`, `itunes`, `classicamp`, `luna` and `diner` theme folders. Open `PC/DSi-Music.exe` on Windows x64. Use **Connect → Wi-Fi link → Pair / check SD** with the FAT32 card root once. Never pick `RPI-RP2`, the DSpico bootloader. Keep your previous pairing if upgrading on the same Windows account. Eject the card safely and insert it in the console. Settings and pairing are read from the drive the player was launched from.
 2. In DSi System Settings, use Internet → Connection Settings → Advanced Setup → an empty connection 4–6 → WPS push button. Use a 2.4 GHz WPA2-Personal AES network with DHCP. Connect the PC to the same private LAN.
 3. Choose the PC address and **Start listener**. Launch `roms/dsi_music.nds` in DSi (TWL) mode from a DSpico or a launcher such as TWiLight Menu++, then press **X → Y → A** in Files. During discovery, Y lets you enter the PC address manually. B disconnects.
 4. Use **Send** to upload and **Receive** to browse the six media folders. Select MP3 or FLAC to play or queue it on the DSi. Choose **Wi-Fi** as the **Playback source** to control playback. With a 0.54 player the seek bar and volume jump straight to the chosen value. A 0.53 player follows in 10-second and single volume steps. Transfers pause music and preserve existing files. Keep each file under 2 GiB. A or X cancels a transfer. Use **Skins** to apply the selected look independently on either device. Finish with **Stop listener**.

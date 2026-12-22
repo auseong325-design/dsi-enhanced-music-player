@@ -15,7 +15,7 @@ extern int music_settings(config_t *, size_t, const char *, size_t, int);
 #define BUF_SIZE 1536
 
 bool language_en;
-_Static_assert(sizeof(preferences_t) == 18 && TONE_COUNT == 5 && FN_COUNT == 17 && ALL_VIEWS == 15, "settings ABI");
+_Static_assert(sizeof(preferences_t) == 18 && SAVER_COUNT == 7 && TONE_COUNT == 5 && FN_COUNT == 17 && ALL_VIEWS == 15, "settings ABI");
 
 static char root[16] = "fat:/";
 

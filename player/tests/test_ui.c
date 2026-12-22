@@ -27,11 +27,12 @@
 #endif
 
 // Keep the bitmap comparisons deterministic across minute boundaries.
-static int rtc_error;
+static int rtc_error, rtc_second;
 struct tm *__wrap_localtime(const time_t *now)
 {
     (void)now;
     static struct tm sample = {.tm_year=111, .tm_mon=6, .tm_mday=13, .tm_min=15};
+    sample.tm_sec = rtc_second;
     sample.tm_hour = rtc_error == 2 ? 255 : 22;
     return rtc_error == 1 ? NULL : &sample;
 }
@@ -83,7 +84,7 @@ static uint16_t lcd_before[256*192];
 static bool watching, direct_mode, deny_buffer;
 unsigned test_scanline = 192;
 static bool watch_preview;
-static uint16_t saved_caption[24*256];
+static uint16_t saved_caption[24*256], saved_queue[72*256];
 static unsigned torn, presents, primitives, frame_presents;
 static unsigned frames_drawn, frames_torn;
 static FILE *frame_log;
@@ -98,9 +99,13 @@ void *__wrap_aligned_alloc(size_t align, size_t size)
 
 void ui_test_draw(int s)
 {
-    // Editing a name must never clear the panel above it, even briefly.
+    // The filename at y=47 and its validation line change while typing.
+    // Neither the caption above nor the track list below may flicker.
     if (watch_preview && s==0)
-        assert(!memcmp(saved_caption, bitmap[0]+46*256, sizeof(saved_caption)));
+    {
+        assert(!memcmp(saved_caption,bitmap[0]+16*256,sizeof(saved_caption)));
+        assert(!memcmp(saved_queue,bitmap[0]+84*256,sizeof(saved_queue)));
+    }
     if (!watching) return;
     primitives++;
     torn += memcmp(lcd_before, bitmap[1], sizeof(lcd_before)) != 0;
@@ -275,7 +280,8 @@ static void naming_flow(void)
     assert(m.mode==MODE_QUEUE && !m.library->naming);
     open_naming();
     if (m.library->keyboard!=KBD_EN) press(KEY_X);
-    memcpy(saved_caption,bitmap[0]+46*256,sizeof(saved_caption));
+    memcpy(saved_caption,bitmap[0]+16*256,sizeof(saved_caption));
+    memcpy(saved_queue,bitmap[0]+84*256,sizeof(saved_queue));
     watch_preview=true;
     for (int i=0;i<6;i++)
     {
@@ -690,10 +696,10 @@ static void preferences(void)
     tap(99,33); // Display
     tap(98,147);
     assert(m.prefs.still);
-    tap(143,176);
+    tap(230,176);
     assert(m.prefs.saver==SAVER_CLOCK);
     snapshot("display-en");
-    tap(229,176);
+    tap(180,176);
     assert(m.saver==SAVER_CLOCK && test_power==(PM_BACKLIGHT_TOP|POWER_2D_B));
     snapshot("clock-en");
     uint16_t digit[62*256];
@@ -709,8 +715,8 @@ static void preferences(void)
     rtc_error = 0;
     frame();
     assert(!m.saver && test_power==15 && m.theme_cursor==-1);
-    tap(195,175);
     tap(230,175);
+    tap(180,175);
     assert(m.saver==SAVER_TRACK && running);
     snapshot("track-en");
     // Identical titles do not imply the same queue position.
@@ -729,6 +735,61 @@ static void preferences(void)
     assert(!memcmp(header, bitmap[0] + 27*256, sizeof(header)));
     press(KEY_SELECT);
     assert(m.mode==MODE_SETTINGS && !m.saver && test_power==15);
+    const char *names[]={"analog","vinyl","night","cassette"};
+    for (int i=SAVER_ANALOG;i<SAVER_COUNT;i++)
+    {
+        tap(230,175);
+        assert(m.prefs.saver==i);
+        tap(180,175);
+        assert(m.saver==i && running && test_power==6);
+        snapshot(names[i-SAVER_ANALOG]);
+        static uint16_t still_frame[192*256], updated[192*256];
+        memcpy(still_frame,bitmap[0],sizeof(still_frame));
+        rtc_second=36;
+        m.np.pos_ms+=1500;
+        ui_draw(&m);
+        assert(!memcmp(still_frame,bitmap[0],sizeof(still_frame)));
+        m.prefs.still=false;
+        m.economy=false;
+        ui_repaint();
+        ui_draw(&m);
+        memcpy(still_frame,bitmap[0],sizeof(still_frame));
+        rtc_second=37;
+        m.np.pos_ms+=500;
+        ui_draw(&m);
+        memcpy(updated,bitmap[0],sizeof(updated));
+        assert(memcmp(still_frame,updated,sizeof(updated)));
+        ui_repaint();
+        ui_draw(&m);
+        assert(!memcmp(updated,bitmap[0],sizeof(updated)));
+        if (i==SAVER_TAPE)
+        {
+            // One revolution later both the label and spokes match, the tape has moved.
+            m.np.len_ms=8000;
+            m.np.pos_ms=0;
+            ui_draw(&m);
+            memcpy(still_frame,bitmap[0],sizeof(still_frame));
+            m.np.pos_ms=8000;
+            ui_draw(&m);
+            assert(memcmp(still_frame+54*256,bitmap[0]+54*256,48*256*sizeof(uint16_t)));
+            memcpy(updated,bitmap[0],sizeof(updated));
+            ui_repaint();
+            ui_draw(&m);
+            assert(!memcmp(updated,bitmap[0],sizeof(updated)));
+        }
+        rtc_second=0;
+        rtc_error=1;
+        frame();
+        rtc_error=0;
+        frame();
+        tap(130,99);
+        assert(!m.saver && test_power==15 && running);
+    }
+    tap(230,175);
+    assert(!m.prefs.saver);
+    tap(130,175);
+    assert(m.prefs.saver==SAVER_TAPE);
+    app_do(ACT_SAVER,SAVER_TRACK);
     tap(220,33);
     snapshot("device-en");
     press(KEY_START);
@@ -819,7 +880,7 @@ static void preferences(void)
     app_do(ACT_SHOW_SETTINGS,1);
     frame();
     tap(99,33);
-    tap(143,176);
+    tap(230,176);
     assert(m.mode==MODE_SETTINGS && m.prefs.saver==SAVER_CLOCK);
     snapshot("saver-row-on");
     app_do(ACT_LANGUAGE,0);
@@ -1395,14 +1456,33 @@ int main(int argc, char **argv)
     assert(catalog_count()==3 && !catalog_busy());
     seconds(3);
     snapshot("library");
+    const library_page_t sections[]={LIB_TITLES,LIB_GROUPS,LIB_GROUPS,LIB_GROUPS,LIB_STARS,LIB_RECENT,LIB_LISTS};
+    for (int i=0;i<7;i++)
+    {
+        tap(90,50+18*i);
+        assert(m.library->page==sections[i]);
+        if (sections[i]==LIB_GROUPS)
+        {
+            assert(m.library->count>0);
+            press(KEY_A);
+            assert(m.library->page==LIB_ALBUM && m.library->count>0);
+            press(KEY_B);
+        }
+        press(KEY_B);
+        assert(m.library->page==LIB_HOME && m.library->cursor==i);
+    }
+    press(KEY_DOWN);
     press(KEY_Y);
     assert(m.library->page==LIB_KEYBOARD);
+    for (int k=0;k<20 && m.library->searching;k++) app_background();
+    snapshot("all-songs");
     keyboard_touch();
     app_background();
     assert(m.library->matches==1);
     snapshot("search");
     press(KEY_START);
     assert(m.library->page==LIB_RESULTS && m.library->count==1);
+    snapshot("match-details");
     press(KEY_A);
     assert(m.mode==MODE_PLAYER && m.np.valid && running);
     assert(!strcmp(m.np.info.tags.title,"MP3 제목"));
@@ -1645,16 +1725,41 @@ int main(int argc, char **argv)
         motion_pixels();
         meter_pixels();
         menu_pixels(skin_id(i));
+        app_do(ACT_LIBRARY_HOME,0);
+        char library_shot[64];
+        snprintf(library_shot,sizeof(library_shot),"shelf-%s",skin_id(i));
+        snapshot(library_shot);
+        assert(m.mode==MODE_LIBRARY && m.library->page==LIB_HOME);
+        app_do(ACT_SHOW_PLAYER,0);
         app_do(ACT_SHOW_SETTINGS,1);
         for (int p=0; p<PAGE_COUNT; ++p)
         {
             tap(p*64+32,34);
             assert(m.mode==MODE_SETTINGS && m.settings_page==p);
+            if (p==PAGE_INPUT)
+            {
+                char name[64];
+                tap(120,90);
+                assert(m.bind_slot>=0);
+                snprintf(name,sizeof(name),"pad-%s",skin_id(i));
+                snapshot(name);
+                press(KEY_A);
+                assert(m.bind_choice>=0);
+                snprintf(name,sizeof(name),"functions-%s",skin_id(i));
+                snapshot(name);
+                press(KEY_B); press(KEY_B);
+            }
             if (p == PAGE_DISPLAY)
             {
                 char name[64];
                 snprintf(name,sizeof(name),"prefs-%s",skin_id(i));
                 snapshot(name);
+                tap(166,62);
+                assert(m.theme_cursor>=0);
+                for (int j=0;j<10;j++) frame();
+                snprintf(name,sizeof(name),"picker-%s",skin_id(i));
+                snapshot(name);
+                press(KEY_B);
                 press(KEY_Y); press(KEY_X);
                 tap(152,90); tap(157,119);
                 assert(m.prefs.top_cycle==9);
@@ -1685,6 +1790,12 @@ int main(int argc, char **argv)
                     else if (x<22) marker_ink++;
                 }
         assert(marker_ink>=3 && title_ink>=10);
+        app_do(ACT_QUEUE_EXPORT,0);
+        snprintf(queue_shot,sizeof(queue_shot),"save-%s",skin_id(i));
+        snapshot(queue_shot);
+        assert(m.library->naming);
+        press(KEY_B);
+        assert(m.mode==MODE_QUEUE);
         app_do(ACT_SHOW_PLAYER,0);
         // Each theme draws its own keyboard: a composing syllable and focus.
         app_do(ACT_SEARCH,0);

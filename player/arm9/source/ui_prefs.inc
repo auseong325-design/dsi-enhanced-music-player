@@ -31,14 +31,14 @@ static const struct {
         {"약 · 보통은 음악을 들을 때도 재생","Soft and On also play over music."},
         4, {{"끔","Off"},{"대기","Idle"},{"약","Soft"},{"보통","On"}}},
     [ROW_SLEEP] = {
-        {"취침 예약","Sleep"}, {"시간이 지나면 음악과 화면이 꺼져요","Pause music and turn off both screens."},
+        {"취침 예약","Sleep"}, {"예약한 시간에 재생과 화면을 끕니다","Pause music and turn off both screens."},
         {"예약 시간은 이번 실행에만 적용","The timer lasts for this session."},
         4, {{"끔","Off"},{"15분","15m"},{"30분","30m"},{"60분","60m"}}},
     [ROW_EQ] = {
-        {"이퀄라이저","EQ"}, {"프리셋 · 10개 대역 · 옛 기기 음장","Presets, ten bands, sound modes."},
+        {"이퀄라이저","EQ"}, {"음장과 10개 대역을 조절합니다","Presets, ten bands, sound modes."},
         {"방향키로 이동과 조절 · B 돌아가기","D-pad selects and adjusts. B returns."}, 1},
     [ROW_THEME] = {
-        {"테마","Theme"}, {"가운데를 눌러 테마 미리 보기","Tap the name to browse themes."},
+        {"테마","Theme"}, {"테마 이름을 눌러 미리 보기","Tap the name to browse themes."},
         {"양쪽 화살표는 바로 적용","Use the arrows to apply directly."}, 3},
     [ROW_LIGHT] = {
         {"밝기","Brightness"}, {"두 화면의 밝기를 함께 바꿉니다","Change both backlights together."},
@@ -50,39 +50,39 @@ static const struct {
         4, {{"표지","Art"},{"가사","Lyrics"},{"진단","Info"},{"분석","Scope"}}},
     [ROW_MOTION] = {
         {"움직임","Motion"}, {"테마의 작은 움직임과 전환 효과","Animate the theme and tab changes."},
-        {"절전 중에는 장식 효과를 쉬어요","Power save pauses decorations."}, 2},
+        {"절전 중에는 움직임이 멈춥니다","Power save pauses decorations."}, 2},
     [ROW_SAVER] = {
-        {"화면 보호기","Saver"}, {"쉬는 동안 위 화면에 시계나 곡을 표시","Show a clock or track while idle."},
-        {"꺼짐 · 보호기가 나타나지 않습니다","Off. It never appears by itself."},
-        4, {{"끔","Off"},{"시계","Clock"},{"곡","Track"},{"보기","Test"}}},
+        {"화면 보호기","Saver"}, {"좌우로 선택 · 이름을 눌러 미리 보기","Use arrows. Tap name to preview."},
+        {"화면 보호기 꺼짐","Off. It never appears by itself."},
+        0},
     [ROW_LANGUAGE] = {
         {"언어","Language"}, {"언어는 메뉴와 안내에만 적용됩니다","Change menus and hints."},
         {"곡 제목과 가사는 그대로 표시","Titles and lyrics stay as written."},
         2, {{"한국어","한국어"},{"English","English"}}},
     [ROW_KEYS] = {
         {"버튼 지정","Buttons"}, {"재생 화면의 버튼 기능을 바꿉니다","Assign actions for the player."},
-        {"START 설정 · SELECT 화면과 잠금","START settings. SELECT screen / lock."},
+        {"START 설정    SELECT 화면 끄기·잠금","START settings. SELECT screen / lock."},
         1, {{"버튼 선택  ▶","Edit buttons  ▶"}}},
     [ROW_LOCK] = {
         {"덮개 잠금","Lid lock"}, {"덮으면 L과 R을 포함해 입력을 차단","Block all keys while closed, even L/R."},
         {"열면 원래 잠금 상태로 복귀","Open the lid to restore manual lock."}, 2},
     [ROW_BROWSER] = {
         {"파일 보기","Browser"}, {"폴더의 앨범 표지 또는 파일 목록","Show cover art or file names."},
-        {"기본 단축키는 목록에서 Y입니다","In a folder, Y changes the view."},
+        {"파일 목록에서 Y로 전환","In a folder, Y changes the view."},
         2, {{"커버","Covers"},{"목록","List"}}},
     [ROW_SIZE] = {
         {"목록 크기","Row size"}, {"한 화면에 보이는 곡 수를 바꿉니다","Set the height of each list entry."},
-        {"손가락은 누르기 쉽게 더 크게 표시","Finger gives you larger targets."},
+        {"손가락 모드는 줄 간격을 넓힙니다","Finger gives you larger targets."},
         2, {{"스타일러스","Stylus"},{"손가락","Finger"}}},
     [ROW_ECONOMY] = {
         {"절전","Power save"}, {"화면 갱신과 표지 읽기를 줄입니다","Reduce redraws and cover preloading."},
-        {"음악의 출력 설정은 그대로 유지","Music output stays unchanged."}, 2},
+        {"음질과 음량은 그대로 유지","Music output stays unchanged."}, 2},
     [ROW_TIMEOUT] = {
         {"화면 끄기","Screen off"}, {"입력이 없으면 두 화면을 끕니다","Turn both screens off after inactivity."},
         {"음악은 계속 재생됩니다","Music keeps playing."},
         5, {{"끔","Off"},{"15초","15s"},{"30초","30s"},{"1분","1m"},{"2분","2m"}}},
     [ROW_DRIVES] = {
-        {"저장 장치","Storage"}, {"접근 가능한 장치 목록을 엽니다","List available storage devices."},
+        {"저장 장치","Storage"}, {"연결된 저장 장치를 표시합니다","List available storage devices."},
         {"본체 SD와 카트리지의 음악 찾기","Browse SD and cartridge folders."},
         1, {{"장치 선택  ▶","Choose drive  ▶"}}},
     [ROW_BLOCK] = {
@@ -144,9 +144,16 @@ static int pref_value(const app_model_t *m, int item)
     }
 }
 
+static const label_t savers[SAVER_COUNT] = {
+    {"끔","Off"}, {"디지털","Digital"}, {"곡 정보","Track"},
+    {"아날로그","Analog"}, {"레코드","Vinyl"}, {"별밤","Night"}, {"카세트","Cassette"}
+};
+_Static_assert(SAVER_COUNT + 1 < PREF_STRIDE, "saver preview must fit in a touch row");
+
 static const char *pref_label(int item, int i)
 {
     if (i < 0) return TX("시스템","System");
+    if (item == ROW_SAVER) return local_label(savers[i]);
     if (!rows[item].options[0].ko) return local_label(yes_no[i != 0]);
     return local_label(rows[item].options[i]);
 }
@@ -162,6 +169,37 @@ static uint32_t pref_key(const app_model_t *m)
     if (m->bind_slot >= 0)
         for (int i = 0; i < BIND_COUNT; i++) key = hi(key, m->prefs.binding[i]);
     return key;
+}
+
+static const char *theme_caption(int n)
+{
+    static const struct { const char *id; label_t caption; } notes[] = {
+        {"crystal",{"투명한 유리 버튼","Glass keys"}},
+        {"matte",{"무광 블랙 오디오","Matte hi-fi"}},
+        {"pulse",{"네온 파형","Neon waveform"}},
+        {"tape",{"휴대용 카세트","Pocket cassette"}},
+        {"lagoon",{"바닷빛 CD 플레이어","Ocean blue CD"}},
+        {"matrix",{"녹색 액정의 MD","Green LCD MiniDisc"}},
+        {"berry",{"딸기색 폰 장식","Berry phone charm"}},
+        {"arcade",{"오락실의 도트 화면","Arcade pixels"}},
+        {"metro",{"휴대용 라디오","Pocket radio"}},
+        {"stride",{"타일식 음악 메뉴","Music tiles"}},
+        {"ion",{"푸른 전자파","Electric blue"}},
+        {"pop",{"물방울 무늬","Polka dots"}},
+        {"studio",{"스튜디오 콘솔","Mixing desk"}},
+        {"prism",{"무지갯빛 종이비행기","Paper glider"}},
+        {"folder",{"하늘색 폴더폰","Sky blue flip phone"}},
+        {"soda",{"한여름의 해변","Summer beach"}},
+        {"orbit",{"검은 다이얼","Black dial"}},
+        {"classicamp",{"90년대 PC 오디오","90s PC audio"}},
+        {"luna",{"파란 작업 표시줄","Blue taskbar"}},
+        {"diner",{"45회전 주크박스","45 rpm jukebox"}},
+        {"itunes",{"은빛 음악 보관함","Silver jukebox"}},
+        {"ipod",{"클릭 휠 플레이어","Click wheel"}}
+    };
+    for (unsigned i=0;i<sizeof(notes)/sizeof(*notes);i++)
+        if (!strcmp(skin_id(n),notes[i].id)) return local_label(notes[i].caption);
+    return skin_id(n);
 }
 
 static void draw_pref_help(const app_model_t *m)
@@ -206,21 +244,22 @@ static void draw_pref_help(const app_model_t *m)
         snprintf(value, sizeof(value), "%s    %s", bind_keys[slot], local_label(bind_labels[fn]));
         current = value;
         title = m->bind_choice >= 0 ? TX("동작 선택","Pick action") : TX("버튼 선택","Pick button");
-        tip = TX("L + 와 R + 는 길게 눌렀을 때입니다","L + and R + mean hold for 0.5 sec.");
-        detail = TX("X는 선택한 버튼만 기본값으로 복원","X resets the selected button only.");
+        tip = TX("L +, R +는 0.5초 길게 누르기","L + and R + mean hold for 0.5 sec.");
+        detail = TX("X로 이 버튼만 원래대로","X resets the selected button only.");
         keys = TX("A 선택    B 뒤로    X 초기화","A Select    B Back    X Reset");
         action = TX("재생 화면 전용","Player only");
     }
     else if (m->theme_cursor >= 0)
     {
         int n = m->theme_cursor;
-        current = theme_label(n);
-        snprintf(head, sizeof(head), "%s   %d / %d", title, n + 1, skin_count());
-        title = n == m->theme ? TX("사용 중","In use") : TX("테마 선택","Pick theme");
-        action = TX("◀ ▶ 이동   A 적용","◀ ▶ Move    A Apply");
-        tip = TX("표지를 누르면 테마가 바뀝니다","Touch a cover to apply its theme.");
-        detail = TX("B를 누르면 기존 테마를 유지합니다","B keeps your current theme.");
-        keys = TX("방향키 이동    A 적용    B 취소","D-pad Move    A Apply    B Cancel");
+        snprintf(head,sizeof(head),"%s   %d / %d",title,n+1,skin_count());
+        title=theme_label(n);
+        current=theme_caption(n);
+        action=n==m->theme ? TX("사용 중","In use") : TX("A 적용","A Apply");
+        snprintf(line,sizeof(line),TX("현재 테마    %s","Current theme    %s"),theme_label(m->theme));
+        tip=line;
+        detail=TX("표지를 누르면 바로 바뀝니다","Tap a cover to switch themes.");
+        keys=TX("방향키 이동    A 적용    B 취소","D-pad Move    A Apply    B Cancel");
     }
     else if (item == ROW_THEME)
         current = theme_label(m->theme);
@@ -264,7 +303,7 @@ static void draw_pref_help(const app_model_t *m)
             if (m->prefs.saver)
             {
                 if (item == ROW_SAVER)
-                    snprintf(line, sizeof(line), TX("%d초 뒤 시작 · 끔을 고르면 안 나타나요","Starts in %ds. Pick Off to stop it."),
+                    snprintf(line, sizeof(line), TX("%d초 뒤 시작    끔으로 해제","Starts in %ds. Pick Off to stop it."),
                              saver_delay(m->idle));
                 else
                     snprintf(line, sizeof(line), TX("보호기 %d초 후   화면 끄기 %s","Saver in %ds    Screen off  %s"),
@@ -277,15 +316,19 @@ static void draw_pref_help(const app_model_t *m)
     if (m->settings_page == PAGE_DISPLAY && m->theme_cursor < 0 && m->cycle_row < 0)
         keys = TX("X 다음 탭    Y 위 화면 순환    B 뒤로","X Next tab   Y View cycle   B Back");
     if (m->save_failed) detail = TX("설정 저장 실패 · 다시 시도 중","Save failed. Retrying.");
-    stext(TOP, FONT_12, 116, 26, 132, head, T->sub);
+    skin_stamp(TOP,116,26,T->accent);
+    stext(TOP,FONT_12,134,26,114,head,T->sub);
     stext(TOP, FONT_16, 116, 45, 132, title, T->text);
     stext(TOP, FONT_12, 116, 68, 132, current, T->text);
     stext(TOP, FONT_12, 116, 87, 132, action, T->sub);
-    // Use the existing progress track as a five-stop row position indicator.
-    if (!put_bar(TOP, "prog_fill", 8, 128, 48 * (m->settings_row + 1)))
+    int w=m->theme_cursor>=0 ? 240*(m->theme_cursor+1)/skin_count() :
+          m->bind_choice>=0 ? 240*(m->bind_choice+1)/(FN_COUNT-1) :
+          m->bind_slot>=0 ? 240*(m->bind_slot+1)/BIND_COUNT :
+          m->cycle_row>=0 ? 240*(m->cycle_row+1)/TOP_VIEWS : 48*(m->settings_row+1);
+    if (!put_bar(TOP, "prog_fill", 8, 128, w))
     {
         rrect(TOP, 8, 128, 240, 6, T->line);
-        rrect(TOP, 8, 128, 48 * (m->settings_row + 1), 6, T->accent);
+        rrect(TOP,8,128,w,6,T->accent);
     }
     str(TOP, FONT_12, 5, 138, 246, keys, T->text, CENTER, true);
     draw_info_panel(tip, detail);
@@ -300,18 +343,25 @@ static void draw_bindings(const app_model_t *m)
         int x = 3 + (i % 4) * 63, y = BIND_Y + (i / 4) * h;
         bool on = i == (picking ? m->bind_choice : m->bind_slot);
         int fn = picking ? i + 1 : binding_action(&m->prefs, i);
-        rrect(BOT, x, y, 61, h - 2, T->line);
-        rrect(BOT, x+1, y+1, 59, h-4, on ? T->accent : T->panel);
-        uint16_t fg = on ? T->on_accent : T->text;
+        if (picking)
+        {
+            if (!put_wide(BOT,on ? "btn4_on" : "btn4_off",x,y,61))
+                rrect(BOT,x,y,61,32,on ? T->accent : T->button);
+        }
+        else if (!put_wide(BOT,on ? "seg54_on" : "seg54_off",x+3,y+3,54))
+            rrect(BOT,x+3,y+3,54,20,on ? T->accent : T->button);
+        uint16_t fg=on ? T->btn_on_text : T->btn_text;
         if (!picking)
         {
-            text_center(BOT, FONT_16, x, y+4, 61, bind_keys[i], fg);
-            if (m->prefs.binding[i]) rect(BOT, x + 52, y + 5, 4, 4, fg);
+            text_center(BOT,FONT_12,x,y+7,61,bind_keys[i],fg);
+            if (m->prefs.binding[i]) rect(BOT,x+48,y+8,4,4,fg);
         }
-        text_center(BOT, FONT_12, x, y+(picking ? 10 : 25), 61, local_label(bind_labels[fn]), fg);
+        text_center(BOT,FONT_12,x,y+(picking ? 10 : 26),61,
+                    local_label(bind_labels[fn]),picking ? fg : T->text);
     }
     button(BOT, "seg82", 4, 167, 82, SET_H, false, TX("B 뒤로","B Back"));
-    str(BOT, FONT_12, 87, 171, 82, bind_keys[m->bind_slot], T->text, CENTER, true);
+    skin_stamp(BOT,99,171,T->accent);
+    str(BOT,FONT_12,113,171,44,bind_keys[m->bind_slot],T->text,CENTER,true);
     button(BOT, "seg82", 170, 167, 82, SET_H, false, TX("X 초기화","X Reset"));
 }
 
@@ -348,7 +398,7 @@ static void draw_cycle(const app_model_t *m)
     for (int i = 0; i < TOP_VIEWS; i++)
     {
         int y = PREF_Y + i * PREF_H + 4;
-        if (i == m->cycle_row) rect(BOT, 3, y+2, 3, 16, T->accent);
+        if (i == m->cycle_row) triangle(BOT,3,y+6,5,9,1,T->accent);
         stext(BOT, FONT_12, 9, y+4, 123, local_label(views[i]), T->text);
         bool enabled = mask & (1u<<i);
         pref_button(138, y, 54, !enabled, local_label(yes_no[0]));
@@ -376,7 +426,7 @@ static void draw_prefs(const app_model_t *m)
         int y = PREF_Y + i * PREF_H + 4;
         int n = rows[item].count;
         int sel = pref_value(m, item);
-        if (i == m->settings_row) rect(BOT, 3, y+2, 3, 16, T->accent);
+        if (i == m->settings_row) triangle(BOT,3,y+6,5,9,1,T->accent);
         if (item == ROW_TOP)
             pref_button(8, y, 70, false, TX("위 화면 ▶","Top ▶"));
         else
@@ -387,6 +437,13 @@ static void draw_prefs(const app_model_t *m)
             button(BOT, "seg32", PREF_X + 136, y, 32, SET_H, false, "▶");
             const char *name = skin_count() ? skin_short_name(m->theme) : theme_label(m->theme);
             pref_button(PREF_X+34, y, 100, false, name);
+        }
+        else if (item == ROW_SAVER)
+        {
+            pref_button(PREF_X, y, 32, !sel, TX("끔","Off"));
+            pref_button(PREF_X+34, y, 32, false, "◀");
+            pref_button(PREF_X+68, y, 66, sel != 0, sel ? pref_label(item,sel) : TX("미리 보기","Preview"));
+            pref_button(PREF_X+136, y, 32, false, "▶");
         }
         else if (n == 1)
         {
@@ -437,6 +494,13 @@ static app_action_t touch_prefs(const app_model_t *m, int px, int py)
     int item = m->settings_page * PREF_ROWS + r, n = rows[item].count;
     int x = px - PREF_X;
     if (item == ROW_TOP && x < 0) return act(ACT_SETTINGS_TAP, r * PREF_STRIDE + TOP_VIEWS + 1);
+    if (item == ROW_SAVER && x >= 0)
+    {
+        int current = m->prefs.saver;
+        int option = x < 33 ? SAVER_OFF : x < 67 ? (current+SAVER_COUNT-1)%SAVER_COUNT :
+                     x < 135 ? SAVER_COUNT : (current+1)%SAVER_COUNT;
+        return act(ACT_SETTINGS_TAP, r * PREF_STRIDE + option + 1);
+    }
     int choice = x < 0 ? 0 : item == ROW_THEME ? (x < 33 ? 1 : x < 135 ? 2 : 3) :
                  1 + (x+1) / (pref_width(n)+2);
     if (choice > n) choice = n;
@@ -467,6 +531,7 @@ bool ui_test_pref_labels(void)
             for (int j=0; j<n && item!=ROW_EQ && item!=ROW_THEME; j++)
                 ok &= fits_pref(pref_label(item,j),pref_width(n)-2);
         }
+        for (int i=0; i<SAVER_COUNT; i++) ok &= fits_pref(local_label(savers[i]),64);
         for (int i=1; i<FN_COUNT; i++) ok &= fits_pref(local_label(bind_labels[i]),59);
         for (int i=0; i<PAGE_COUNT; i++) ok &= fits_pref(local_label(pages[i]),60);
     }

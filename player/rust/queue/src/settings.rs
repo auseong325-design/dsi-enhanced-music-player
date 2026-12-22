@@ -122,7 +122,7 @@ impl Fields {
                 "english" => self.english = num(0, 1, 0) as u8,
                 "effects" => self.effects = num(0, 3, 1) as u8,
                 "still" => self.still = num(0, 1, 0) as u8,
-                "saver" => self.saver = num(0, 2, 0) as u8,
+                "saver" => self.saver = num(0, 6, 0) as u8,
                 "lid_lock" => self.lid_lock = num(0, 1, 0) as u8,
                 "buttons" => {
                     // A partial or unknown map must not strand the controls.
@@ -231,7 +231,7 @@ mod tests {
             assert!(f.parse(data.as_bytes(), 12));
             assert_eq!(f.binding, [0; 12]);
         }
-        assert!(f.parse(b"english=2\neffects=4\nstill=-1\nsaver=3\nlid_lock=7\n", 12));
+        assert!(f.parse(b"english=2\neffects=4\nstill=-1\nsaver=7\nlid_lock=7\n", 12));
         assert_eq!(
             [f.english, f.effects, f.still, f.saver, f.lid_lock],
             [0, 1, 0, 0, 0]

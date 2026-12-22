@@ -517,7 +517,7 @@ def playlist_names(mode):
     s.press(1340, Y)            # erase the 1
     s.touch(1370, 40, 64)       # 2
     s.touch(1410, 226, 173)     # save
-    card.run("names", s, {1310: "taken", 1500: "renamed"})
+    card.run("names", s, {452: "all-songs", 578: "matches", 632: "details", 1310: "taken", 1500: "renamed"})
     lists = sorted(p.name for p in card.data.rglob("*.m3u8"))
     assert original.read_bytes() == theirs, (lists, original.read_bytes()[:60])
     assert lists == sorted([original.name, created]), lists
@@ -1005,6 +1005,43 @@ def mix_test(mode):
           f"peaks {peak}/{mixed}, min correlation {min(scores):.4f}, {len(tail)} identical final frames")
 
 
+def saver_styles(mode):
+    card = Card(mode, "styles", song="stress.flac")
+    s = Sequence(1790)
+    s.press(120, A)
+    s.press(220, START)
+    s.touch(260, 90, 34)
+    for f in (300, 334, 368):
+        s.touch(f, 230, 175)
+    shots = {390: "display", 1750: "awake"}
+    for i, style in enumerate(("analog", "vinyl", "night", "cassette")):
+        frame = 410 + i*300
+        if i:
+            s.touch(frame-45, 230, 175)
+        s.touch(frame, 180, 175)
+        shots[frame+55] = "saver-"+style
+        shots[frame+148] = "saver-"+style+"-later"
+        s.press(frame+205, A)
+    s.press(1600, START)
+    card.run("styles", s, shots)
+    screens = []
+    for style in ("analog", "vinyl", "night", "cassette"):
+        first, second = [np.asarray(Image.open(card.out / f"saver-{style}{suffix}.png"))[:192]
+                         for suffix in ("", "-later")]
+        assert not np.array_equal(first, second), style
+        assert all(np.any(first != other, axis=2).sum() > 8000 for other in screens)
+        screens.append(first)
+    assert card.config()["saver"] == "6"
+    gap = max(card.signal(f, f+250, [601,1103]) for f in range(180,1500,250))
+    ref = Card(mode, "styles-control", song="stress.flac")
+    uninterrupted = Sequence(len(s.frames))
+    uninterrupted.press(120, A)
+    ref.run("continuous", uninterrupted, {})
+    assert np.array_equal(ref.pcm, card.pcm), (mode, "saver previews changed stereo output")
+    print(f"{mode} saver styles PASS: four moving designs, wake, saved Cassette, "
+          f"longest gap {gap} samples, {len(ref.pcm)} identical stereo frames")
+
+
 def preferences(mode, english=True):
     scenario = "preferences" if english else "preferences-ko"
     card = Card(mode, scenario, song="stress.flac")
@@ -1013,10 +1050,10 @@ def preferences(mode, english=True):
     # Language, X -> shuffle, lid lock, clock preview, track saver, economy.
     s.press(120, START)
     for f, x, y in [(150,160,33), (180,211 if english else 120,62), (210,131,90), (240,161,44), (270,96,144),
-                    (330,212,118), (360,98,34), (390,140,176), (420,230,176),
-                    (510,191,176), (540,102,146), (570,220,35), (600,126,90),
+                    (330,212,118), (360,98,34), (390,230,176), (420,180,176),
+                    (510,230,176), (540,102,146), (570,220,35), (600,126,90),
                     (630,211,60), (660,34,35), (690,100,120), (930,144,119),
-                    (1180,230,176)]:
+                    (1180,180,176)]:
         s.touch(f,x,y)
     for f, key in [(300,B), (480,A), (721,DOWN), (751,UP), (790,START), (830,A),
                    (900,START), (960,DOWN), (992,UP), (1030,START),
@@ -1164,7 +1201,8 @@ def display_load(mode, lid_audio):
     s.touch(1620, 222, 34)     # Device
     s.touch(1660, 214, 60)     # Power save
     s.touch(2740, 90, 34)      # Display
-    s.touch(2780, 191, 176)    # Track saver
+    s.touch(2760, 230, 176)     # Digital clock
+    s.touch(2780, 230, 176)    # Track saver
     s.touch(2810, 222, 34)     # Device
     s.touch(2850, 168, 90)     # Turn both screens off after 30 s
     s.log_playback(5700)
@@ -1304,7 +1342,7 @@ if __name__ == "__main__":
         cases += [("preferences", device), ("sound_test", device),
                   ("transport", device), ("restart", device)]
         if TEST_MODE == "spu":
-            cases += [("click_wheel", device), ("first_library", device), ("playlist_names", device), ("context_menus", device)]
+            cases += [("click_wheel", device), ("first_library", device), ("saver_styles", device), ("playlist_names", device), ("context_menus", device)]
     with ProcessPoolExecutor(min(6, os.cpu_count() or 1)) as pool:
         for text in pool.map(play, cases):
             print(text, end="", flush=True)

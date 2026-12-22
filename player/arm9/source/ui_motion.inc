@@ -9,7 +9,7 @@ static motif_t motif;
 static uint32_t motion_step, motion_last;
 static bool motion_on;
 
-static void set_motif(const char *id)
+static motif_t skin_motif(const char *id)
 {
     static const struct { const char *id; motif_t motif; } map[] = {
         {"crystal",GLASS},{"matte",SCANNER},{"pulse",WAVE},{"tape",REELS},
@@ -18,9 +18,14 @@ static void set_motif(const char *id)
         {"folder",SIGNAL_BARS},{"soda",BEACH_WAVE},{"orbit",ORBIT_DIAL},
         {"classicamp",LCD},{"itunes",WAVE},{"ipod",SCANNER},{"luna",SCANNER},{"diner",GLASS}
     };
-    motif = GLASS;
     for (unsigned i = 0; i < sizeof(map)/sizeof(*map); i++)
-        if (!strcmp(id, map[i].id)) { motif = map[i].motif; break; }
+        if (!strcmp(id, map[i].id)) return map[i].motif;
+    return GLASS;
+}
+
+static void set_motif(const char *id)
+{
+    motif=skin_motif(id);
 }
 
 #ifdef MUSIC_UI_TEST
