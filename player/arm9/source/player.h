@@ -97,6 +97,8 @@ int32_t player_get_headroom(void);
 // Equalizer gains (EQ_BANDS values in dB, engine/eq.h) and whether it is
 // on. Takes effect while playing, without a restart.
 void player_set_eq(const int8_t *gain_db, bool on);
+// Sound mode after the EQ (TONE_*, engine/tone.h).
+void player_set_tone(unsigned mode);
 // True while the output goes through the EQ.
 bool player_eq_running(void);
 // Keeps the output FIFO short (0.26 s instead of 1.38 s) so that EQ

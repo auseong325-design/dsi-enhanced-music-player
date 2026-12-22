@@ -34,7 +34,9 @@ int main(int argc,char** argv)
     std::string mode=argv[1];
     bool use_slot=mode=="slot";
 #ifdef TEST_PICO
-    bool speaker=mode=="speaker";
+    // broken: the cartridge stops in the middle of a session.
+    // spent: it was started three times since it got power.
+    bool speaker=mode=="speaker" || mode=="broken" || mode=="spent";
     bool cache=mode=="cache";
     bool usb=speaker || cache || mode=="monitor";
     if (!usb && !use_slot && mode!="sd") return 2;
@@ -67,6 +69,8 @@ int main(int argc,char** argv)
         // its USB host abandons the first enumeration.
         auto test=std::make_unique<TestUsbCart>(*cart,speaker,mode=="monitor");
         if (cache || speaker) test->attachSongCard();
+        if (mode=="spent") test->spent();
+        if (mode=="broken") test->breakAfter(2000);
         pico=test.get();
         cart=std::move(test);
     }

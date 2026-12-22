@@ -18,7 +18,15 @@ unsigned REG_SCFG_MC=8;
 static unsigned card_reads,owner_calls;
 static int owner=1;
 static bool card_true(void) { return true; }
-static bool card_read(sec_t s,sec_t n,void *b) { (void)s; (void)n; (void)b; card_reads++; return true; }
+static uint8_t floating;    // what a stopped cartridge puts into every sector
+static bool card_read(sec_t s,sec_t n,void *b)
+{
+    uint8_t *p=b;
+    memset(p,floating?floating:(int)(s+1),512*n);
+    if (!floating) { p[510]=0x55; p[511]=0xaa; }
+    card_reads++;
+    return true;
+}
 static bool card_write(sec_t s,sec_t n,const void *b) { (void)s; (void)n; (void)b; return true; }
 static DLDI_INTERFACE driver={"DSpico DLDI",{0x4f434950u,0x23,card_true,card_true,card_read,
                                              card_write,card_true,card_true}};
@@ -199,7 +207,7 @@ static void send_internal(void)
     on_internal();
     assert(view.kind==USB_KIND_SEND && pico_usb_busy() && owner==0 && owner_calls==flips+1);
     // The mirror clock is announced, the SPU restarts, then USB is requested.
-    assert(nout==2 && outbox[0]==USB_CLOCK && outbox[1]==USB_REQUEST);
+    assert(nout==3 && outbox[0]==USB_QUIET && outbox[1]==USB_CLOCK && outbox[2]==USB_REQUEST);
     assert(reopens==before+1 && reopen_restart && reopen_clocked && reopen_closed && !cache_calls);
     // The file system is refused before it reaches the cartridge.
     card_reads=0;
@@ -227,6 +235,17 @@ static void send_internal(void)
     keys(KEY_A|KEY_UP|KEY_RIGHT|KEY_R);
     assert(nact==4 && acts[0]==ACT_PLAY_PAUSE && acts[1]==ACT_VOLUME && args[1]==1 &&
            acts[2]==ACT_SEEK_REL && args[2]==10 && acts[3]==ACT_NEXT);
+    // Y: the console plays along with the PC, or leaves it alone.
+    nout=0;
+    shown=view.revision;
+    keys(KEY_Y);
+    assert(nout==1 && outbox[0]==USB_LOUD && !view.quiet && view.revision==shown+1);
+    fifo_ok=false;
+    keys(KEY_Y);
+    assert(!view.quiet);
+    fifo_ok=true;
+    keys(KEY_Y);
+    assert(nout==2 && outbox[1]==USB_QUIET && view.quiet && nact==4);
     // The queue moves on by itself and the title follows.
     playing.path="sd:/Music/Two.flac";
     for (int i=0;i<4;i++) { poll(20); hear(says(USB_STREAM,600,3)); }
@@ -244,7 +263,30 @@ static void send_internal(void)
     assert(view.step==USB_STEP_ENDING && pico_usb_reserved() && !disk_read() && !card_reads);
     hear(ENDED);
     assert(view.note==USB_NOTE_RELEASED && view.kind==USB_KIND_NONE && owner_calls==flips+2);
-    assert(reopens==before+1 && disk_read() && card_reads==1);
+    // Taking the slot back read the first sector once.
+    assert(reopens==before+1 && card_reads==1 && disk_read());
+    idle_menu();
+}
+
+// The ARM7 believes the cartridge is fine, but its card reads as noise.
+static void send_garbled(void)
+{
+    unsigned before=reopens;
+    on_internal();
+    hear(says(USB_WAIT,0,0));
+    keys(KEY_B);
+    floating=0xff;
+    hear(ENDED);
+    assert(view.step==USB_STEP_DEAD && view.cause==USB_LOST_CARD && pico_usb_reserved() && owner==0);
+    assert(!disk_read());
+    // Checked again on request, and only given back once it is the same card.
+    keys(KEY_A);
+    hear(ENDED);
+    assert(view.step==USB_STEP_DEAD && pico_usb_reserved() && !disk_read());
+    floating=0;
+    keys(KEY_A);
+    hear(ENDED);
+    assert(view.note==USB_NOTE_RELEASED && reopens==before+1);
     idle_menu();
 }
 
@@ -288,7 +330,7 @@ static void send_cartridge(void)
     assert(cache_calls==1 && !strcmp(cache_path,"fat:/Song.mp3") && cache_size==(long)sizeof(song) &&
            !memcmp(cache_bytes,song,sizeof(song)));
     assert(repeating==REPEAT_ONE && reopens==before+1 && reopen_cached && reopen_closed && reopen_restart);
-    assert(nout==2 && outbox[0]==USB_CLOCK && outbox[1]==USB_REQUEST);
+    assert(nout==3 && outbox[0]==USB_QUIET && outbox[1]==USB_CLOCK && outbox[2]==USB_REQUEST);
     hear(says(USB_STREAM,9,0));
     // Only the copied track can open: no skipping, and the title stays.
     nact=0;
@@ -492,6 +534,7 @@ int main(void)
     foreign();
     refusals();
     send_internal();
+    send_garbled();
     send_cartridge();
     speaker();
     silent_cartridge();

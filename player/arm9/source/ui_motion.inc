@@ -15,7 +15,8 @@ static void set_motif(const char *id)
         {"crystal",GLASS},{"matte",SCANNER},{"pulse",WAVE},{"tape",REELS},
         {"lagoon",WATER},{"matrix",LCD},{"berry",HEART},{"arcade",PIXEL},{"metro",RADIO},
         {"stride",TILES},{"ion",SONAR},{"pop",DOTS},{"studio",CONSOLE},{"prism",GLIDER},
-        {"folder",SIGNAL_BARS},{"soda",BEACH_WAVE},{"orbit",ORBIT_DIAL}
+        {"folder",SIGNAL_BARS},{"soda",BEACH_WAVE},{"orbit",ORBIT_DIAL},
+        {"classicamp",LCD},{"itunes",WAVE},{"ipod",SCANNER},{"luna",SCANNER},{"diner",GLASS}
     };
     motif = GLASS;
     for (unsigned i = 0; i < sizeof(map)/sizeof(*map); i++)

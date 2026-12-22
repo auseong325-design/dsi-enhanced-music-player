@@ -486,7 +486,7 @@ def tab_base(c, t):
         c.over(hexrgb('#ffffff' if t['gloss'] else '#3a3d42'), rrect(c, x + 1, 3, 1, 16, 0.1) * 0.6)
 
 
-def bot_play(t):
+def bot_play(t, controls=True):
     c = background(t)
     tab_base(c, t)
     if t['id']=='tape':
@@ -494,6 +494,8 @@ def bot_play(t):
             for x in (0,154):
                 c.over(hexrgb(col),rrect(c,x,98+i*5,102,4,0.1))
     groove(c, t, 12, 44, 232, 8)
+    if not controls:
+        return c
     glossy_body(c, t, 12, 78, 64, 56, 12, t['btn'], t['btn_edge'])
     skip_icon(c, t, 44, 106, -1, t['icon'])
     glossy_body(c, t, 180, 78, 64, 56, 12, t['btn'], t['btn_edge'])
@@ -580,15 +582,85 @@ def patch_canvas(w, h):
     return Canvas(w, h)
 
 
-def btn_patch(t, w, h, on, r=7):
+def button_canvas(t, w, h, on, r=7):
     c = patch_canvas(w, h)
     glossy_body(c, t, 1, 1, w - 2, h - 3, r, t['btn_on'] if on else t['btn'],
                 t['btn_on_edge'] if on else t['btn_edge'])
-    return c.down()
+    return c
+
+
+def btn_patch(t, w, h, on, r=7):
+    return button_canvas(t, w, h, on, r).down()
 
 
 BUTTONS = [(58, 32, 'btn4'), (32, 20, 'seg32'), (40, 20, 'seg40'), (54, 20, 'seg54'),
            (82, 20, 'seg82'), (46, 14, 'pill46'), (48, 14, 'pill48'), (76, 14, 'pill76')]
+
+
+def cover_canvas(t, size, kind):
+    c = patch_canvas(size, size)
+    c.over(vgrad(c, 0, size, t['btn'] if kind == 'folder' else t['btn_on']), rrect(c, 0, 0, size, size, 0.1))
+    k = size / 64
+    col = '#ffffff' if (kind == 'note' and t['gloss']) else (t['icon'] if kind == 'folder' else t['icon_on'])
+    if kind == 'note' and t['id']=='pulse':
+        x,y=grid(c)
+        radius=np.hypot(x/k-32,y/k-32)
+        c.over(vgrad(c,0,size,['#4d3d94','#231745','#151530']),np.ones_like(x))
+        c.over(hexrgb('#070b19'),ellipse(c,32*k,32*k,27*k,27*k))
+        grooves=((radius%2.4)<.5)*((radius<26)&(radius>11))
+        c.over(hexrgb('#8184d3'),grooves*.5)
+        c.over(hexrgb('#a196ff'),ring(c,32*k,32*k,26.5*k,27.3*k))
+        c.over(hexrgb('#54e9c9'),ellipse(c,32*k,32*k,10*k,10*k))
+        c.over(hexrgb('#111633'),ellipse(c,32*k,32*k,2*k,2*k))
+        arc=(np.abs(x-y)<4*k)*(radius>11)*(radius<26)
+        c.over(hexrgb('#c2adff'),arc*.15)
+    elif kind == 'note' and t['id']=='tape':
+        c.over(vgrad(c,0,size,['#fcdda4','#eb8352']),np.ones_like(grid(c)[0]))
+        for i,tint in enumerate(('#cf4523','#eda530','#406364')):
+            c.over(hexrgb(tint),rrect(c,0,(7+i*4)*k,size,3*k,.1))
+        c.over(hexrgb('#233842'),rrect(c,5*k,16*k,54*k,35*k,3*k))
+        c.over(hexrgb('#fff1d6'),rrect(c,8*k,19*k,48*k,22*k,2*k))
+        c.over(hexrgb('#d5432a'),rrect(c,8*k,24*k,48*k,3*k,.1))
+        c.over(hexrgb('#253641'),rrect(c,13*k,28*k,38*k,11*k,5*k))
+        c.over(hexrgb('#b08c61'),rrect(c,25*k,31*k,14*k,5*k,.5*k))
+        for x in (19,45):
+            c.over(hexrgb('#f2e4ba'),ellipse(c,x*k,33*k,4*k,4*k))
+            c.over(hexrgb('#26333c'),ellipse(c,x*k,33*k,2*k,2*k))
+        c.over(hexrgb('#101c20'),poly(c,[(14*k,50*k),(17*k,43*k),(47*k,43*k),(50*k,50*k)]))
+    elif kind == 'note':
+        c.over(hexrgb(col), ellipse(c, 26 * k, 44 * k, 7 * k, 5.5 * k))
+        c.over(hexrgb(col), rrect(c, 31 * k, 16 * k, 3 * k, 29 * k, 1))
+        c.over(hexrgb(col), poly(c, [(31 * k, 16 * k), (44 * k, 22 * k), (44 * k, 28 * k), (31 * k, 22 * k)]))
+    else:
+        fc = '#f2c14e' if t['gloss'] else highlight(t)
+        c.over(hexrgb(fc), rrect(c, 14 * k, 20 * k, 16 * k, 8 * k, 2 * k))
+        c.over(hexrgb(fc), rrect(c, 14 * k, 24 * k, 36 * k, 24 * k, 2.5 * k))
+        c.over(hexrgb('#ffffff'), rrect(c, 15 * k, 25 * k, 34 * k, 6 * k, 2 * k) * 0.3)
+    return c
+
+
+def glyph_canvas(t, name):
+    c = patch_canvas(24, 24)
+    col = t['icon_on'] if t['gloss'] or t['id']=='tape' else highlight(t)
+    if name == 'icon_play':
+        tri(c, 13, 12, 18, 1, '#000000', 0.25)
+        tri(c, 13, 11, 18, 1, col)
+    else:
+        for x in (6, 14):
+            c.over(hexrgb('#000000'), rrect(c, x, 4, 5, 17, 1.2) * 0.25)
+            c.over(hexrgb(col), rrect(c, x, 3, 5, 17, 1.2))
+    return c
+
+
+def tab_canvas(t):
+    c = patch_canvas(63, 22)
+    c.over(vgrad(c, 0, 22, t['tab_on']), rrect(c, 0, 0, 63, 22, 0.1))
+    if t['gloss']:
+        c.over(hexrgb('#ffffff'), rrect(c, 1, 1, 61, 9, 3) * 0.35)
+    else:
+        c.over(hexrgb(highlight(t)), rrect(c, 6, 19, 51, 2, 1))
+    c.over(hexrgb('#000000'), rrect(c, 0, 0, 63, 22, 0.1) * 0.0)
+    return c
 
 
 def build(t, out):
@@ -609,13 +681,7 @@ def build(t, out):
         Image.fromarray((np.clip(img[..., :3], 0, 1) * 255).astype(np.uint8)).save(os.path.join(d, 'preview_%s.png' % name))
 
     # Tabs
-    c = patch_canvas(63, 22)
-    c.over(vgrad(c, 0, 22, t['tab_on']), rrect(c, 0, 0, 63, 22, 0.1))
-    if t['gloss']:
-        c.over(hexrgb('#ffffff'), rrect(c, 1, 1, 61, 9, 3) * 0.35)
-    else:
-        c.over(hexrgb(highlight(t)), rrect(c, 6, 19, 51, 2, 1))
-    c.over(hexrgb('#000000'), rrect(c, 0, 0, 63, 22, 0.1) * 0.0)
+    c = tab_canvas(t)
     pak.add('tab_on', 0, 0, c.down(), keep_alpha=False)
 
     # Buttons and segments (generic bodies; labels are drawn at run time)
@@ -638,15 +704,7 @@ def build(t, out):
 
     # Play / pause glyphs, drawn centred on the lens core
     for name in ('icon_play', 'icon_pause'):
-        c = patch_canvas(24, 24)
-        col = t['icon_on'] if t['gloss'] or t['id']=='tape' else highlight(t)
-        if name == 'icon_play':
-            tri(c, 13, 12, 18, 1, '#000000', 0.25)
-            tri(c, 13, 11, 18, 1, col)
-        else:
-            for x in (6, 14):
-                c.over(hexrgb('#000000'), rrect(c, x, 4, 5, 17, 1.2) * 0.25)
-                c.over(hexrgb(col), rrect(c, x, 3, 5, 17, 1.2))
+        c = glyph_canvas(t, name)
         pak.add(name, 116, 94, c.down())
 
     # Progress fills and the seek knob
@@ -684,44 +742,7 @@ def build(t, out):
     # Placeholders (art box and 3D cover textures)
     for size, suffix in [(96, 'art'), (64, 'cover')]:
         for kind in ('note', 'folder'):
-            c = patch_canvas(size, size)
-            c.over(vgrad(c, 0, size, t['btn'] if kind == 'folder' else t['btn_on']), rrect(c, 0, 0, size, size, 0.1))
-            k = size / 64
-            col = '#ffffff' if (kind == 'note' and t['gloss']) else (t['icon'] if kind == 'folder' else t['icon_on'])
-            if kind == 'note' and t['id']=='pulse':
-                x,y=grid(c)
-                radius=np.hypot(x/k-32,y/k-32)
-                c.over(vgrad(c,0,size,['#4d3d94','#231745','#151530']),np.ones_like(x))
-                c.over(hexrgb('#070b19'),ellipse(c,32*k,32*k,27*k,27*k))
-                grooves=((radius%2.4)<.5)*((radius<26)&(radius>11))
-                c.over(hexrgb('#8184d3'),grooves*.5)
-                c.over(hexrgb('#a196ff'),ring(c,32*k,32*k,26.5*k,27.3*k))
-                c.over(hexrgb('#54e9c9'),ellipse(c,32*k,32*k,10*k,10*k))
-                c.over(hexrgb('#111633'),ellipse(c,32*k,32*k,2*k,2*k))
-                arc=(np.abs(x-y)<4*k)*(radius>11)*(radius<26)
-                c.over(hexrgb('#c2adff'),arc*.15)
-            elif kind == 'note' and t['id']=='tape':
-                c.over(vgrad(c,0,size,['#fcdda4','#eb8352']),np.ones_like(grid(c)[0]))
-                for i,tint in enumerate(('#cf4523','#eda530','#406364')):
-                    c.over(hexrgb(tint),rrect(c,0,(7+i*4)*k,size,3*k,.1))
-                c.over(hexrgb('#233842'),rrect(c,5*k,16*k,54*k,35*k,3*k))
-                c.over(hexrgb('#fff1d6'),rrect(c,8*k,19*k,48*k,22*k,2*k))
-                c.over(hexrgb('#d5432a'),rrect(c,8*k,24*k,48*k,3*k,.1))
-                c.over(hexrgb('#253641'),rrect(c,13*k,28*k,38*k,11*k,5*k))
-                c.over(hexrgb('#b08c61'),rrect(c,25*k,31*k,14*k,5*k,.5*k))
-                for x in (19,45):
-                    c.over(hexrgb('#f2e4ba'),ellipse(c,x*k,33*k,4*k,4*k))
-                    c.over(hexrgb('#26333c'),ellipse(c,x*k,33*k,2*k,2*k))
-                c.over(hexrgb('#101c20'),poly(c,[(14*k,50*k),(17*k,43*k),(47*k,43*k),(50*k,50*k)]))
-            elif kind == 'note':
-                c.over(hexrgb(col), ellipse(c, 26 * k, 44 * k, 7 * k, 5.5 * k))
-                c.over(hexrgb(col), rrect(c, 31 * k, 16 * k, 3 * k, 29 * k, 1))
-                c.over(hexrgb(col), poly(c, [(31 * k, 16 * k), (44 * k, 22 * k), (44 * k, 28 * k), (31 * k, 22 * k)]))
-            else:
-                fc = '#f2c14e' if t['gloss'] else highlight(t)
-                c.over(hexrgb(fc), rrect(c, 14 * k, 20 * k, 16 * k, 8 * k, 2 * k))
-                c.over(hexrgb(fc), rrect(c, 14 * k, 24 * k, 36 * k, 24 * k, 2.5 * k))
-                c.over(hexrgb('#ffffff'), rrect(c, 15 * k, 25 * k, 34 * k, 6 * k, 2 * k) * 0.3)
+            c = cover_canvas(t, size, kind)
             img = c.down()
             img[..., 3] = 1
             pak.add('%s_%s' % (suffix, kind), 0, 0, img, keep_alpha=False)

@@ -17,6 +17,7 @@ uintptr_t dma_src[4],dma_dest[4];
 uint32_t dma_cr[4],REG_CARD_DATA_RD;
 uint8_t REG_CARD_COMMAND[8];
 
+uint8_t channel_volume[3]={127,127,55};
 static int16_t rings[2][8192] __attribute__((section(".test_audio"),aligned(32)));
 // Speaker ring and an untouched decoy, both inside the legal main-RAM window.
 static usb_input_t speaker[2] __attribute__((section(".test_audio"),aligned(32)));
@@ -24,10 +25,32 @@ static volatile usb_input_t *const q=&speaker[0];
 static uint32_t rom,events[4],status,word;
 static int speaker_mode,stall_read,armed[2]={-1,-1};
 static unsigned reads,arms,opens,stall_polls,subs[4],nsubs,committed;
+static usb_block_t note;
+// A cartridge that stopped: the clock lines still work, the data is noise.
+static bool broken;
+static unsigned noise;
+// When the firmware is done with the last command, by the same timer.
+static uint16_t ready;
+static bool warm;
 static int pos,end,enabled,stall,clock_stop;
 static unsigned ops,blocks,waits;
 static void (*request_cb)(uint32_t,void*);
 static void (*line_cb)(void);
+
+uint16_t *mock_timer(unsigned i)
+{
+    if (i==2 && !clock_stop) timer_data[2]++;
+    if (i==2 && !timer_cr[2]) warm=false;       // about to be started again
+    return &timer_data[i];
+}
+
+// The work the published firmware does for a command, in 1.91 us ticks.
+static unsigned work(const uint8_t *cmd)
+{
+    unsigned copy=3+(cmd[6]*256u+cmd[7])/38;     // into the controller
+    if (cmd[0]==0xe8) return cmd[1]==1?524:cmd[1]==16 && cmd[2]&128?copy:cmd[1]==8?4:2;
+    return cmd[0]==0xe9 && cmd[3]&1?copy:1;
+}
 
 void irqSet(unsigned irq,void (*fn)(void)) { assert(irq==IRQ_CARD_LINE); line_cb=fn; }
 void irqEnable(unsigned irq) { assert(irq==IRQ_CARD_LINE); enabled=1; }
@@ -88,7 +111,8 @@ uint32_t *mock_rom(void)
     if (rom&CARD_BUSY)
     {
         uint8_t *cmd=REG_CARD_COMMAND;
-        assert(cmd[0]==0xe8 || cmd[0]==0xe9 || cmd[0]==0xea || cmd[0]==0xeb);
+        assert(cmd[0]==0xe8 || cmd[0]==0xe9 || cmd[0]==0xea || cmd[0]==0xeb || cmd[0]==0xb8);
+        assert(!warm || clock_stop || (int16_t)(timer_data[2]-ready)>=0);
         assert(REG_AUXSPICNT==CARD_ENABLE);
         assert((rom&0x20406000u)==(cmd[0]==0xea?0x20404000u:0x20406000u));
         if (cmd[0]==0xea && stall_read)
@@ -99,12 +123,33 @@ uint32_t *mock_rom(void)
         }
         if (stall) { if (!clock_stop) timer_data[2]+=100; return &rom; }
         ops++;
-        if (cmd[0]==0xea) { read_block(cmd); rom=0; }
+        warm=true;
+        if (cmd[0]==0xe8 && cmd[1]==15) abort();        // DEINIT stops the firmware
+        if (cmd[0]==0xea && cmd[2]==UAC_NOTE)
+        {
+            assert(cmd[3]==1 && dma_cr[3]==0xa7000001 && !(dma_dest[3]&3));
+            *(usb_block_t *)dma_dest[3]=note;
+            rom=0;
+        }
+        else if (cmd[0]==0xe9 && cmd[2]==UAC_NOTE)
+        {
+            assert(cmd[1]==1 && !cmd[3] && cmd[6]==2 && !cmd[7] && dma_cr[3]==0xa6400001);
+            note=*(const usb_block_t *)dma_src[3];
+            rom=0;
+        }
+        else if (cmd[0]==0xb8)
+        {
+            assert((rom&0x7f3f0000)==0x27040000);
+            REG_CARD_DATA_RD=broken?0xffffffffu:0xc00000c2u;
+            rom=CARD_DATA_READY;
+        }
+        else if (cmd[0]==0xea) { read_block(cmd); rom=0; }
         else if (cmd[0]==0xeb)
         {
             assert((rom&0x7f3f0000)==0x27040000);
             REG_CARD_DATA_RD=pos<end ? events[pos++]:0;
             if (pos==end) REG_CARD_DATA_RD|=0x80000000u;
+            if (broken || noise) { REG_CARD_DATA_RD=0xffffffffu; if (noise) noise--; }
             rom=CARD_DATA_READY;
         }
         else if (cmd[0]==0xe9 && cmd[7])
@@ -135,9 +180,15 @@ uint32_t *mock_rom(void)
             rom=0;
         }
         timer_data[2]+=4;
+        ready=(uint16_t)(timer_data[2]+work(cmd));
     }
     return &rom;
 }
+
+// First start: 4 times the ID, the note read twice, written and read back
+// twice, CLEAR, INIT, the ID, ENABLE_IRQ, and one poll. Later ones: no write,
+// no INIT.
+enum { FIRST=14, AGAIN=11 };
 
 static void push(uint32_t a,uint32_t b,int n)
 {
@@ -194,7 +245,7 @@ static void speaker_start(bool enumerate)
     uint32_t base=(uint32_t)((uintptr_t)&speaker[0]-0x02000000u);
     uint32_t decoy=(uint32_t)((uintptr_t)&speaker[1]-0x02000000u);
     assert(base<0x01000000u && !(base&31) && base>=0x4000);
-    spu_msg_t msg={1,(uintptr_t)rings[0],(uintptr_t)rings[1],4096,352};
+    spu_msg_t msg={1,(uintptr_t)rings[0],(uintptr_t)rings[1],4096,352,0};
     timer_data[2]=0xff00;
     pico_usb_init();
     // No tag mismatch, misalignment or out-of-window offset may enable USB
@@ -223,7 +274,7 @@ static void speaker_start(bool enumerate)
     assert(!timer_cr[0] && !timer_cr[1]);
     if (!enumerate) return;
     pico_usb_step();
-    assert(enabled && status==USB_WAIT && ops==4 && timer_cr[2]==(TIMER_DIV_64|TIMER_ENABLE));
+    assert(enabled && status==USB_WAIT && ops==FIRST && timer_cr[2]==(TIMER_DIV_64|TIMER_ENABLE));
     // Garbage stamp from the ARM9 side is normalized to index 0, new epoch.
     assert(q->stamp==0x5b000000u);
     push(1,0,1);
@@ -273,7 +324,7 @@ static void speaker_normal(void)
     line_cb();
     pico_usb_step();
     assert(!enabled && !timer_cr[2] && status==USB_END && !dma_cr[3]);
-    assert(subs[(nsubs-4)&3]==18 && subs[(nsubs-3)&3]==5 && subs[(nsubs-2)&3]==8 && subs[(nsubs-1)&3]==15);
+    assert(subs[(nsubs-4)&3]==5 && subs[(nsubs-3)&3]==8 && subs[(nsubs-2)&3]==18 && subs[(nsubs-1)&3]==14);
     assert(epoch_of(q->stamp)!=e && reads==5096);
     unsigned old=ops;
     pico_usb_step();
@@ -313,10 +364,10 @@ static void ea_stall(void)
     stall_read=1;
     complete_only(0x3000c001);
     assert(!dma_cr[3]);
-    // The detach that follows finds the bus busy: four refused commands,
-    // one status read each, and no second wait.
-    if (clock_stop) assert(stall_polls>=2048 && stall_polls<2062);
-    else assert(stall_polls>=2 && stall_polls<10);
+    // The detach that follows finds the bus busy: refused commands, one
+    // status read each, and no second wait.
+    if (clock_stop) assert(stall_polls>=2048 && stall_polls<2075);
+    else assert(stall_polls>=2 && stall_polls<25);
     lost(300,epoch_of(s));
 }
 
@@ -381,6 +432,13 @@ static void quiet_frames(unsigned n)
     }
 }
 
+// The SPU plays on for a millisecond and the host collects a packet.
+static void millisecond(unsigned *now)
+{
+    timer_data[1]=(uint16_t)((uint64_t)++*now*33513982/704000);
+    push(0x3000c081,0,1);
+}
+
 // Mode 10: what a failed enumeration needs from the service loop.
 static void recover(void)
 {
@@ -388,7 +446,7 @@ static void recover(void)
     pico_usb_init();
     request_cb(USB_REQUEST,NULL);
     pico_usb_step();
-    assert(enabled && status==USB_WAIT && ops==4 && !(word&1023));
+    assert(enabled && status==USB_WAIT && ops==FIRST && !(word&1023));
     // No host yet: the pull-up stays on and nothing is toggled.
     quiet_frames(600);
     assert(status==USB_WAIT && nsubs==3 && !(word&1023));
@@ -446,16 +504,16 @@ static void recover(void)
     request_cb(USB_REQUEST,NULL);
     old=ops;
     pico_usb_step();
-    assert(ops==old+4 && enabled && status==USB_WAIT && last(3)==14 && last(2)==1 && last(1)==17);
+    assert(ops==old+AGAIN && enabled && status==USB_WAIT && last(3)==17 && last(2)==14 && last(1)==4);
     // A clean release, then an immediate new session has to wait.
     request_cb(USB_CLOSE,NULL);
     pico_usb_step();
-    assert(status==USB_END && !enabled && last(4)==18 && last(3)==5 && last(2)==8 && last(1)==15);
+    assert(status==USB_END && !enabled && last(4)==5 && last(3)==8 && last(2)==18 && last(1)==14);
     request_cb(USB_REQUEST,NULL);
     old=ops;
     unsigned frames=0;
     while (!enabled && frames<1000) { pico_usb_step(); frames++; }
-    assert(frames==USB_GAP+1 && ops==old+4 && status==USB_WAIT);
+    assert(frames==USB_GAP+1 && ops==old+AGAIN && status==USB_WAIT);
     // Removal is reported as such and stays closed.
     REG_SCFG_MC=9;
     events[0]=1; pos=0; end=1;
@@ -471,16 +529,64 @@ static void recover(void)
     assert(ops==old && !enabled);
 }
 
+// Mode 11: what the console sees of a cartridge that stopped for good.
+static void stopped(void)
+{
+    timer_data[2]=0xff00;
+    pico_usb_init();
+    request_cb(USB_REQUEST,NULL);
+    pico_usb_step();
+    assert(enabled && status==USB_WAIT);
+    push(1,0,1);
+    push(0x40000000,0x00090001,2);
+    push(0x40000001,0x010b0001,2);
+    assert(status==USB_IDLE && blocks==2);
+    // A few unlucky reads are not a fault.
+    for (noise=3;noise;) { line_cb(); pico_usb_step(); }
+    push(0x3000c081,0,1);
+    assert(enabled && status==USB_IDLE && blocks==3);
+    // Every command still completes, but nobody is there. The bus is quiet,
+    // so only the heartbeat notices.
+    broken=true;
+    unsigned frames=0;
+    while (status!=USB_LOST && frames<1000) { pico_usb_vblank(); pico_usb_step(); frames++; }
+    assert(frames<UAC_BEAT+10 && (word&511)==USB_LOST_CARD && !enabled && !timer_cr[2]);
+    // The slot stays with USB for as long as the ID is wrong.
+    for (int i=0;i<3;i++)
+    {
+        request_cb(USB_CLOSE,NULL);
+        pico_usb_step();
+        assert(status==USB_LOST && (word&511)==(USB_LOST_CARD|USB_LOST_FINAL) && !timer_cr[2]);
+    }
+    broken=false;
+    unsigned before=nsubs;
+    request_cb(USB_CLOSE,NULL);
+    pico_usb_step();
+    assert(status==USB_END && nsubs==before+4 && last(4)==5);
+    // It lost power meanwhile and has seen three starts since: refused with
+    // its own cause, and the slot goes back without a word on USB.
+    memset(&note,0,sizeof(note));
+    note.words[0]=0x4e55504d; note.words[1]=~3u; note.words[2]=3;
+    before=nsubs;
+    request_cb(USB_REQUEST,NULL);
+    for (int i=0;i<100;i++) pico_usb_step();
+    assert(status==USB_LOST && (word&511)==USB_LOST_SPENT && !enabled && nsubs==before);
+    request_cb(USB_CLOSE,NULL);
+    pico_usb_step();
+    assert(status==USB_END && nsubs==before);
+}
+
 int main(int argc,char **argv)
 {
     int mode=argc>1 ? atoi(argv[1]):0;
+    if (mode==11) { stopped(); puts("USB cartridge PASS: noise tolerated, silence found by heartbeat, slot kept closed, fourth start refused"); return 0; }
     if (mode==10) { recover(); puts("USB recovery PASS: late hotplug, IRQ address commit, 3 re-attach cycles, fault cause, probe, retry gap, removal"); return 0; }
     if (mode==6) { speaker_normal(); puts("USB speaker PASS: rejected requests, 5096 OUT packets, 64-slot wrap, close"); return 0; }
     if (mode==7) { child(dma_at_start); dma_in_stream(); puts("USB speaker PASS: DMA owner kept at start and mid-stream"); return 0; }
     if (mode==8) { child(ea_timeout); clock_stop=1; ea_stall(); puts("USB speaker PASS: 0xEA timeout and frozen clock"); return 0; }
     if (mode==9) { speaker_recover(); puts("USB speaker PASS: short packets, suspend/resume, bus reset, removal"); return 0; }
     for (unsigned i=0;i<8192;i++) { rings[0][i]=16384; rings[1][i]=-20000; }
-    spu_msg_t msg={1,(uintptr_t)rings[0],(uintptr_t)rings[1],4096,352};
+    spu_msg_t msg={1,(uintptr_t)rings[0],(uintptr_t)rings[1],4096,352,0};
     timer_data[2]=0xff00;
     pico_usb_init();
     pico_usb_clock(&msg);
@@ -516,10 +622,10 @@ int main(int argc,char **argv)
         timer_cr[2]=0;
         request_cb(USB_REQUEST,NULL);
         pico_usb_step();
-        assert(enabled && status==USB_WAIT && ops==4);
+        assert(enabled && status==USB_WAIT && ops==FIRST);
         return 0;
     }
-    assert(enabled && status==USB_WAIT && ops==4);
+    assert(enabled && status==USB_WAIT && ops==FIRST);
     push(1,0,1);
     push(0x40000000,0x00090001,2);
     assert(status==USB_READY);
@@ -545,6 +651,36 @@ int main(int argc,char **argv)
         }
     }
     assert(blocks==4098 && waits>4096 && status==USB_STREAM);
+    if (!mode)
+    {
+        unsigned now=4096;
+        // The console plays along until it is told otherwise.
+        assert(channel_volume[0]==127 && pico_usb_level()==127);
+        request_cb(USB_QUIET,NULL);
+        millisecond(&now);
+        unsigned last=127;
+        for (int i=0;i<8;i++)
+        {
+            pico_usb_vblank();
+            assert(channel_volume[0]<last && last-channel_volume[0]<=16 && channel_volume[1]==channel_volume[0]);
+            last=channel_volume[0];
+            millisecond(&now);
+        }
+        // A new track restarts the channels at the same level.
+        assert(!last && !pico_usb_level() && channel_volume[2]==55 && status==USB_STREAM);
+        request_cb(USB_LOUD,NULL);
+        millisecond(&now);
+        for (int i=0;i<8;i++) { pico_usb_vblank(); millisecond(&now); }
+        assert(channel_volume[0]==127 && channel_volume[1]==127);
+        // The PC stops listening: the console is heard again by itself.
+        request_cb(USB_QUIET,NULL);
+        for (int i=0;i<9;i++) { millisecond(&now); pico_usb_vblank(); }
+        assert(!pico_usb_level());
+        for (int i=0;i<20;i++) { pico_usb_vblank(); push(0,0,0); }
+        assert(status==USB_IDLE && channel_volume[0]==127);
+        for (int i=0;i<9;i++) { millisecond(&now); pico_usb_vblank(); }
+        assert(status==USB_STREAM && !channel_volume[0]);
+    }
     if (mode==2) REG_SCFG_MC=9;
     if (mode==3 || mode==4) { stall=1; clock_stop=mode==4; }
     if (mode==5) dma_cr[3]=DMA_BUSY;
@@ -558,5 +694,8 @@ int main(int argc,char **argv)
     unsigned old=ops;
     pico_usb_step();
     assert(ops==old);
+    // Any ending, also a fault, gives the console its sound back.
+    for (int i=0;i<8;i++) pico_usb_vblank();
+    assert(channel_volume[0]==127 && channel_volume[1]==127 && pico_usb_level()==127);
     if (!mode) puts("USB Slot-1 mock PASS: register framing, 4096 stereo events, IRQ service, timer wrap, stop");
 }

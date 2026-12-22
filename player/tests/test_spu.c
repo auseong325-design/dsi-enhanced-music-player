@@ -11,6 +11,7 @@
 
 #define MUSIC_TEST_SPU 1
 #include "../arm9/source/audio_out.c"
+#include "../common/watch.h"
 uint64_t spu_test_flush;
 
 // --- Simulated hardware -----------------------------------------------------
@@ -652,7 +653,7 @@ static void test_silence_cost(void)
     size_t mark=out_n;
     uint32_t before=isr_ticks;
     run(2*47605);
-    bool quiet=true;
+    bool quiet=*beat==isr_ticks && beat==beat_line;
     for (size_t i=mark;i<out_n;i++) if (out_l[i] || out_r[i]) quiet=false;
     check(quiet && spu_test_flush==0 && isr_ticks-before>=398,
           "silent pause keeps the IRQ alive with no ring writeback");
@@ -741,7 +742,7 @@ static void test_ipc_limits(void)
     check(!spu_cue_valid(&cue), "reject excess gain");
     cue.volume = 0;
     check(!spu_cue_valid(&cue), "reject invalid stop");
-    spu_msg_t m = {SPU_CMD_START, 0x02000000, 0x02004000, SPU_RING / 2, SPU_TIMER_47K};
+    spu_msg_t m = {SPU_CMD_START, 0x02000000, 0x02004000, SPU_RING / 2, SPU_TIMER_47K, 0};
     check(spu_stream_valid(&m), "adjacent stereo rings");
     m.right -= 4;
     check(!spu_stream_valid(&m), "reject overlapping rings");
@@ -752,11 +753,45 @@ static void test_ipc_limits(void)
     m.timer--;
     m.words--;
     check(!spu_stream_valid(&m), "reject ring size mismatch");
+    m.words++;
+    m.beat = 0x02fffffc;
+    check(spu_stream_valid(&m), "counter in the last word of RAM");
+    m.beat = 0x02fffffe;
+    check(!spu_stream_valid(&m), "reject misaligned counter");
+    m.beat = 0x03000000;
+    check(!spu_stream_valid(&m), "reject counter outside RAM");
+}
+
+// The ARM7 side: one step per VBlank.
+static void test_watch(void)
+{
+    watch_t w = {0};
+    uint32_t count = 0;
+    bool same = true;
+    for (int i = 0; i < 1000; i++) same &= watch_step(&w, true, count += 3) == WATCH_SAME;
+    // A long interrupt lock or a slow frame is no stop.
+    for (int i = 0; i < WATCH_STILL-1; i++) same &= watch_step(&w, true, count) == WATCH_SAME;
+    same &= watch_step(&w, true, ++count) == WATCH_SAME;
+    for (int i = 0; i < 1000; i++) same &= watch_step(&w, false, count) == WATCH_SAME;
+    check(same && !w.stopped, "a counting or idle ARM9 is left alone");
+    unsigned stopped = 0, at = 0;
+    for (unsigned i = 1; i <= 600; i++)
+        if (watch_step(&w, true, count) == WATCH_STOPPED) { stopped++; at = i; }
+    check(stopped == 1 && at == WATCH_STILL && w.stopped, "a stopped ARM9 is noticed once, within 0.4 s");
+    check(watch_leave(&w), "power button restarts at once when the ARM9 has stopped");
+    check(watch_step(&w, true, count + 1) == WATCH_BACK && !w.stopped, "sound returns with the ARM9");
+    w = (watch_t){0};
+    int frames = 0;
+    while (!watch_leave(&w)) frames++;
+    check(frames == WATCH_LEAVE - 1, "power button restarts after 2 s when only the ARM7 main loop hangs");
+    for (int i = 0; i <= WATCH_STILL; i++) watch_step(&w, true, 9);
+    check(w.stopped && watch_step(&w, false, 9) == WATCH_BACK, "a stop command ends the watch");
 }
 
 int main(void)
 {
     test_ipc_limits();
+    test_watch();
     srand(1);
     test_continuous(0, 0);
     test_continuous(0, 2000);

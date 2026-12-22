@@ -1,8 +1,10 @@
-# DSi Music · 0.54.0-alpha.2
+# DSi Music · 0.54.0-alpha.7
 
-**Alpha · in development**　·　[한국어](README.md)　·　[English](README.en.md)　·　[Download](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.2)　·　[Quick start](distribution/QuickStart.en.md)
+**Alpha · in development**　·　[한국어](README.md)　·　[English](README.en.md)　·　[Download](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.7)　·　[Quick start](distribution/QuickStart.en.md)
 
-Put lyrics or a spectrum on the upper screen and browse tracks on the lower one. DSi Music plays MP3 and FLAC on Nintendo DSi. Its Windows companion shares all 17 themes. The handheld also opens books, photos and short videos. The [DS Music edition](docs/DSi-Music/DS.md) plays MP3 and FLAC on the original DS and DS Lite.
+Put lyrics or a spectrum on the upper screen and browse tracks on the lower one. DSi Music plays MP3 and FLAC on Nintendo DSi. Its Windows companion shares all 22 themes. The handheld also opens books, photos and short videos. The [DS Music edition](docs/DSi-Music/DS.md) plays MP3 and FLAC on the original DS and DS Lite.
+
+**[What changed in alpha.7](CHANGELOG.md#english)** · Browse songs with the Wheel Classic dial or flip through albums in SilverMix 7. **F6 → Blur** switches the look of all 22 PC skins. This build also addresses the empty library and DSpico USB connection failures in alpha.2.
 
 | Now playing | Lyrics | Spectrum |
 | :---: | :---: | :---: |
@@ -12,9 +14,9 @@ Put lyrics or a spectrum on the upper screen and browse tracks on the lower one.
 
 | Hardware | Download | Launch |
 |---|---|---|
-| DS, DS Lite or DS mode | [**DS-Music-0.54.0-alpha.2-NTR.zip**](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.2/DS-Music-0.54.0-alpha.2-NTR.zip) · [DS guide](docs/DSi-Music/DS.md#getting-started-on-a-ds-or-ds-lite) | `roms/ds_music.nds` |
-| DSi mode | [**DSi-Music-0.54.0-alpha.2-SD.zip**](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.2/DSi-Music-0.54.0-alpha.2-SD.zip) | `roms/dsi_music.nds` |
-| DSi mode and Windows x64 | [**DSi-Music-0.54.0-alpha.2.zip**](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.2/DSi-Music-0.54.0-alpha.2.zip) | DSi player and `PC/DSi-Music.exe` |
+| DS, DS Lite or DS mode | [**DS-Music-0.54.0-alpha.7-NTR.zip**](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/DS-Music-0.54.0-alpha.7-NTR.zip) · [DS guide](docs/DSi-Music/DS.md#getting-started-on-a-ds-or-ds-lite) | `roms/ds_music.nds` |
+| DSi mode | [**DSi-Music-0.54.0-alpha.7-SD.zip**](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/DSi-Music-0.54.0-alpha.7-SD.zip) | `roms/dsi_music.nds` |
+| DSi mode and Windows x64 | [**DSi-Music-0.54.0-alpha.7.zip**](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/DSi-Music-0.54.0-alpha.7.zip) | DSi player and `PC/DSi-Music.exe` |
 
 **On a DS or DS Lite** back up your card, copy `roms/ds_music.nds` and your music, and launch through a homebrew loader with a working DLDI driver. Press **A** to play a file and **START** to pause or resume. The small edition includes favorites, shuffle, repeat, seeking, resume and four colors. Compatibility with individual cartridges still needs hardware tests.
 
@@ -24,11 +26,13 @@ Put lyrics or a spectrum on the upper screen and browse tracks on the lower one.
 
 ## First run on DSi
 
-1. Back up your card. Extract **DSi-Music-0.54.0-alpha.2.zip** from the [release](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.2). Copy the **contents** of `SD/` to the card root. For `-SD.zip`, merge just `roms/` and `_dsimusic/` into the root. Preserve your settings, music, custom skins and pairing data.
+1. Back up your card. Extract **DSi-Music-0.54.0-alpha.7.zip** from the [release](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.7). Copy the **contents** of `SD/` to the card root. For `-SD.zip`, merge just `roms/` and `_dsimusic/` into the root. Preserve your settings, music, custom skins and pairing data.
 2. Open `roms/dsi_music.nds` in DSi mode with a homebrew launcher. Run `PC/DSi-Music.exe` on Windows x64. No firmware change is required.
-3. Both interfaces support **Korean and English**. This alpha was tested on a host and in emulation. Hardware audio, wireless association and USB enumeration still need device testing.
+3. Both interfaces support **Korean and English**. This alpha was mostly tested on a host and in emulation. USB audio is confirmed on a real DSpico. Wireless association and long playback still need device testing.
 
-**Upgrading from 0.53?** Update both the player and the PC app for precise Wi-Fi sliders. Add `folder/`, `soda/` and `orbit/` to `_dsimusic/themes/` for the new skins.
+**Upgrading from alpha.2?** Back up your card and PC app. Replace `roms/dsi_music.nds` and `PC/DSi-Music.exe`. Add `ipod`, `itunes`, `classicamp`, `luna` and `diner` under `_dsimusic/themes/`. Keep music, settings and Wi-Fi pairing data.
+
+**Upgrading from 0.53?** Update both the player and the PC app for precise Wi-Fi sliders. Add `folder/`, `soda/`, `orbit/`, `ipod/`, `itunes/`, `classicamp/`, `luna/` and `diner/` to `_dsimusic/themes/` for the new skins.
 
 ### Which setup do I need?
 
@@ -38,11 +42,11 @@ Put lyrics or a spectrum on the upper screen and browse tracks on the lower one.
 | DSi mode via a launcher such as TWiLight Menu++ | Experimental. Requires storage access in TWL mode | Off without DSpico |
 | DS, DS Lite or DS mode | MP3 and FLAC via the separate `ds_music.nds` | Unsupported |
 
-The DSi edition uses the extra memory and 134 MHz CPU mode of the DSi. Wi-Fi uses the advanced network profiles. Actual launcher compatibility, wireless association, USB enumeration and listening still need hardware tests.
+The DSi edition uses the extra memory and 134 MHz CPU mode of the DSi. Wi-Fi uses the advanced network profiles. USB audio is confirmed on a real DSpico with a PC. Launcher compatibility and wireless association still need hardware tests.
 
 ## Make the player yours
 
-Press **X** in the browser for the menu. During playback, **Y** cycles through the upper screens you enabled. Adjust shortcuts and choose how the controls lock when you close the lid.
+Press **X** in the browser for the menu. During playback, **Y** cycles through the upper screens you enabled. Adjust shortcuts and choose how the controls lock when you close the lid. On the EQ page, **Y** switches between Radio, Cassette, 8-bit and Karaoke sound. When the saver is showing, **X** turns it off.
 
 | Quick menu | Equalizer | Clock saver |
 | :---: | :---: | :---: |
@@ -54,7 +58,7 @@ Press **X** in the browser for the menu. During playback, **Y** cycles through t
 
 ## Find music and name playlists on DSi
 
-Open **X → Library → Rescan all**, then press **Y**. The upper screen shows matches as you type. Press **START** for the full list and **A** to play a song. To keep the current order, open **Queue → X → Save M3U8** and give it a name. [Keyboard controls and all 17 skins](docs/DSi-Music/Keyboard.md)
+Open **X → Library** and the player looks for music on the card by itself. Then press **Y**. The upper screen shows matches as you type. Press **START** for the full list and **A** to play a song. To keep the current order, open **Queue → X → Save M3U8** and give it a name. [Keyboard controls and all 22 skins](docs/DSi-Music/Keyboard.md)
 
 | Type on the touch screen | Choose a result | Name a playlist |
 |:---:|:---:|:---:|
@@ -82,6 +86,20 @@ Documents open read-only. Read TXT, Markdown and EPUB as text or browse CBZ page
 
 Playback depends on codec, profile and resolution. **MPEG-4 Part 2 including Xvid and DivX is excluded even in forced mode.** Convert it to H.264 or MJPEG on the PC. The 320×240 H.264 test clip lagged at 12 fps. Try 256×192 or smaller if playback falls behind.
 
+### From the click wheel to the jukebox
+
+Tap **MENU** during playback. Spin the wheel to highlight an item on the upper screen and press the center to open it. Choose **Music → All tracks** or **Up Next**, turn to a song and press the center to play. MENU goes back one level. Use X for file actions and queue editing.
+
+Press **START → X → A** during playback. Choose **Wheel Classic** and trace a circle on the wheel to change volume. Tap the center to switch to seeking, turn the wheel and lift the stylus. On Windows choose **SilverMix 7** with **F6** and open **F1** to [flip through your albums](docs/DSi-Music/images/pc-itunes-en.png).
+
+| Wheel Classic | SilverMix 7 |
+| --- | --- |
+| ![Wheel Classic](docs/DSi-Music/images/en-ipod.png) | ![SilverMix 7](docs/DSi-Music/images/en-itunes.png) |
+
+| Amp 98 | Luna XP | Diner 45 |
+| --- | --- | --- |
+| ![Amp 98](docs/DSi-Music/images/en-classicamp.png) | ![Luna XP](docs/DSi-Music/images/en-luna.png) | ![Diner 45](docs/DSi-Music/images/en-diner.png) |
+
 ### Three new phone-inspired skins
 
 Folder Sky pairs a backlit keypad with a silver hinge. Soda Beach has a summer wallpaper and translucent keys. Orbit Black lights up a red touch wheel on smoked glass. Each includes its own motion and four button sounds.
@@ -90,7 +108,7 @@ Folder Sky pairs a backlit keypad with a silver hinge. Soda Beach has a summer w
 | :---: | :---: | :---: |
 | ![Folder Sky](docs/DSi-Music/images/en-folder.png) | ![Soda Beach](docs/DSi-Music/images/en-soda.png) | ![Orbit Black](docs/DSi-Music/images/en-orbit.png) |
 
-Open the [offline theme gallery](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.2/Theme-Gallery.html) in a browser to switch between the 17 designs, play their sounds and compare the handheld and Windows screens.
+Open the [offline theme gallery](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/Theme-Gallery.html) in a browser to switch between the 22 designs, play their sounds and compare the handheld and Windows screens.
 
 ## Connect to a PC
 
@@ -106,6 +124,7 @@ Use **Ctrl+L** to switch between the DS view and the wide library. The music kee
 
 - Drag the playhead or volume slider. Both DS screens have a seek bar. Live USB input only has volume.
 - Add a folder with **Ctrl+Shift+O**. Search titles, artists and albums with **Ctrl+F**. Click a column to sort, or **#** to restore the original order.
+- **Ctrl+Y** shows lyrics and **Ctrl+Shift+Y** puts them on the desktop. Click the display for bars, waveform, level meters or the skin’s picture. **Menu ▼** has track notices and a sleep timer.
 - Open M3U or M3U8 files, save a playlist with **Ctrl+S** and send selected tracks over Wi-Fi.
 
 | Music library | Filtered tracks |
@@ -124,11 +143,11 @@ Use **Ctrl+L** to switch between the DS view and the wide library. The music kee
 | :---: | :---: |
 | ![F4 · Convert](docs/DSi-Music/images/pc-convert.png) | ![F5 · Connect](docs/DSi-Music/images/pc-link.png) |
 
-| USB audio | F6 · 17 themes |
+| USB audio | F6 · 22 themes |
 | :---: | :---: |
-| ![USB audio](docs/DSi-Music/images/pc-usb.png) | ![F6 · 17 themes](docs/DSi-Music/images/pc-themes-en.png) |
+| ![USB audio](docs/DSi-Music/images/pc-usb.png) | ![F6 · 22 themes](docs/DSi-Music/images/pc-themes-en.png) |
 
-**Only F4 conversion** needs Python 3.12 x64 for Windows. Keep the entire `PC/` folder together in a writable location and run `PC/Install-Converter.cmd` once while online. Selecting a skin in **F6** saves it immediately on the PC. **Apply to DSi** sends it to the connected handheld.
+**Only F4 conversion** needs Python 3.12 x64 for Windows. Keep the entire `PC/` folder together in a writable location and run `PC/Install-Converter.cmd` once while online. Turn off **F6 → Blur** for crisp text, covers and controls across all 22 skins. Turn it back on for the original handheld look. Selecting a skin in **F6** saves it immediately on the PC. **Apply to DSi** sends it to the connected handheld.
 
 Handheld captures come from melonDS and desktop captures from the Windows app with test files. Connection examples use simulated devices.
 

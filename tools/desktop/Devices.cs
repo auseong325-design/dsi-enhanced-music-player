@@ -10,7 +10,8 @@ internal sealed partial class StudioForm
 {
     private bool usbPage, usbMuted, querying;
     private AudioLink? audio;
-    private long nextDevicePoll;
+    private long nextDevicePoll, usbWatch = 4000;
+    private readonly Arrival arrival = new();
     private List<Endpoint> inputs = [], outputs = [];
     private Endpoint? input, output;
     private UsbPresence attached;
@@ -33,31 +34,58 @@ internal sealed partial class StudioForm
             Invalidate();
         });
     }
+    // A DSi that starts sending is played once on its own. After "Stop" it
+    // stays quiet until it has gone and come back.
+    internal sealed class Arrival
+    {
+        private string? seen;
+        internal bool Check(string? id)
+        {
+            bool fresh = id != null && id != seen;
+            seen = id;
+            return fresh;
+        }
+    }
+    private bool UsbShown => page == Sheet.Devices && usbPage && !mini;
+    // Windows reports a change in several steps. Look a little longer.
+    private void DevicesChanged()
+    {
+        usbWatch = clock.ElapsedMilliseconds + 10000;
+        nextDevicePoll = Math.Min(nextDevicePoll, clock.ElapsedMilliseconds + 500);
+    }
+
     private async void RefreshUsb()
     {
-        if (testing || querying || USB || (menu?.Visible ?? false) || !usbPage) return;
+        if (testing || querying || USB || (menu?.Visible ?? false)) return;
         querying = true;
         nextDevicePoll = clock.ElapsedMilliseconds + 2200;
         try
         {
             var inventory = await Task.Run(() => (
                 Inputs: Devices.Inputs(), Outputs: Devices.Outputs(),
-                Speaker: Devices.HasSpeaker(), Attached: WindowsAudio.AttachedUsb()));
+                Speaker: Devices.HasSpeaker(), Attached: WindowsAudio.AttachedUsb(), Main: WindowsAudio.DefaultOutput()));
             if (closing || IsDisposed || USB || (menu?.Visible ?? false)) return;
             inputs = inventory.Inputs;
             outputs = inventory.Outputs;
             speaker = inventory.Speaker;
             attached = inventory.Attached;
             input = inputs.FirstOrDefault(item => item.Id == input?.Id) ?? (inputs.Count == 1 ? inputs[0] : null);
-            // Intentionally never switch to the user's speakers on removal.
-            output = outputs.FirstOrDefault(item => item.Id == output?.Id);
-            Invalidate();
+            // The Windows output until the user picks one. A picked output that
+            // is gone is never replaced by the speakers.
+            string? main = prefs.UsbOutput.Length > 0 ? prefs.UsbOutput : inventory.Main;
+            output = outputs.FirstOrDefault(item => item.Id == main);
+            if (prefs.UsbAuto && !loading && arrival.Check(input?.Id) && output != null)
+            {
+                StartUsb();
+                Notify(T("DSi 소리를 PC에서 듣습니다  ·  ", "Playing the DSi on this PC  ·  ") + output);
+            }
+            if (UsbShown) Invalidate();
         }
         catch (Exception e) when (e is COMException or InvalidOperationException or IOException or UnauthorizedAccessException
                                   or ArgumentException or NotSupportedException or System.ComponentModel.Win32Exception)
         {
             inputs = []; outputs = []; input = null; output = null;
-            Notify(T("오디오 장치 확인 실패  ·  ", "Audio device check failed  ·  ") + e.Message);
+            if (UsbShown) Notify(T("오디오 장치 확인 실패  ·  ", "Audio device check failed  ·  ") + e.Message);
         }
         finally { querying = false; }
     }
@@ -69,11 +97,12 @@ internal sealed partial class StudioForm
             {
                 string error = audio.Error;
                 StopUsb();
+                DevicesChanged();
                 Notify(error, 10000);
             }
-            if (page == Sheet.Devices && usbPage && !mini) Invalidate(Rect(work));
+            if (UsbShown) Invalidate(Rect(work));
         }
-        else if (page == Sheet.Devices && !mini && usbPage && now >= nextDevicePoll) RefreshUsb();
+        else if (now >= nextDevicePoll && (UsbShown || (prefs.UsbAuto && now < usbWatch))) RefreshUsb();
     }
     private void StartUsb()
     {
@@ -81,14 +110,21 @@ internal sealed partial class StudioForm
         if (loading) throw new IOException(T("음악을 연 뒤 다시 눌러 주세요.", "Wait for the song to load."));
         PauseLocal();
         usbMuted = false;
-        audio = new AudioLink(input, output, prefs.UsbVolume);
+        Listen(input, output);
         source = Source.Usb;
         Invalidate();
+    }
+    private void Listen(Endpoint from, Endpoint to)
+    {
+        audio?.Dispose();
+        audio = new AudioLink(from, to, usbMuted ? 0 : prefs.UsbVolume);
+        usbMeter = new LiveSpectrum(audio.Latest);
     }
     private void StopUsb()
     {
         audio?.Dispose();
         audio = null;
+        usbMeter = null;
         usbMuted = false;
         if (source == Source.Usb) source = Source.Local;
         nextDevicePoll = 0;
@@ -115,7 +151,8 @@ internal sealed partial class StudioForm
     private string UsbStatus()
     {
         if (audio != null) return audio.Playing ?
-            T("모니터링 중", "Monitoring") + $"    ·    {T("다시 채움", "Rebuffers")}  {audio.Rebuffers}" :
+            T("듣는 중", "Listening") + $"  ·  {T("지연 약", "about")} {(audio.Delay + 2) / 5 * 5} ms" +
+            (audio.Rebuffers > 0 ? $"  ·  {T("끊김", "gaps")} {audio.Rebuffers}" : "") :
             T("오디오 시작 중", "Starting audio");
         if (inputs.Count > 0) return T("DSi 오디오 입력 감지", "DSi audio source found");
         if (SpeakerPresent) return T("DSi 스피커 감지", "DSi speaker detected");
@@ -128,7 +165,13 @@ internal sealed partial class StudioForm
         var items = capture ? inputs : outputs;
         var current = capture ? input : output;
         Pick(capture ? "usb.in" : "usb.out", items.Select(e => e.ToString()).ToArray(),
-            current == null ? -1 : items.IndexOf(current), i => { if (capture) input = items[i]; else output = items[i]; });
+            current == null ? -1 : items.IndexOf(current), i =>
+            {
+                if (capture) { input = items[i]; return; }
+                output = items[i];
+                prefs.UsbOutput = output.Id;
+                if (USB && input != null) Listen(input, output);
+            });
     }
     private void PickAdapter()
     {
@@ -192,18 +235,9 @@ internal sealed partial class StudioForm
         c.Line(r.X, r.Top, r.Right, r.Top, s.Edge);
         c.Line(r.X, r.Bottom, r.Right, r.Bottom, s.Edge);
         float y = r.Y + r.Height/2, x = r.X + 9;
-        var edge = Mix(s.Ink,s.Panel,.13);
-        // Monitor and hinge. The colour on the path indicates the link state.
-        c.Bevel(R(x,y-12,25,19), Mix(s.Panel,Color.White,.52), Mix(s.Edge,s.Panel,.51),edge);
-        c.Grad(R(x+3,y-9,19,13),Mix(signal,s.Panel,.49),signal);
-        c.Line(x+5,y-7,x+15,y-7,A(Color.White,165));
-        c.Fill(R(x+10,y+7,5,3),edge);
-        c.Fill(R(x+5,y+10,15,1.6f),edge);
+        c.Icon(6,x,y-13,26);
+        c.Icon(usbPage?8:7,x+44,y-12,24);
         for(int i=0;i<3;i++) c.Fill(R(x+29+5*i,y-1,3,3),boot ? signal : Mix(s.Panel,signal,.44+.24*i));
-        c.Bevel(R(x+44,y-12,18,12), s.Panel, s.Background, edge);
-        c.Fill(R(x+47,y-10,12,8),signal);
-        c.Bevel(R(x+43,y+1,20,11), s.Background, s.Panel, edge);
-        c.Fill(R(x+47,y+3,12,6),Mix(signal,s.Panel,.31));
         float field = Math.Clamp(r.Width*.26f, 135, 176);
         c.Text(state, R(x+74, y-22, r.Width-field-98, 24), boot?signal:s.Ink, 15, true);
         c.Text(detail, R(x+74, y+1, r.Width-field-98, 21), s.Subtle, 12);
@@ -231,9 +265,9 @@ internal sealed partial class StudioForm
         c.Combo("lan", adapter?.ToString() ?? (remote.Listening ? T("사용 중인 네트워크", "Current network") :
             T("사설 IPv4 주소 없음", "No private IPv4 address")), At(91, 33),
             PickAdapter, interfaces.Count > 0 && !remote.Listening);
-        c.Key("pair", T("SD 등록 · 확인", "Pair / check SD"), R(x, y + 135 * h, w * .42f, 35 * h), PairCard, false, !remote.Listening);
+        c.Key("pair", T("SD 등록 · 확인", "Pair / check SD"), R(x, y + 135 * h, 146, 35 * h), PairCard, false, !remote.Listening);
         c.Key("listen", remote.Listening ? T("대기 중지", "Stop listener") : T("대기 시작", "Start listener"),
-            R(x + w * .42f + 8, y + 135 * h, w * .58f - 8, 35 * h),
+            R(x + 154, y + 135 * h, 146, 35 * h),
             () => { if (remote.Listening) link.Stop(); else if (adapter != null) link.Start(adapter); },
             true, remote.Listening || (remote.Paired && adapter != null));
         string info = remote.Connected ? T("DSi 주소  ", "DSi address  ") + remote.Peer + "   ·   TLS 1.2" :
@@ -269,18 +303,23 @@ internal sealed partial class StudioForm
             ConnectionStep(c, 3, At(297, 26), T("본체에서 X → Y → A로 연결하고 B로 종료",
                      "Press X → Y → A on the DSi. Disconnect with B."));
         }
-        c.Key("settings.wifi", T("Windows Wi-Fi 설정", "Windows Wi-Fi"), R(x, y + 341 * h, w * .5f - 4, 32 * h),
+        c.Key("settings.wifi", T("Windows Wi-Fi 설정", "Windows Wi-Fi"), R(x, y + 341 * h, 160, 32 * h),
             () => OpenSettings("ms-settings:network-wifi"));
-        c.Key("settings.hotspot", T("모바일 핫스팟 설정", "Mobile hotspot"), R(x + w * .5f + 4, y + 341 * h, w * .5f - 4, 32 * h),
+        c.Key("settings.hotspot", T("모바일 핫스팟 설정", "Mobile hotspot"), R(x + 168, y + 341 * h, 160, 32 * h),
             () => OpenSettings("ms-settings:network-mobilehotspot"));
     }
 
+    internal const float PeakGap = 1.25f, PeakPitch = 5.5f;
+    internal static int PeakBlocks(float width) => Math.Max(8, (int)Math.Round((width + PeakGap) / PeakPitch));
     private void PeakBar(Canvas c, RectangleF r, int peak)
     {
-        int lit = (int)Math.Ceiling(Math.Sqrt(Math.Clamp(peak / 32768d, 0, 1)) * 32);
-        float step = r.Width / 32;
-        for (int i = 0; i < 32; i++)
-            c.Fill(R(r.X + step * i, r.Y, step * .78f, r.Height), i >= lit ? Mix(skin.Panel, skin.Ink, .17) : i > 26 ? Skin.Hex("ea642b") : skin.Accent);
+        // A longer bar gets more blocks. Their size and gaps stay the same.
+        int blocks = PeakBlocks(r.Width);
+        int lit = (int)Math.Ceiling(Math.Sqrt(Math.Clamp(peak / 32768d, 0, 1)) * blocks);
+        float step = (r.Width + PeakGap) / blocks;
+        for (int i = 0; i < blocks; i++)
+            c.Fill(R(r.X + step * i, r.Y, step - PeakGap, r.Height), i >= lit ? Mix(skin.Panel, skin.Ink, .17) :
+                   i >= blocks * 27 / 32 ? Skin.Hex("ea642b") : skin.Accent);
     }
     private void DrawUsb(Canvas c, float x, float y, float w, float h)
     {
@@ -292,7 +331,7 @@ internal sealed partial class StudioForm
         c.Combo("usb.in", input?.ToString() ?? T("오디오 입력 대기", "Waiting for DSi"),
             R(x + margin, y + 71 * h, w - margin, 33 * h), () => PickEndpoint(true), inputs.Count > 0 && !USB);
         c.Combo("usb.out", output?.ToString() ?? T("이어폰 또는 스피커 선택", "Choose headphones or speakers"),
-            R(x + margin, y + 112 * h, w - margin, 33 * h), () => PickEndpoint(false), outputs.Count > 0 && !USB);
+            R(x + margin, y + 112 * h, w - margin, 33 * h), () => PickEndpoint(false), outputs.Count > 0);
         Label(T("음량", "Level") + $"  {prefs.UsbVolume}%", 151);
         var adjust = R(x + margin, y + 153 * h, w - margin - 98, 30 * h);
         c.Slider("usb.level", T("PC 모니터 음량", "Monitor volume"), adjust, prefs.UsbVolume*.01,
@@ -338,9 +377,11 @@ internal sealed partial class StudioForm
         ConnectionStep(c, 1, R(x,y+253*h,w,26*h), first);
         ConnectionStep(c, 2, R(x,y+282*h,w,25*h), second);
         ConnectionStep(c, 3, R(x,y+307*h,w,25*h), third);
-        c.Key("sound.panel", T("Windows 소리 설정", "Windows sound"), R(x, y + 341 * h, 175, 32 * h),
+        c.Key("sound.panel", T("Windows 소리 설정", "Windows sound"), R(x, y + 341 * h, 140, 32 * h),
             () => OpenSettings("ms-settings:sound"));
-        c.Right(T("USB-C 이어폰은 PC에 연결하세요.", "Connect USB-C headphones to your PC."),
-            R(x + 183, y + 341 * h, w - 183, 32 * h), s.Accent, 12.6f, true);
+        c.Key("usb.auto", T("연결되면 바로 듣기", "Play on connect"), R(x + 146, y + 341 * h, 140, 32 * h),
+            () => { prefs.UsbAuto = !prefs.UsbAuto; DevicesChanged(); }, prefs.UsbAuto);
+        c.Right(T("USB-C 이어폰은 PC에 연결하세요.", "USB-C headphones go in the PC."),
+            R(x + 292, y + 341 * h, w - 292, 32 * h), s.Accent, 12, true);
     }
 }

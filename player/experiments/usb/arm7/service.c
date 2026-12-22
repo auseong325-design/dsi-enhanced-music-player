@@ -14,6 +14,10 @@ static const volatile int16_t *volatile right;
 static uint32_t last_update, last_progress, observed;
 static volatile uint32_t seen, peak;
 static volatile bool running, failed;
+// The mirror reads the rings in main RAM, before the channel volume. So the
+// console can fall silent while the PC goes on receiving full scale.
+static volatile bool hush, quiet;
+static volatile uint8_t level = 127;
 static uint32_t released;
 static bool cooling, touched;
 static uint16_t cause;
@@ -26,6 +30,7 @@ static void request(u32 word,void *unused)
     (void)unused;
     // A close also acknowledges a fault: the main loop answers with USB_END
     // once Slot-1 may go back to the ARM9, or USB_LOST when it may not.
+    if (word==USB_QUIET || word==USB_LOUD) { hush=word==USB_QUIET; return; }
     if (word==USB_CLOSE) { requested=arming=false; closing=true; return; }
     if (requested || running || failed || closing) return;
     if (word==USB_CLOCK) { arming=true; return; }
@@ -173,21 +178,19 @@ static bool slot_ready(void)
 
 // Detach from the host on every way out, including a fault: the pull-up
 // must not outlive the code that answers endpoint 0.
-static bool shut(void)
+static void shut(void)
 {
-    bool clean=true;
-    idle=false;
+    idle=quiet=false;
     if (running)
     {
         irqDisable(IRQ_CARD_LINE);
-        clean=uac_stop(&device);
+        uac_stop(&device);
         TIMER_CR(2)=0;
         running=false;
         released=ticks;
         cooling=true;
     }
     pico_usb_clock(NULL);
-    return clean;
 }
 
 void pico_usb_exit(void)
@@ -201,6 +204,7 @@ void pico_usb_exit(void)
 static void fail(unsigned why)
 {
     pico_resync();
+    if (why==USB_LOST_CARD && device.spent) why=USB_LOST_SPENT;
     cause=(uint16_t)(slot_ready()?why:USB_LOST_SLOT);
     failed=true;
     touched=running;    // a refusal before the first command left the card alone
@@ -209,16 +213,18 @@ static void fail(unsigned why)
     report(USB_LOST);
 }
 
-// The ARM9 asked to end or to retry. A DLDI read never returns on a
-// cartridge that stopped answering, so after any fault the slot only goes
-// back when one harmless command still completes.
+// The ARM9 asked to end or to retry. On a cartridge that stopped answering
+// a DLDI read hangs or, worse, succeeds with whatever is on the bus. So once
+// a session has sent anything, the slot only goes back to a cartridge that
+// identifies itself.
 static void finish(void)
 {
-    bool clean=shut();
+    if (running) touched=true;
+    shut();
     closing=false;
     input=NULL;
-    if (failed && !touched) clean=slot_ready();
-    else if (failed || !clean)
+    bool clean=slot_ready();
+    if (touched)
     {
         clean=slot_ready() && !(TIMER_CR(2)&TIMER_ENABLE);
         if (clean)
@@ -231,7 +237,7 @@ static void finish(void)
     }
     if (!clean) cause=(uint16_t)((slot_ready()?USB_LOST_CARD:USB_LOST_SLOT)|USB_LOST_FINAL);
     failed=!clean;
-    if (clean) cause=0;
+    if (clean) { cause=0; touched=false; }
     report(clean?USB_END:USB_LOST);
 }
 
@@ -291,8 +297,9 @@ void pico_usb_step(void)
         // Do not compete with the card IRQ at the VBlank boundary.
         if (!idle || (observed==device.packets && ticks-last_progress>1)) due=true;
         polled=ticks;
-        // The enumeration watchdog sends commands: keep the card IRQ out.
-        watch=!device.cfg;
+        // The watchdog sends commands: keep the card IRQ out. It rests
+        // while packets move, they prove the same.
+        watch=!device.cfg || ticks-last_progress>6;
         if (watch) idle=false;
     }
     if (due) idle=false;
@@ -314,6 +321,7 @@ void pico_usb_step(void)
         !device.cfg?(device.host && !device.suspended?USB_HOST:USB_WAIT):
         device.suspended?USB_SLEEP:!device.alt?USB_READY:
         ((!input && !clocked) || !device.packets || ticks-last_progress>6)?USB_IDLE:USB_STREAM;
+    quiet=hush && !input && state==USB_STREAM;
     static unsigned previous;
     if (previous!=state || ticks-last_update>=30) { previous=state; report(state); }
     __asm__ volatile("" ::: "memory");
@@ -322,4 +330,16 @@ void pico_usb_step(void)
     if (!wake) swiIntrWait(INTRWAIT_KEEP_FLAGS,IRQ_CARD_LINE|IRQ_VBLANK|IRQ_RECV_FIFO);
 }
 
-void pico_usb_vblank(void) { ticks++; }
+unsigned pico_usb_level(void) { return level; }
+
+void pico_usb_vblank(void)
+{
+    ticks++;
+    // Eight frames from full volume to silence and back: no click.
+    unsigned to=quiet?0:127,now=level;
+    if (now==to) return;
+    now=to>now?(to-now>16?now+16:to):(now-to>16?now-16:to);
+    level=(uint8_t)now;
+    SCHANNEL_VOL(SPU_CH_LEFT)=level;
+    SCHANNEL_VOL(SPU_CH_RIGHT)=level;
+}

@@ -40,6 +40,7 @@ static inline void DC_FlushRange(const void *p, uint32_t n) { (void)p; spu_test_
 #else
 static inline void DC_FlushRange(const void *p, uint32_t n) { (void)p; (void)n; }
 #endif
+static inline void *memUncached(void *address) { return address; }
 static inline uint32_t cpuGetTiming(void) { return 0; }
 void swiWaitForVBlank(void);
 

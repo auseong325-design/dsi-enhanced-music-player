@@ -173,8 +173,8 @@ static void handle_keys(const app_model_t *m, uint32_t down, uint32_t held, uint
 #endif
         if (rep & KEY_LEFT) app_do(ACT_MENU_MOVE, -1);
         if (rep & KEY_RIGHT) app_do(ACT_MENU_MOVE, 1);
-        if (rep & KEY_UP) app_do(ACT_MENU_MOVE, -2);
-        if (rep & KEY_DOWN) app_do(ACT_MENU_MOVE, 2);
+        if (rep & KEY_UP) app_do(ACT_MENU_MOVE, m->pod_home ? -1 : -2);
+        if (rep & KEY_DOWN) app_do(ACT_MENU_MOVE, m->pod_home ? 1 : 2);
         if (down & KEY_A) app_do(ACT_MENU_GO, -1);
         if (down & (KEY_B | KEY_X | KEY_START)) app_do(ACT_MENU, 0);
         return;
@@ -254,6 +254,7 @@ static void handle_keys(const app_model_t *m, uint32_t down, uint32_t held, uint
     {
         if (m->mode == MODE_SETTINGS && m->settings_page == PAGE_DISPLAY && m->theme_cursor < 0)
             app_do(ACT_CYCLE_OPEN, 1);
+        else if (m->mode == MODE_SETTINGS && m->eq_page) app_do(ACT_TONE_STEP, 1);
         else if (!m->queue_edit) y_tap(m);
         return;
     }
@@ -269,7 +270,7 @@ static void handle_keys(const app_model_t *m, uint32_t down, uint32_t held, uint
     else if (m->mode == MODE_SETTINGS && m->eq_page)
     {
         // Equalizer: left/right pick a band, up/down move it, A on/off,
-        // X the next preset, B back to the settings.
+        // X the next preset, Y the next sound mode, B back to the settings.
         if (rep & KEY_LEFT) app_do(ACT_EQ_SELECT, m->eq_sel > 0 ? m->eq_sel - 1 : 0);
         if (rep & KEY_RIGHT) app_do(ACT_EQ_SELECT, m->eq_sel < 9 ? m->eq_sel + 1 : 9);
         if (rep & KEY_UP) app_do(ACT_EQ_NUDGE, 1);
@@ -331,6 +332,11 @@ void app_controls(const app_model_t *m, uint32_t down, uint32_t held, uint32_t u
     if (closed_lock) { handle_select(0, 0, 0, true); return; }
     if (m->saver && (down & ~(KEY_LID | KEY_L | KEY_R)))
     {
+        if ((down & KEY_X) && !m->locked && m->prefs.saver)
+        {
+            app_do(ACT_SAVER, SAVER_OFF);
+            return;
+        }
         app_do(ACT_WAKE, 0);
         return;
     }

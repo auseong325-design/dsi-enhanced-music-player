@@ -35,6 +35,7 @@
 #include "ui.h"
 #include "ui_text.h"
 #include "eq.h"
+#include "tone.h"
 #include "utext.h"
 #include "reader.h"
 #include "movie.h"
@@ -95,6 +96,8 @@ static theme_t skinned;             // Built from the loaded file theme
 static const theme_t *T = &bright;
 static bool use_skin;               // T == &skinned and the skin images are there
 static int cur_theme = -1;
+static bool click_wheel, wheel_seek;
+static struct { int button, angle, carry, seconds; bool turned; } wheel;
 
 
 
@@ -219,6 +222,13 @@ static int segment_hit(int px, int x, int w, int n)
     return i < n ? i : -1;
 }
 
+static const char *tone_name(unsigned tone)
+{
+    const char *names[TONE_COUNT] = { TX("음장 끔","Sound off"), TX("라디오","Radio"), TX("카세트","Cassette"),
+                                      TX("8비트","8-bit"), TX("노래방","Karaoke") };
+    return names[tone < TONE_COUNT ? tone : TONE_OFF];
+}
+
 // ---------------------------------------------------------------------------
 // Cover art and list preview
 
@@ -280,7 +290,7 @@ static void draw_status(const app_model_t *m)
     uint32_t key = hi(hi(hi(hi(hi(hi(hi(hi(hi(1, tm ? tm->tm_hour * 60 + tm->tm_min : -1), np->state), m->battery),
                           m->charging), np->valid ? np->index * 1000 + np->count : 0), m->shuffle),
                           m->repeat), sleep_min), m->locked);
-    key = hi(key, m->eq_running);
+    key = hi(hi(key, m->eq_running), m->tone);
 #ifdef MUSIC_USB
     if (pico_usb_reserved()) key=hi(key,pico_usb_state());
 #endif
@@ -308,7 +318,8 @@ static void draw_status(const app_model_t *m)
     // Modes, right-aligned before the battery.
     char ind[80] = "";
     const char *rep[] = { "", TX("반복 ","All "), TX("한곡 ","One ") };
-    snprintf(ind, sizeof(ind), "%s%s%s", m->eq_running ? "EQ " : "", m->shuffle ? TX("셔플 ","Mix ") : "",
+    snprintf(ind, sizeof(ind), "%s%s%s%s", m->tone ? tone_name(m->tone) : m->eq_running ? "EQ" : "",
+             m->tone || m->eq_running ? " " : "", m->shuffle ? TX("셔플 ","Mix ") : "",
              rep[m->repeat % 3]);
     if (sleep_min)
         snprintf(ind + strlen(ind), sizeof(ind) - strlen(ind), TX("수면%d ","Z%d "), sleep_min);
@@ -330,6 +341,9 @@ static void draw_status(const app_model_t *m)
     }
     else
 #endif
+    if (click_wheel && !ind[0] && m->mode==MODE_PLAYER && !m->pod_home)
+        text_center(TOP,FONT_12,96,2,110,TX("지금 재생 중","Now Playing"),T->bar_text);
+    else
         text_right(TOP, FONT_12, 96, 2, 122, ind, T->bar_text);
 
     // Battery: outline (part of the theme image) plus up to 4 bars (DSi
@@ -459,7 +473,12 @@ static void draw_top_now(const app_model_t *m)
         }
         char a[16], b[16];
         fmt_time(a, sizeof(a), np->pos_ms);
-        fmt_time(b, sizeof(b), np->len_ms);
+        if (click_wheel)
+        {
+            b[0]='-';
+            fmt_time(b+1,sizeof(b)-1,np->len_ms > np->pos_ms ? np->len_ms-np->pos_ms : 0);
+        }
+        else fmt_time(b, sizeof(b), np->len_ms);
         stext(TOP, FONT_12, 8, 138, 80, a, T->sub);
         str(TOP, FONT_12, 168, 138, 80, b, T->sub, RIGHT, true);
     }
@@ -629,9 +648,93 @@ static uint16_t strip[16*256] __attribute__((aligned(4)));
 #include "ui_saver.inc"
 #include "ui_view.inc"
 
+// Leave the keyboard, X context actions and queue editing on their native pages.
+static bool pod_list(const app_model_t *m)
+{
+    if (!click_wheel) return false;
+    if (m->menu_count) return m->pod_home;
+    return m->mode == MODE_BROWSER || (m->mode == MODE_QUEUE && !m->queue_edit) ||
+           (m->mode == MODE_LIBRARY && m->library->page != LIB_KEYBOARD);
+}
+
+static void draw_pod_list(const app_model_t *m)
+{
+    int count, cursor;
+    const char *title;
+    uint32_t key = hi(hi(763,m->mode),language_en);
+    if (m->pod_home)
+    {
+        title="Wheel";
+        cursor=m->menu_cursor; count=m->menu_count;
+    }
+    else if (m->mode==MODE_LIBRARY)
+    {
+        title=library_heading();
+        cursor=m->library->cursor; count=m->library->count;
+        key=hi(hi(key,m->library->revision),m->library->page);
+    }
+    else if (m->mode==MODE_QUEUE)
+    {
+        title=TX("재생 대기열","Up Next");
+        cursor=m->queue_cursor; count=player_queue_len();
+        key=hi(hi(key,player_queue_revision()),player_queue_pos());
+    }
+    else
+    {
+        title=*m->br->cwd ? m->br->cwd : TX("저장장치","Storage");
+        cursor=m->br->cursor; count=m->br->count;
+    }
+    if (!changed(TOP,1,hi(hi(hs(key,title),cursor),count))) return;
+    rect(TOP,0,16,256,176,RGB(255,255,255));
+    rect(TOP,0,16,256,16,RGB(225,232,239));
+    rect(TOP,0,31,256,1,RGB(151,163,178));
+    text(TOP,FONT_12,7,17,185,title,T->text);
+    char pos[32];
+    snprintf(pos,sizeof(pos),"%d / %d",count ? cursor+1 : 0,count);
+    text_right(TOP,FONT_12,185,17,66,pos,T->sub);
+    if (!count) text_center(TOP,FONT_12,0,95,256,TX("목록이 비어 있어요","No items"),T->sub);
+    int first=cursor-4;
+    if (first>count-8) first=count-8;
+    if (first<0) first=0;
+    for (int i=0; i<8 && first+i<count; ++i)
+    {
+        int index=first+i, y=32+i*20, n=-1;
+        bool selected=index==cursor, arrow=m->pod_home, now=false;
+        const char *name;
+        if (m->pod_home) name=m->menu[index].name;
+        else if (m->mode==MODE_QUEUE)
+        {
+            name=player_queue_name(index);
+            now=index==player_queue_pos();
+        }
+        else if (m->mode==MODE_LIBRARY)
+        {
+            name=library_row(index,&n);
+            arrow=m->library->page==LIB_HOME || m->library->page==LIB_GROUPS;
+        }
+        else
+        {
+            const entry_t *e=&m->br->entries[index];
+            name=e->name; arrow=e->dir;
+        }
+        if (selected)
+            for (int j=0;j<20;j++) rect(TOP,0,y+j,251,1,RGB(87-j*4,174-j*3,248-j*2));
+        uint16_t ink=selected ? RGB(255,255,255) : T->text;
+        text(TOP,FONT_12,8,y+4,arrow || now ? 220 : 237,name ? name : "",ink);
+        if (arrow || now) text(TOP,FONT_12,234,y+4,15,now ? "▶" : ">",ink);
+    }
+    if (count>8)
+    {
+        int h=1280/count;
+        if (h<9) h=9;
+        rect(TOP,251,32,5,160,RGB(230,234,242));
+        rect(TOP,251,32+(160-h)*first/(count-8),5,h,RGB(97,138,185));
+    }
+}
+
 static void draw_top(const app_model_t *m)
 {
-    if (m->top_view == 2 && m->diagnostics_detail && m->mode != MODE_LIBRARY && m->mode != MODE_SETTINGS)
+    if (!pod_list(m) && m->top_view == 2 && m->diagnostics_detail && m->mode != MODE_LIBRARY && m->mode != MODE_SETTINGS)
     {
         if (!diag_top)
         {
@@ -648,7 +751,7 @@ static void draw_top(const app_model_t *m)
         invalidate(TOP);
     }
     bool preview = m->mode == MODE_BROWSER && m->br->count > 0;
-    int view = m->mode == MODE_SETTINGS ? 6 : m->mode == MODE_LIBRARY ? 3 : m->top_view == 2 ? 5 : preview ? 1 :
+    int view = pod_list(m) ? 7 : m->mode == MODE_SETTINGS ? 6 : m->mode == MODE_LIBRARY ? 3 : m->top_view == 2 ? 5 : preview ? 1 :
                m->top_view == 3 ? 4 : m->top_view == 1 ? 2 : 0;
     if (use_chrome(TOP, view == 2 ? "top_lyrics" : "top_now"))
         invalidate(TOP);
@@ -668,7 +771,9 @@ static void draw_top(const app_model_t *m)
         region_set(TOP, 7, true);
     }
     draw_status(m);
-    if (view == 6)
+    if (view == 7)
+        draw_pod_list(m);
+    else if (view == 6)
         draw_pref_help(m);
     else if (view == 5)
         draw_diagnostics(m, entering);
@@ -750,8 +855,34 @@ static void draw_tabs(const app_model_t *m)
     }
 }
 
+static void draw_wheel(const app_model_t *m)
+{
+    int active = wheel.turned ? 0 : wheel.button;
+    uint32_t key = hi(hi(hi(hi(hi(hi(57, active), m->vol_db), wheel_seek), wheel.seconds),
+                         m->favorite), m->np.loop_phase);
+    if (!changed(BOT,1,hi(hi(key,m->repeat),m->shuffle))) return;
+    fill(BOT,0,TAB_H,256,192-TAB_H,T->bg);
+    text_center(BOT,FONT_12,2,40,46,m->favorite ? "★" : "☆",T->accent);
+    text_center(BOT,FONT_12,206,40,48,"A-B",m->np.loop_phase ? T->accent : T->sub);
+    text_center(BOT,FONT_12,2,161,50,m->repeat==2?"1":TX("반복","Loop"),m->repeat ? T->accent : T->sub);
+    text_center(BOT,FONT_12,204,161,50,TX("셔플","Mix"),m->shuffle ? T->accent : T->sub);
+    char value[20];
+    if (pod_list(m)) snprintf(value,sizeof(value),"%s",TX("선택","Select"));
+    else if (wheel_seek && wheel.seconds) snprintf(value,sizeof(value),"%+ds",wheel.seconds);
+    else if (wheel_seek) snprintf(value,sizeof(value),"%s",TX("탐색","Seek"));
+    else if (m->vol_db <= -41) snprintf(value,sizeof(value),"%s",TX("무음","Mute"));
+    else snprintf(value,sizeof(value),"%ddB",m->vol_db);
+    text_center(BOT,FONT_12,103,102,50,value,active==5 || wheel_seek ? T->accent : T->sub);
+    if (active>0 && active<5)
+    {
+        static const int x[]={0,72,128,184,128}, y[]={0,119,175,119,61};
+        rect(BOT,x[active]-5,y[active],10,2,T->accent);
+    }
+}
+
 static void draw_play(const app_model_t *m)
 {
+    if (click_wheel) { draw_wheel(m); return; }
     const now_playing_t *np = &m->np;
     uint32_t pos = seek_drag ? seek_ms : np->pos_ms;
     const char *name = np->valid ? strrchr(np->path, '/') : NULL;
@@ -1081,8 +1212,8 @@ static app_action_t touch_queue(const app_model_t *m, uint32_t down, uint32_t he
 
 #include "ui_themes.inc"
 
-// Equalizer page: header (back, selected band, on/off), preset row, and ten
-// vertical sliders from -12 to +12 dB.
+// Equalizer page: header (back, selected band, on/off), preset and sound
+// mode, and ten vertical sliders from -12 to +12 dB.
 #define EQ_HDR_Y 24
 #define EQ_PRE_Y 46
 #define EQ_COL_X 8          // Slider columns: 24 px wide from here
@@ -1092,6 +1223,7 @@ static app_action_t touch_queue(const app_model_t *m, uint32_t down, uint32_t he
 #define EQ_BOT 162          // -12 dB
 #define EQ_LABEL_Y 172
 #define EQ_ONOFF_X 170
+#define EQ_TONE_X 170
 
 static int eq_y(int db)
 {
@@ -1112,14 +1244,13 @@ static void draw_eq(const app_model_t *m)
         const char *eq_onoff_labels[] = {TX("끔","Off"), TX("켬","On")};
         segments(BOT, EQ_ONOFF_X, EQ_HDR_Y, 40, SET_H, eq_onoff_labels, 2, m->eq_on);
     }
-    if (changed(BOT, 2, hi(hi(18, m->eq_preset), m->eq_on)))
+    if (changed(BOT, 2, hi(hi(hi(18, m->eq_preset), m->eq_on), m->tone)))
     {
         fill(BOT, 0, EQ_PRE_Y, 256, 20, T->bg);
         button(BOT, "seg32", 4, EQ_PRE_Y, 32, SET_H, false, "◀");
-        button(BOT, "seg32", 220, EQ_PRE_Y, 32, SET_H, false, "▶");
-        char t[48];
-        snprintf(t, sizeof(t), TX("프리셋: %s","Preset  %s"), eq_preset_name(m->eq_preset));
-        str(BOT, FONT_12, 40, EQ_PRE_Y + 4, 176, t, m->eq_on ? T->text : T->sub, CENTER, true);
+        button(BOT, "seg32", 122, EQ_PRE_Y, 32, SET_H, false, "▶");
+        str(BOT, FONT_12, 37, EQ_PRE_Y + 4, 84, eq_preset_name(m->eq_preset), m->eq_on ? T->text : T->sub, CENTER, true);
+        pref_button(EQ_TONE_X, EQ_PRE_Y, 82, m->tone != TONE_OFF, tone_name(m->tone));
     }
     uint32_t k = hi(hi(19, m->eq_sel), m->eq_on);
     for (int b = 0; b < EQ_BANDS; b++)
@@ -1213,7 +1344,8 @@ static void draw_bottom(const app_model_t *m)
     if (m->theme_cursor >= 0) mode += 200;
     // The keyboard replaces the tab strip and uses its own row cache.
     if (m->mode==MODE_LIBRARY && m->library->page==LIB_KEYBOARD) mode+=400;
-    bool repaint = use_chrome(BOT, m->menu_count ? "bot_settings" : bottom_chrome(m));
+    if (pod_list(m)) mode+=800;
+    bool repaint = use_chrome(BOT, pod_list(m) ? "bot_play" : m->menu_count ? "bot_settings" : bottom_chrome(m));
     if (mode != last_mode || repaint || !region_ok(BOT, 7))
     {
         last_mode = mode;
@@ -1226,6 +1358,7 @@ static void draw_bottom(const app_model_t *m)
             fill(BOT, 0, TAB_H, 256, EQ_TOP - 6 - TAB_H, T->bg);
         region_set(BOT, 7, true);
     }
+    if (pod_list(m)) { draw_tabs(m); draw_wheel(m); return; }
     if (m->menu_count) { draw_menu(m); return; }
     draw_tabs(m);
     if (m->theme_cursor >= 0)
@@ -1307,6 +1440,9 @@ static void apply_theme(int i)
         T = &skinned;
         use_skin = true;
     }
+    click_wheel = use_skin && !strcmp(skin_id(i),"ipod");
+    wheel_seek = false;
+    wheel.button=wheel.seconds=0;
     set_motif(use_skin ? skin_id(i) : i ? "matte" : "crystal");
     gfx_use_images(use_skin);
     media_set_art(ART, T->accent_light);
@@ -1363,6 +1499,7 @@ bool ui_pick_theme(int i)
 void ui_cancel_touch(void)
 {
     theme_tiles_pending = false;
+    wheel.button = wheel.seconds = 0;
     if (flow_dragging) flow_drag(FLOW_NO_DRAG);
     flow_dragging = flow_touch = seek_drag = false;
     list_touch = list_drag = sb_drag = false;
@@ -1390,6 +1527,9 @@ void ui_repaint(void)
 
 void ui_fatal(const char *msg)
 {
+    // The message may come while the screens are off.
+    powerOn(POWER_2D_A | POWER_2D_B);
+    powerOn(PM_BACKLIGHT_BOTTOM | PM_BACKLIGHT_TOP);
     flow_show(false);
     uit_fatal(msg);
 }
@@ -1397,7 +1537,7 @@ void ui_fatal(const char *msg)
 bool ui_busy(void)
 {
     return key_redraw || (theme_tiles_pending && !player_loading() && player_background_ready()) ||
-           library_touch || seek_drag || list_touch || sb_drag || q_touch || flow_touch || pressed || (flow_on && flow_moving()) ||
+           wheel.button || library_touch || seek_drag || list_touch || sb_drag || q_touch || flow_touch || pressed || (flow_on && flow_moving()) ||
            eq_drag >= 0;
 }
 
@@ -1417,7 +1557,7 @@ void ui_draw(const app_model_t *m)
         return;
     if (m->theme != cur_theme)
         apply_theme(m->theme);
-    bool want_flow = !m->saver && !m->menu_count && m->mode == MODE_BROWSER && m->list_flow;
+    bool want_flow = !click_wheel && !m->saver && !m->menu_count && m->mode == MODE_BROWSER && m->list_flow;
 #ifdef MUSIC_WIFI
     if (pc_visible()) want_flow=false;
 #endif
@@ -1456,7 +1596,7 @@ void ui_draw(const app_model_t *m)
         return;
     }
 #endif
-    media_update(m, m->menu_count || (flow_on && (flow_touch || flow_moving())));
+    media_update(m, pod_list(m) || m->menu_count || (flow_on && (flow_touch || flow_moving())));
     if (flow_on)
     {
         bool rest = !flow_moving() && !flow_touch;
@@ -1499,6 +1639,89 @@ static app_action_t act(action_t a, int32_t arg)
 static bool in(int px, int py, int x, int y, int w, int h)
 {
     return px >= x && px < x + w && py >= y && py < y + h;
+}
+
+// 128 angular units per revolution. Interpolate within octants without
+// floating point or division by zero. A turn must never release as a tap.
+static int wheel_angle(int x,int y)
+{
+    int ax=abs(x), ay=abs(y);
+    if (!ax && !ay) return 0;
+    int a=ax>=ay ? (ay*16+ax/2)/ax : 32-(ax*16+ay/2)/ay;
+    if (x<0) a=64-a;
+    return y<0 ? 128-a : a;
+}
+
+static app_action_t touch_wheel(const app_model_t *m,uint32_t down,uint32_t held,uint32_t up,int px,int py)
+{
+    int x=px-128, y=py-108, rr=x*x+y*y;
+    if (down & KEY_TOUCH)
+    {
+        wheel.turned=false;
+        wheel.button=wheel.carry=wheel.seconds=0;
+        if (rr>78*78)
+        {
+            if (px<52 && py<71) return act(ACT_FAVORITE,0);
+            if (px>=204 && py<71 && m->np.valid) return act(ACT_LOOP,0);
+            if (px<52 && py>=144) return act(ACT_REPEAT_SET,(m->repeat+1)%REPEAT_COUNT);
+            if (px>=204 && py>=144) return act(ACT_SHUFFLE_SET,!m->shuffle);
+            return act(ACT_NONE,0);
+        }
+        wheel.button=rr<=29*29 ? 5 : abs(x)>abs(y) ? (x<0 ? 1 : 3) : (y<0 ? 4 : 2);
+        if (wheel.button!=5) wheel.angle=wheel_angle(x,y);
+    }
+    else if ((held & KEY_TOUCH) && wheel.button)
+    {
+        if (rr>86*86 || (wheel.button==5 ? rr>35*35 : rr<22*22))
+        {
+            wheel.button=wheel.seconds=0;
+            return act(ACT_NONE,0);
+        }
+        if (wheel.button==5) return act(ACT_NONE,0);
+        int angle=wheel_angle(x,y);
+        int delta=((angle-wheel.angle+192)%128)-64;
+        wheel.angle=angle;
+        if (abs(delta)>32) { wheel.button=wheel.seconds=0; return act(ACT_NONE,0); }
+        wheel.carry+=delta;
+        int steps=wheel.carry/6;
+        if (steps)
+        {
+            wheel.turned=true;
+            wheel.carry-=6*steps;
+            if (pod_list(m))
+                return act(m->pod_home ? ACT_MENU_MOVE : m->mode==MODE_LIBRARY ? ACT_LIBRARY_Y :
+                           m->mode==MODE_QUEUE ? ACT_QUEUE_MOVE : ACT_LIST_MOVE,steps);
+            if (!wheel_seek) return act(ACT_VOLUME,steps);
+            int target=wheel.seconds+steps*5;
+            wheel.seconds=target < -3600 ? -3600 : target > 3600 ? 3600 : target;
+        }
+    }
+    if ((up & KEY_TOUCH) && wheel.button)
+    {
+        int button=wheel.button, seconds=wheel.seconds;
+        wheel.button=wheel.seconds=0;
+        if (wheel.turned) return seconds ? act(ACT_SEEK_REL,seconds) : act(ACT_NONE,0);
+        if (button==4 || (pod_list(m) && button==5))
+        {
+            wheel_seek=false;
+            if (button==5)
+                return act(m->pod_home ? ACT_MENU_GO : m->mode==MODE_LIBRARY ? ACT_LIBRARY_SELECT :
+                           m->mode==MODE_QUEUE ? ACT_POD_PLAY : ACT_LIST_OPEN,-1);
+            if (m->pod_home) return act(ACT_MENU,0);
+            if (m->mode==MODE_LIBRARY && m->library->page!=LIB_HOME) return act(ACT_LIBRARY_BACK,0);
+            if (m->mode==MODE_BROWSER && *m->br->cwd)
+                return act(ACT_LIST_UP,0);
+            return act(ACT_POD_HOME,m->mode==MODE_BROWSER ? 2 : m->mode==MODE_QUEUE ? 1 : 0);
+        }
+        if (button==5) wheel_seek=!wheel_seek;
+        else
+        {
+            wheel_seek=false;
+            return act(button==1 ? ACT_PREV : button==3 ? ACT_NEXT :
+                       ACT_PLAY_PAUSE,0);
+        }
+    }
+    return act(ACT_NONE,0);
 }
 
 static app_action_t touch_play(const app_model_t *m, uint32_t down, uint32_t held, uint32_t up,
@@ -1712,7 +1935,7 @@ static app_action_t touch_eq(const app_model_t *m, uint32_t down, uint32_t held,
             return act(ACT_NONE, 0);
         }
         if (py >= EQ_PRE_Y && py < EQ_PRE_Y + SET_H)
-            return act(ACT_EQ_PRESET_STEP, px < 40 ? -1 : 1);
+            return px < 162 ? act(ACT_EQ_PRESET_STEP, px < 40 ? -1 : 1) : act(ACT_TONE_STEP, 1);
         if (py >= EQ_TOP - 10 && py < EQ_LABEL_Y + 14 && px >= EQ_COL_X && px < EQ_COL_X + EQ_BANDS * EQ_COL_W)
         {
             eq_drag = (px - EQ_COL_X) / EQ_COL_W;
@@ -1809,9 +2032,15 @@ app_action_t ui_touch(const app_model_t *m, uint32_t down, uint32_t held, uint32
         py = tp.py;
     }
 
+    if (click_wheel && (down & KEY_TOUCH)) wheel.button=wheel.seconds=0;
     if ((down & KEY_TOUCH) && (px >= 256 || py >= 192 || px < 0 || py < 0)) return act(ACT_NONE, 0);
     if (m->mode == MODE_READER || m->mode == MODE_MOVIE)
         return view_touch(m, px, py, down, up);
+    if (m->pod_home)
+    {
+        if ((down & KEY_TOUCH) && py<TAB_H) return act(ACT_MENU,0);
+        return touch_wheel(m,down,held,up,px,py);
+    }
     if (m->menu_count)
     {
         if (!(down & KEY_TOUCH)) return act(ACT_NONE, 0);
@@ -1834,6 +2063,8 @@ app_action_t ui_touch(const app_model_t *m, uint32_t down, uint32_t held, uint32
         if (i == 2) return act(ACT_SHOW_QUEUE, 0);
         return act(ACT_SHOW_SETTINGS, 1);
     }
+    if (pod_list(m) || (m->mode == MODE_PLAYER && click_wheel))
+        return touch_wheel(m,down,held,up,px,py);
     if (m->mode == MODE_LIBRARY)
         return touch_library(m, down, held, up, px, py);
     if (m->mode == MODE_PLAYER)

@@ -5,13 +5,43 @@
 #include "keycaps.h"
 #include "browser.h"
 #include <assert.h>
+#include <dirent.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <unistd.h>
 #include <sys/stat.h>
-extern unsigned heap_requests;
+extern unsigned heap_requests, refuse_realloc;
+
+// Storage faults: a folder that cannot be opened, one that breaks off while
+// it is read, and a card that left ("fat:").
+static const char *no_open = "", *no_read = "", *gone = "";
+static char listing[512];
+static bool is_gone(const char *path) { return *gone && !strncmp(path, gone, strlen(gone)); }
+
+DIR *__real_opendir(const char *path);
+DIR *__wrap_opendir(const char *path)
+{
+    if (!strcmp(path, no_open) || is_gone(path)) { errno = EIO; return NULL; }
+    snprintf(listing, sizeof(listing), "%s", path);
+    return __real_opendir(path);
+}
+
+struct dirent *__real_readdir(DIR *dir);
+struct dirent *__wrap_readdir(DIR *dir)
+{
+    if (!strcmp(listing, no_read) || is_gone(listing)) { errno = EIO; return NULL; }
+    return __real_readdir(dir);
+}
+
+FILE *__real_fopen(const char *path, const char *how);
+FILE *__wrap_fopen(const char *path, const char *how)
+{
+    if (is_gone(path)) { errno = EIO; return NULL; }
+    return __real_fopen(path, how);
+}
 
 static unsigned run(void)
 {
@@ -452,6 +482,225 @@ static void ds_shared_card(void)
     assert(stat("sd:/_DSMusic", &st) && stat("fat:/_dsmusic", &st) && stat("sd:/Keep", &st));
 }
 
+static void settle(void)
+{
+    int budget = 60000;
+    while (library_step()) assert(budget--);
+    assert(!catalog_busy() && !library_filling());
+}
+
+// Close and open the library as one more run of the program would.
+static void again(void)
+{
+    library_free();
+    library_init();
+    library_sync();
+    settle();
+}
+
+static void check_again(void)
+{
+    library_changed();
+    library_sync();
+    settle();
+}
+
+static int hits_of(const char *text)
+{
+    music_query_t q = {0};
+    assert(music_query(&q, text));
+    int n = 0;
+    for (int i = 0; i < catalog_count(); i++) if (catalog_match(i, &q)) n++;
+    return n;
+}
+
+static ino_t index_file(void)
+{
+    struct stat st;
+    return stat("sd:/_dsimusic/library.dat", &st) ? 0 : st.st_ino;
+}
+
+// Nobody has to ask for the first scan, and later changes are picked up.
+static void automatic_scan(void)
+{
+    const catalog_status_t *s = catalog_status();
+    const library_view_t *v = library_view();
+    unlink("sd:/_dsimusic/library.dat");
+    unlink("sd:/_dsimusic/library.dat.bak");
+    library_init();
+    int count;
+    assert(!library_step() && !catalog_count() && s->phase == CAT_IDLE && !library_filling());
+    // Search opened first: the matches arrive with the list.
+    library_sync();
+    library_search();
+    assert(library_filling() && !library_scanning());
+    assert(library_type(11) == LIB_OK && library_type(20) == LIB_OK && !v->matches);
+    assert(library_step() && library_scanning() && s->automatic && !s->quiet);
+    settle();
+    assert(catalog_count() == 4 && s->phase == CAT_DONE && !s->unread && !s->partial && s->skipped == 1);
+    assert(v->page == LIB_KEYBOARD && v->matches == 1 && index_file());
+    library_home();
+    assert(!strcmp(library_row(7, &count), "전체 다시 찾기"));
+
+    // The next run loads the list, finds nothing new and leaves the file alone.
+    ino_t file = index_file();
+    again();
+    assert(catalog_count() == 4 && s->revision == 1 && s->quiet && s->phase == CAT_DONE && s->found == 4);
+    assert(index_file() == file);
+    // Once per run.
+    library_sync();
+    assert(!library_step());
+
+    // One new file: only that one is read, the open page stays.
+    ds_copy("sd:/a.flac", "sd:/새 노래.flac");
+    assert(library_select(0) == LIB_OK && v->page == LIB_TITLES);
+    library_move(0, 2);
+    check_again();
+    assert(catalog_count() == 5 && s->revision == 2 && s->quiet && s->phase == CAT_DONE);
+    assert(v->page == LIB_TITLES && v->count == 5 && v->cursor == 2);
+    assert(hits_of("ㅅㄴㄹ") == 1 && hits_of("ㅎㄱ") == 3 && hits_of("ㅈㅁ") == 1);
+    order_check();
+    file = index_file();
+    again();
+    assert(catalog_count() == 5 && s->revision == 1 && index_file() == file);
+    // A removed file leaves the list. An open group returns to its list.
+    assert(!unlink("sd:/새 노래.flac"));
+    assert(library_select(1) == LIB_OK && library_select(0) == LIB_OK && v->page == LIB_ALBUM);
+    check_again();
+    assert(catalog_count() == 4 && v->page == LIB_GROUPS && hits_of("ㅎㄱ") == 2);
+    order_check();
+
+    // A folder that cannot be read never removes its tracks behind the user's back.
+    no_open = "fat:/Music/가나다/";
+    check_again();
+    assert(catalog_count() == 4 && s->unread == 1 && s->phase == CAT_DONE);
+    ds_copy("sd:/a.flac", "sd:/new.flac");
+    check_again();
+    assert(catalog_count() == 5 && s->unread == 1 && ds_indexed("한글.flac") == 1);
+    // The user's own scan lists what can be read, and says what is missing.
+    assert(library_scan(""));
+    settle();
+    assert(catalog_count() == 4 && s->unread == 1 && !s->automatic && s->phase == CAT_DONE && !ds_indexed("한글.flac"));
+    no_open = "";
+    no_read = "fat:/Music/가나다/";
+    assert(library_scan(""));
+    settle();
+    assert(catalog_count() == 4 && s->unread == 1 && s->phase == CAT_DONE);
+    no_read = "";
+    check_again();
+    assert(catalog_count() == 5 && !s->unread && ds_indexed("한글.flac") == 1);
+
+    // Without the cartridge its tracks keep their place, deleted ones do not.
+    assert(!unlink("sd:/new.flac"));
+    gone = "fat:";
+    check_again();
+    assert(catalog_count() == 4 && ds_indexed("fat:/") == 2 && !ds_indexed("new.flac"));
+    gone = "";
+    // The cartridge leaves in the middle of a scan: the old list stays.
+    assert(library_scan(""));
+    while (!s->found) assert(library_step());
+    gone = "fat:";
+    settle();
+    assert(s->phase == CAT_ERROR && s->unread && catalog_count() == 4 && ds_indexed("fat:/") == 2);
+    gone = "";
+    // Before anything on it was found.
+    assert(library_scan(""));
+    assert(library_step());
+    no_read = "fat:/";
+    settle();
+    assert(s->phase == CAT_ERROR && catalog_count() == 4);
+    no_read = "";
+    check_again();
+    assert(s->phase == CAT_DONE && catalog_count() == 4);
+
+    // Large folders that never hold the user's music.
+    assert(!mkdir("sd:/Nintendo 3DS", 0777) && !mkdir("sd:/$RECYCLE.BIN", 0777));
+    ds_copy("sd:/b.mp3", "sd:/Nintendo 3DS/x.mp3");
+    ds_copy("sd:/b.mp3", "sd:/$RECYCLE.BIN/x.mp3");
+    check_again();
+    assert(catalog_count() == 4 && !ds_indexed("x.mp3"));
+    assert(!unlink("sd:/Nintendo 3DS/x.mp3") && !unlink("sd:/$RECYCLE.BIN/x.mp3"));
+    assert(!rmdir("sd:/Nintendo 3DS") && !rmdir("sd:/$RECYCLE.BIN"));
+
+    // No memory: part of the list for a first scan, never less than before.
+    assert(!mkdir("sd:/many", 0777));
+    char name[40];
+    for (int i = 0; i < 70; i++)
+    {
+        snprintf(name, sizeof(name), "sd:/many/%02d.flac", i);
+        assert(!link("sd:/a.flac", name));
+    }
+    for (int late = 0; late < 2; late++)
+    {
+        library_free();
+        assert(!unlink("sd:/_dsimusic/library.dat"));
+        unlink("sd:/_dsimusic/library.dat.bak");
+        library_init();
+        library_sync();
+        unsigned stop = late ? 74 : 64;
+        while (s->found < stop) assert(library_step());
+        refuse_realloc = 1;
+        settle();
+        assert(s->phase == CAT_DONE && s->partial && catalog_count() >= 32 && catalog_count() < 74);
+        refuse_realloc = 0;
+        order_check();
+    }
+    assert(library_scan(""));
+    settle();
+    assert(catalog_count() == 74 && !s->partial);
+    assert(library_scan(""));
+    while (s->found < 64) assert(library_step());
+    refuse_realloc = 1;
+    settle();
+    refuse_realloc = 0;
+    assert(s->phase == CAT_ERROR && catalog_count() == 74);
+    for (int i = 0; i < 70; i++)
+    {
+        snprintf(name, sizeof(name), "sd:/many/%02d.flac", i);
+        assert(!unlink(name));
+    }
+    assert(!rmdir("sd:/many"));
+    // A check behind the list fails without a word.
+    library_changed();
+    library_sync();
+    assert(library_step() && s->quiet);
+    while (s->found < 4) assert(library_step());
+    for (int i = 0; i < 100 && library_step(); i++) refuse_realloc = 1000;
+    refuse_realloc = 0;
+    assert(s->phase == CAT_DONE && catalog_count() == 74);
+    check_again();
+    assert(catalog_count() == 4);
+
+    // Stop, pause and the user's own scan.
+    library_changed();
+    library_sync();
+    assert(library_step() && s->quiet && !library_scanning());
+    assert(!strcmp(library_row(0, &count), library_row(0, &count)) && catalog_count() == 4);
+    assert(library_scan("") && library_scanning() && !s->quiet);    // not a stop
+    assert(!library_pause() && library_scanning());
+    assert(library_scan("") && !catalog_busy() && s->phase == CAT_CANCELLED && catalog_count() == 4);
+    library_changed();
+    library_sync();
+    assert(library_step() && library_pause() && !catalog_busy() && s->phase == CAT_DONE);
+    assert(library_step() && catalog_busy() && s->quiet);           // taken up again
+    settle();
+    library_free();
+
+    // A damaged index is replaced, and an empty page can start a scan.
+    assert(store_save("sd:/_dsimusic/library.dat", "MUS1 damaged, not an index", 26));
+    library_init();
+    assert(s->phase == CAT_ERROR && !catalog_count());
+    assert(library_select(0) == LIB_OK && v->page == LIB_TITLES && !v->count);
+    assert(library_select(-1) == LIB_SCAN);
+    library_sync();
+    assert(library_select(-1) == LIB_OK && library_step() && library_scanning());
+    assert(library_scan("") && !catalog_busy() && !library_filling() && library_select(-1) == LIB_SCAN);
+    assert(library_scan(""));
+    settle();
+    assert(v->page == LIB_TITLES && v->count == 4 && s->phase == CAT_DONE);
+    library_free();
+}
+
 void catalog_tests(void)
 {
     assert(!chdir("build"));
@@ -488,6 +737,7 @@ void catalog_tests(void)
     order_check();
     catalog_free();
     user_flow();
+    automatic_scan();
     ds_shared_card();
     big();
     assert(!chdir(".."));

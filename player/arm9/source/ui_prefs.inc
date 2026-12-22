@@ -35,7 +35,7 @@ static const struct {
         {"예약 시간은 이번 실행에만 적용","The timer lasts for this session."},
         4, {{"끔","Off"},{"15분","15m"},{"30분","30m"},{"60분","60m"}}},
     [ROW_EQ] = {
-        {"이퀄라이저","EQ"}, {"프리셋을 고르거나 10개 대역 조절","Pick a preset or edit ten bands."},
+        {"이퀄라이저","EQ"}, {"프리셋 · 10개 대역 · 옛 기기 음장","Presets, ten bands, sound modes."},
         {"방향키로 이동과 조절 · B 돌아가기","D-pad selects and adjusts. B returns."}, 1},
     [ROW_THEME] = {
         {"테마","Theme"}, {"가운데를 눌러 테마 미리 보기","Tap the name to browse themes."},
@@ -52,8 +52,8 @@ static const struct {
         {"움직임","Motion"}, {"테마의 작은 움직임과 전환 효과","Animate the theme and tab changes."},
         {"절전 중에는 장식 효과를 쉬어요","Power save pauses decorations."}, 2},
     [ROW_SAVER] = {
-        {"화면 보호","Saver"}, {"위 화면만 켜고 아래 화면은 끕니다","Keep only the top screen on."},
-        {"입력하면 원래 화면으로 돌아옵니다","Touch or press A to return."},
+        {"화면 보호기","Saver"}, {"쉬는 동안 위 화면에 시계나 곡을 표시","Show a clock or track while idle."},
+        {"꺼짐 · 보호기가 나타나지 않습니다","Off. It never appears by itself."},
         4, {{"끔","Off"},{"시계","Clock"},{"곡","Track"},{"보기","Test"}}},
     [ROW_LANGUAGE] = {
         {"언어","Language"}, {"언어는 메뉴와 안내에만 적용됩니다","Change menus and hints."},
@@ -154,7 +154,7 @@ static const char *pref_label(int item, int i)
 static uint32_t pref_key(const app_model_t *m)
 {
     uint32_t key = hi(hi(hi(101, m->settings_page), m->settings_row), language_en);
-    key = hi(hi(hi(key, m->eq_avail), m->eq_preset), m->save_failed);
+    key = hi(hi(hi(hi(key, m->eq_avail), m->eq_preset), m->tone), m->save_failed);
     for (int i = 0; i < PREF_ROWS; i++)
         key = hi(key, pref_value(m, m->settings_page * PREF_ROWS + i));
     key = hi(hi(key, m->bind_slot), m->bind_choice);
@@ -237,7 +237,7 @@ static void draw_pref_help(const app_model_t *m)
         {
             snprintf(value, sizeof(value), "%s Hz   %+d dB", eq_band_label[m->eq_sel], m->eq_gain[m->eq_sel]);
             action = value;
-            keys = TX("A 켬/끔    X 프리셋    B 뒤로","A On/Off    X Preset    B Back");
+            keys = TX("A 켬/끔   X 프리셋   Y 음장   B 뒤로","A On/Off   X Preset   Y Mode   B Back");
         }
     }
     else if (item == ROW_CHECK || item == ROW_BLOCK)
@@ -263,8 +263,12 @@ static void draw_pref_help(const app_model_t *m)
         {
             if (m->prefs.saver)
             {
-                snprintf(line, sizeof(line), TX("보호기 %d초 후   화면 끄기 %s","Saver in %ds    Screen off  %s"),
-                         saver_delay(m->idle), pref_label(ROW_TIMEOUT, m->idle));
+                if (item == ROW_SAVER)
+                    snprintf(line, sizeof(line), TX("%d초 뒤 시작 · 끔을 고르면 안 나타나요","Starts in %ds. Pick Off to stop it."),
+                             saver_delay(m->idle));
+                else
+                    snprintf(line, sizeof(line), TX("보호기 %d초 후   화면 끄기 %s","Saver in %ds    Screen off  %s"),
+                             saver_delay(m->idle), pref_label(ROW_TIMEOUT, m->idle));
                 detail = line;
             }
             if (item == ROW_SAVER) action = TX("A 미리 보기","A Preview");
@@ -386,9 +390,10 @@ static void draw_prefs(const app_model_t *m)
         }
         else if (n == 1)
         {
-            const char *name = item == ROW_EQ ? m->eq_avail ? eq_preset_name(m->eq_preset) :
+            bool toned = m->tone != TONE_OFF && !m->eq_on;
+            const char *name = item == ROW_EQ ? m->eq_avail ? toned ? tone_name(m->tone) : eq_preset_name(m->eq_preset) :
                                TX("지원 안 함","Unavailable") : local_label(rows[item].options[0]);
-            bool active = item == ROW_EQ && m->eq_on && m->eq_avail;
+            bool active = item == ROW_EQ && (m->eq_on || toned) && m->eq_avail;
             pref_button(PREF_X, y, 168, active, name);
             uint16_t c = active ? T->btn_on_text : T->btn_text;
             if (item == ROW_EQ && m->eq_avail) triangle(BOT, 235, y+5, 6, 10, 1, c);

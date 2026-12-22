@@ -404,7 +404,10 @@ static void type_top(const app_model_t *m)
     for (int i=0;i<4;i++)
     {
         bool empty=!v->matches && i==1;
-        const char *label=empty ? (v->searching ? TX("음악을 찾고 있습니다","Searching...") :
+        if (empty && library_filling())
+            snprintf(buf,sizeof(buf),TX("음악을 찾고 있어요 · %u곡","Looking for music: %u"),catalog_status()->found);
+        const char *label=empty ? (library_filling() ? buf : v->searching ? TX("검색 중","Searching...") :
+                                  !catalog_count() ? TX("아직 찾은 음악이 없어요","No music found yet") :
                                   TX("일치하는 곡이 없어요","No matches")) :
                           i<v->matches ? library_result_name(i) : "";
         int number=i<v->matches ? i+1 : 0;

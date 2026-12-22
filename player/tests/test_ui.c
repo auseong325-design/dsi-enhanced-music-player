@@ -19,6 +19,7 @@
 #include "utext.h"
 #include "keycaps.h"
 #include "config.h"
+#include "tone.h"
 #include "test_sink.h"
 #ifdef MUSIC_WIFI
 #include "pc_link.h"
@@ -791,7 +792,61 @@ static void preferences(void)
     app_lid(false);
     frame();
     assert(test_power==15 && !m.saver);
-    puts("Settings PASS: both languages, touch/key edits, restore defaults, hold, lid lock, saver power/wake/timeout, missing RTC");
+    // Off means off, with and without a screen timeout, by touch, by D-pad
+    // and from the saver itself.
+    app_do(ACT_IDLE,0);
+    seconds(29);
+    assert(!m.saver);
+    seconds(1);
+    assert(m.saver==SAVER_TRACK);
+    snapshot("saver-hint");
+    app_do(ACT_LANGUAGE,0);
+    snapshot("saver-hint-ko");
+    app_do(ACT_LANGUAGE,1);
+    press(KEY_X);
+    assert(!m.saver && !m.prefs.saver && test_power==15 && m.mode==MODE_PLAYER && !m.menu_count && m.notice);
+    snapshot("saver-off");
+    seconds(200);
+    assert(!m.saver && test_power==15 && running);
+    app_do(ACT_IDLE,1);
+    seconds(14);
+    assert(!m.saver && test_power==15);
+    seconds(1);
+    assert(!m.saver && !test_power);
+    press(KEY_A);
+    assert(test_power==15 && running);
+    app_do(ACT_IDLE,0);
+    app_do(ACT_SHOW_SETTINGS,1);
+    frame();
+    tap(99,33);
+    tap(143,176);
+    assert(m.mode==MODE_SETTINGS && m.prefs.saver==SAVER_CLOCK);
+    snapshot("saver-row-on");
+    app_do(ACT_LANGUAGE,0);
+    snapshot("saver-row-on-ko");
+    tap(98,176);
+    assert(!m.prefs.saver && m.settings_row==4 && !m.saver);
+    snapshot("saver-row-off-ko");
+    app_do(ACT_LANGUAGE,1);
+    snapshot("saver-row-off");
+    seconds(60);
+    assert(!m.saver && test_power==15);
+    press(KEY_RIGHT);
+    assert(m.prefs.saver==SAVER_CLOCK);
+    press(KEY_LEFT);
+    assert(!m.prefs.saver);
+    seconds(60);
+    assert(!m.saver && test_power==15);
+    // A preview with the saver off has nothing to turn off: X returns.
+    press(KEY_A);
+    assert(m.saver==SAVER_CLOCK && !m.prefs.saver);
+    press(KEY_X);
+    assert(!m.saver && !m.prefs.saver && m.mode==MODE_SETTINGS && m.settings_page==PAGE_DISPLAY);
+    app_do(ACT_SAVER,SAVER_TRACK);
+    app_do(ACT_IDLE,1);
+    press(KEY_START);
+    assert(m.mode==MODE_PLAYER && running);
+    puts("Settings PASS: both languages, touch/key edits, restore defaults, hold, lid lock, saver power/wake/timeout/off, missing RTC");
 }
 
 static void settle(int frames)
@@ -1312,6 +1367,26 @@ int main(int argc, char **argv)
     seconds(3);
     tap(92,10);
     assert(m.mode==MODE_LIBRARY && m.library->page==LIB_HOME);
+    // The first visit looks for music by itself, and says so on every page.
+    assert(library_filling() && !catalog_count());
+    snapshot("library-first");
+    press(KEY_A);
+    for (int i=0;i<200 && !catalog_status()->found;i++) library_step();
+    assert(m.library->page==LIB_TITLES && !m.library->count && library_scanning());
+    snapshot("library-filling");
+    press(KEY_Y);
+    assert(m.library->page==LIB_KEYBOARD && !m.library->matches);
+    snapshot("search-filling");
+    press(KEY_B);
+    app_do(ACT_SCAN,0);
+    assert(!catalog_busy() && !library_filling() && m.mode==MODE_LIBRARY && m.library->page==LIB_HOME);
+    press(KEY_A);
+    seconds(3);
+    snapshot("library-none");
+    tap(120,110);
+    assert(library_scanning() && m.library->page==LIB_HOME);
+    for (int i=0;i<100 && catalog_busy();i++) app_background();
+    assert(catalog_count()==3 && m.library->count==8);
     press(KEY_UP);
     // Home row zero is clamped, touch the last row to start a two-volume scan.
     tap(100,176);
@@ -1401,8 +1476,19 @@ int main(int argc, char **argv)
     press(KEY_X);
     press(KEY_RIGHT);
     press(KEY_UP);
-    assert(m.eq_on && m.eq_sel==1);
+    assert(m.eq_on && m.eq_sel==1 && m.tone==TONE_OFF);
     snapshot("eq");
+    // Y and the button beside the preset go through the sound modes.
+    press(KEY_Y);
+    assert(m.tone==TONE_RADIO && m.eq_page);
+    tap(210,56);
+    assert(m.tone==TONE_TAPE);
+    snapshot("eq-cassette");
+    tap(138,56);
+    tap(20,56);
+    assert(m.tone==TONE_TAPE && m.eq_on);
+    for (int i=TONE_TAPE;i<TONE_COUNT;i++) press(KEY_Y);
+    assert(m.tone==TONE_OFF);
     press(KEY_B);
     press(KEY_X);
     assert(m.settings_page == PAGE_DISPLAY);
@@ -1504,6 +1590,57 @@ int main(int argc, char **argv)
         app_do(ACT_THEME,i);
         snapshot(skin_id(i));
         assert(skin_current()==i);
+        if (!strcmp(skin_id(i),"ipod"))
+        {
+            int old_db=m.vol_db;
+            app_do(ACT_VOLUME_SET,-20);
+            frame();
+            bool was=running;
+            test_touch=(touchPosition){128,52};
+            input(KEY_TOUCH,KEY_TOUCH,0);
+            test_touch=(touchPosition){168,68};
+            input(0,KEY_TOUCH,0);
+            input(0,0,KEY_TOUCH);
+            assert(m.vol_db==-18 && running==was && !m.menu_count);
+            test_touch=(touchPosition){168,68};
+            input(KEY_TOUCH,KEY_TOUCH,0);
+            test_touch=(touchPosition){128,52};
+            input(0,KEY_TOUCH,0);
+            input(0,0,KEY_TOUCH);
+            assert(m.vol_db==-20 && !m.menu_count);
+            tap(128,108);
+            test_touch=(touchPosition){184,108};
+            assert(ui_touch(&m,KEY_TOUCH,KEY_TOUCH,0).act==ACT_NONE);
+            test_touch=(touchPosition){168,148};
+            assert(ui_touch(&m,0,KEY_TOUCH,0).act==ACT_NONE);
+            app_action_t turn=ui_touch(&m,0,0,KEY_TOUCH);
+            assert(turn.act==ACT_SEEK_REL && turn.arg==10);
+            tap(128,108);
+            tap(128,52);
+            assert(m.pod_home && m.menu_cursor==0);
+            test_touch=(touchPosition){128,52};
+            input(KEY_TOUCH,KEY_TOUCH,0);
+            test_touch=(touchPosition){168,68};
+            input(0,KEY_TOUCH,0);
+            input(0,0,KEY_TOUCH);
+            assert(m.pod_home && m.menu_cursor==2 && m.vol_db==-20);
+            tap(128,108);
+            assert(!m.menu_count && m.mode==MODE_BROWSER);
+            tap(160,10);
+            assert(m.mode==MODE_QUEUE);
+            tap(128,52);
+            assert(m.pod_home && m.menu_cursor==1);
+            press(KEY_UP);
+            tap(128,108);
+            assert(m.mode==MODE_LIBRARY && m.library->page==LIB_HOME);
+            tap(128,52);
+            assert(m.pod_home && m.menu_cursor==0);
+            tap(128,52);
+            assert(!m.menu_count && m.mode==MODE_PLAYER);
+            app_do(ACT_VOLUME_SET,old_db);
+            frame();
+            puts("Click wheel PASS: both directions, seek on release, no false taps, Menu");
+        }
         assert(ui_test_pref_labels());
         motion_pixels();
         meter_pixels();

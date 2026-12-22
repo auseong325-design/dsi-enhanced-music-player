@@ -123,7 +123,9 @@ class LocalArtifacts(unittest.TestCase):
         # Korean and English for every installed theme (tools/themes.txt).
         self.assertEqual(len(shots), 2 * len(installed))
         for name, encoded in shots.items():
-            self.assertEqual(base64.b64decode(encoded.split(",")[1]), (folder / (name + ".png")).read_bytes())
+            stem = {"ipod":"ipod-songs", "classicamp":"classicamp-player", "diner":"diner-player",
+                    "luna":"luna-player"}.get(name, name.replace("itunes", "itunes-flow"))
+            self.assertEqual(base64.b64decode(encoded.split(",")[1]), (folder / (stem + ".png")).read_bytes())
         (folder / "prism-en.png").write_bytes(b"broken")
         with self.assertRaisesRegex(SystemExit, "Windows capture"):
             gallery.desktop_views(self.root, installed)
@@ -160,8 +162,8 @@ class LocalArtifacts(unittest.TestCase):
         body = output.read_text(encoding="utf8")
         data = json.loads(re.search(r'id="captures">(.+?)</script>', body)[1])
         self.assertEqual(len(data["themes"]), (len(self.digests)-1)//2)
-        self.assertEqual(base64.b64decode(data["grid"].split(",")[1]), (frames / "grid.png").read_bytes())
-        self.assertEqual(base64.b64decode(data["grid2"].split(",")[1]), (frames / "grid2.png").read_bytes())
+        for key in ("grids", "englishGrid"):
+            self.assertEqual(len(data[key]), (len(data["themes"])+8)//9)
         self.assertEqual(len(data["guide"]), len(gallery.GUIDE))
         self.assertEqual(data["views"], [label for _, label in gallery.VIEWS])
         self.assertIn("X 메뉴", data["views"])
@@ -179,7 +181,8 @@ class LocalArtifacts(unittest.TestCase):
             self.assertEqual(base64.b64decode(shot["en"]["shot"].split(",")[1]),
                              (emu / "preferences-sd" / f"{name}.png").read_bytes())
         for i, grid in enumerate(data["englishGrid"]):
-            name = ("grid.png", "grid2.png")[i]
+            name = f"grid{i+1}.png" if i else "grid.png"
+            self.assertEqual(base64.b64decode(data["grids"][i].split(",")[1]), (frames / name).read_bytes())
             self.assertEqual(base64.b64decode(grid.split(",")[1]), (emu / "english-sd" / name).read_bytes())
         for theme in data["themes"]:
             for (event, _), clip in zip(gallery.EFFECTS, theme["clips"], strict=True):

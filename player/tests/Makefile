@@ -10,7 +10,7 @@ HELIX := $(wildcard ../codecs/helix/*.c) ../codecs/helix_host/polyphase.c
 DECODE := ../engine/dec_flac.c ../engine/dec_mp3.c ../engine/decoder.c ../engine/drflac_impl.c ../engine/cp949_table.c ../engine/art.c ../codecs/tjpgd/tjpgd.c
 
 .PHONY: all clean run
-all: $(BUILD)/test_analyzer $(BUILD)/test_resampler $(BUILD)/decode_file $(BUILD)/test_dsp $(BUILD)/test_spu $(BUILD)/test_eq $(BUILD)/test_eq_peak $(BUILD)/test_typing
+all: $(BUILD)/test_analyzer $(BUILD)/test_resampler $(BUILD)/decode_file $(BUILD)/test_dsp $(BUILD)/test_spu $(BUILD)/test_eq $(BUILD)/test_eq_peak $(BUILD)/test_tone $(BUILD)/test_typing
 
 $(BUILD):
 	mkdir -p $@
@@ -35,6 +35,9 @@ $(BUILD)/test_resampler: test_resampler.c $(ENGINE) | $(BUILD)
 $(BUILD)/test_eq: test_eq.c $(ENGINE) ../engine/eq.c ../engine/eq_tables.c | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ $^ -lm
 
+$(BUILD)/test_tone: test_tone.c ../engine/tone.c ../engine/tone.h | $(BUILD)
+	$(CC) $(CFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=all -o $@ test_tone.c ../engine/tone.c -lm
+
 $(BUILD)/test_eq_peak: test_eq_peak.c ../engine/eq.c ../engine/eq_tables.c | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ $^ -lm
 
@@ -53,7 +56,7 @@ typing: $(BUILD)/test_typing
 	$(BUILD)/test_typing
 
 # The SPU backend of arm9/source/audio_out.c against a simulated SPU.
-$(BUILD)/test_spu: test_spu.c ../arm9/source/audio_out.c ../common/spu_ipc.h nds_mock/nds.h | $(BUILD)
+$(BUILD)/test_spu: test_spu.c ../arm9/source/audio_out.c ../common/spu_ipc.h ../common/watch.h nds_mock/nds.h | $(BUILD)
 	$(CC) $(CFLAGS) -Wno-format -Wno-unused-function -Inds_mock -I../arm9/source -o $@ test_spu.c
 
 run: all
@@ -64,6 +67,7 @@ run: all
 	$(BUILD)/test_resampler
 	$(BUILD)/test_eq
 	$(BUILD)/test_eq_peak
+	$(BUILD)/test_tone
 	./test_decoders.sh
 
 clean:
@@ -74,10 +78,10 @@ APP := ../arm9/source
 $(QUEUE): ../rust/queue/Cargo.toml ../rust/queue/Cargo.lock $(wildcard ../rust/queue/src/*.rs)
 	cd ../rust/queue && cargo +nightly-2026-12-04 build --release --locked
 CORE := $(APP)/catalog.c $(APP)/library.c $(APP)/typing.c $(APP)/collection.c $(APP)/player.c $(APP)/browser.c $(APP)/music_queue.c $(APP)/playlist.c $(APP)/session.c $(APP)/config.c $(APP)/storage.c $(APP)/lyrics.c \
-                      $(ENGINE) ../engine/eq.c ../engine/eq_tables.c $(DECODE) $(HELIX) $(QUEUE)
+                      $(ENGINE) ../engine/eq.c ../engine/eq_tables.c ../engine/tone.c $(DECODE) $(HELIX) $(QUEUE)
 CORE_HEADERS := $(wildcard $(APP)/*.h ../engine/*.h nds_mock/*.h *.h)
 $(BUILD)/test_player: $(CORE_HEADERS) test_player.c test_catalog.c $(CORE) | $(BUILD)
-	$(CC) $(CFLAGS) -DMUSIC_TEST_FAT_CACHE -Inds_mock -I$(APP) -DTEST_FAST_SBI -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -ffunction-sections -Wl,--gc-sections,--wrap=malloc,--wrap=realloc,--wrap=calloc -o $@ $(filter %.c %.S %.a %.o,$^) -lm
+	$(CC) $(CFLAGS) -DMUSIC_TEST_FAT_CACHE -Inds_mock -I$(APP) -DTEST_FAST_SBI -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -ffunction-sections -Wl,--gc-sections,--wrap=malloc,--wrap=realloc,--wrap=calloc,--wrap=opendir,--wrap=readdir,--wrap=fopen -o $@ $(filter %.c %.S %.a %.o,$^) -lm
 
 $(BUILD)/test_long: $(CORE_HEADERS) test_long.c $(CORE) | $(BUILD)
 	$(CC) $(CFLAGS) -U_FORTIFY_SOURCE -Inds_mock -I$(APP) -DTEST_FAST_SBI -fsanitize=address,undefined -fno-sanitize-recover=all -ffunction-sections -Wl,--gc-sections,--wrap=read,--wrap=malloc,--wrap=realloc,--wrap=calloc -o $@ $(filter %.c %.S %.a %.o,$^) -lm

@@ -100,6 +100,7 @@ if [ "${SKIP_TESTS:-0}" != 1 ]; then
     player/tests/build/test_resampler | tail -7
     player/tests/build/test_eq | tail -2
     player/tests/build/test_eq_peak
+    player/tests/build/test_tone
     player/tests/build/test_typing
     bash player/tests/test_decoders.sh | tail -1
     make -C player/tests -j4 long | tail -5

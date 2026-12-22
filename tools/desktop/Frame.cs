@@ -21,15 +21,29 @@ internal sealed partial class StudioForm
             for (float x = 0; x < width; x += 13) c.Fill(R(x, 0, 6, height), A(s.Accent, 14));
             for (float y = bar; y < height; y += 13) c.Fill(R(0, y, width, 6), A(s.Accent, 14));
         }
-        c.Frame(R(0, 0, width, height), Mix(s.Edge, Color.Black, .4));
-        c.Frame(R(1, 1, width - 2, height - 2), A(Color.White, s.Dark ? 37 : 195));
-        c.Sprite("top_now", R(1, 1, width - 2, bar), R(1, 0, 207, 16));
-        if (!flat) c.Grad(R(1, 2, width - 2, bar * .44f), A(Color.White, s.Dark ? 32 : 56), A(Color.White, 5));
-        c.Fill(R(1, bar, width - 2, 1), A(Color.Black, 110));
-        c.Image(s.Cover, R(10, 6, bar - 10, bar - 10), pixel: s.Id == "arcade");
-        c.Frame(R(9, 5, bar - 8, bar - 8), A(Color.White, 150));
-        c.Text("DSi Music", R(bar + 6, 2, 115, bar), A(Color.Black, 120), 18, true, StringAlignment.Near, "Tahoma");
-        c.Text("DSi Music", R(bar + 6, 1, 115, bar), s.Bar, 18, true, StringAlignment.Near, "Tahoma");
+        var xp=Luna.For(s);
+        if(xp!=null)
+        {
+            c.Fill(R(0,0,width,height),Skin.Hex("ece9d8"));
+            xp.Bliss(c,R(4,bar,width-8,height-bar-4));
+            xp.Caption(c,width,bar);
+            c.Text("DSi Music",R(bar+2,2,120,bar),Skin.Hex("003399"),17,true,StringAlignment.Near,"Trebuchet MS");
+            c.Text("DSi Music",R(bar+1,1,120,bar),Color.White,17,true,StringAlignment.Near,"Trebuchet MS");
+        }
+        else
+        {
+            c.Frame(R(0, 0, width, height), Mix(s.Edge, Color.Black, .4));
+            c.Frame(R(1, 1, width - 2, height - 2), A(Color.White, s.Dark ? 37 : 195));
+            c.Sprite("top_now", R(1, 1, width - 2, bar), R(1, 0, 207, 16));
+            if (!flat) c.Grad(R(1, 2, width - 2, bar * .44f), A(Color.White, s.Dark ? 32 : 56), A(Color.White, 5));
+            c.Fill(R(1, bar, width - 2, 1), A(Color.Black, 110));
+            c.Image(s.Cover, R(10, 6, bar - 10, bar - 10), pixel: s.Id == "arcade");
+            c.Frame(R(9, 5, bar - 8, bar - 8), A(Color.White, 150));
+            c.Text("DSi Music", R(bar + 6, 2, 115, bar), A(Color.Black, 120), 18, true, StringAlignment.Near, "Tahoma");
+            c.Text("DSi Music", R(bar + 6, 1, 115, bar), s.Bar, 18, true, StringAlignment.Near, "Tahoma");
+        }
+        if(s.Id=="classicamp") AmpRails(c,bar);
+        if(s.Id=="diner") DinerFrame(c,bar);
         if (!mini && width >= 976)
         {
             float x = bar + 123;
@@ -57,10 +71,16 @@ internal sealed partial class StudioForm
             float size = (work.Width - 4) / labels.Length;
             var box = R(work.X + 2 + i * size, work.Y + 2, size, 38);
             bool on = page == dest;
-            if (on) c.Sprite("tab_on", box);
-            else c.Sprite("bot_play", box, R(0, 0, 63, 22));
-            if (!on && c.Over(key)) c.Fill(In(box, 1), A(skin.Glow, 40));
-            c.Mid(labels[i], box, on ? skin.ActiveTab : skin.Tab, 14, on);
+            if(Luna.For(skin) is {} xp)
+            {
+                xp.Tab(c,box,on,c.Over(key));
+                c.Mid(labels[i],box,Color.Black,13,on);
+            }
+            else
+            {
+                if(!PeriodTab(c,box,on,c.Over(key))) c.Image(skin.TabFace(on,!on && c.Over(key)),box,pixel:skin.Id=="arcade");
+                c.Mid(labels[i], box, on ? skin.ActiveTab : skin.Tab, 14, on);
+            }
             c.Hit(key, labels[i] + $"   F{i + 1}", box, () => Go(dest));
         }
     }
@@ -72,6 +92,11 @@ internal sealed partial class StudioForm
         c.Grad(R(2, y, width - 4, 27), Mix(s.Background, s.Panel, .63), Mix(s.Background, s.Edge, .32));
         c.Line(1, y, width - 1, y, s.Edge);
         c.Line(2, y + 1, width - 2, y + 1, A(Color.White, s.Dark ? 45 : 210));
+        foreach(float x in new[]{width-221,width-107})
+        {
+            c.Fill(R(x,y+5,1,17),s.Edge);
+            c.Fill(R(x+1,y+5,1,17),A(Color.White,92));
+        }
         bool active = remote.Busy || remote.Pending > 0;
         c.Lamp(13, y + 9, active ? Skin.Hex("f5ab24") : remote.Connected || USB ? Skin.Hex("4cb44f") : s.Glow);
         string info = active ? TransferLabel() : messageUntil > 0 ? status :
@@ -96,7 +121,7 @@ internal sealed partial class StudioForm
                     R(width - 217, y + 1, 100, 25), s.Ink, 12, true);
             c.Hit("go.pair", T("연결 설정", "Connection setup"), R(width - 217, y + 1, 100, 25), () => DevicePage(false));
         }
-        c.Right("0.54 α2", R(width - 111, y + 1, 91, 25), s.Subtle, 11, true, "Tahoma");
+        c.Right("0.54 α7", R(width - 111, y + 1, 91, 25), s.Subtle, 11, true, "Tahoma");
         for (int i = 0; i < 3; i++) c.Line(width - 6 - i * 4, height - 4, width - 4, height - 6 - i * 4, s.Edge);
     }
 }

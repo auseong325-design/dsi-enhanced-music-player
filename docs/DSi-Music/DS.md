@@ -1,12 +1,12 @@
-# DS Music · DS / DS Lite · 0.54.0-alpha.2
+# DS Music · DS / DS Lite · 0.54.0-alpha.7
 
-[한국어](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.54.0-alpha.2/README.md) · [English](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.54.0-alpha.2/README.en.md) · [다운로드 / Download](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.2)
+[한국어](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.54.0-alpha.7/README.md) · [English](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.54.0-alpha.7/README.en.md) · [다운로드 / Download](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.7)
 
 ## 내 기기에서 시작하기
 
 **DS·DS Lite용 공개 테스트판입니다.** 음악 파일을 폴더에 넣고 아래 화면에서 곡을 선택하면 위 화면에 제목, 가수, 앨범, 재생 시간과 좌우 레벨이 표시됩니다. DS 모드의 4 MiB 메모리를 재생에 우선 배정합니다. 곡 정보에는 MP3의 비트레이트와 FLAC의 원본 비트 깊이가 나옵니다. 한국어와 영어를 지원합니다.
 
-1. 카드를 백업한 뒤 **DS-Music-0.54.0-alpha.2-NTR.zip**을 풉니다. 압축 안의 `roms/ds_music.nds`를 카드의 실행 가능한 위치에 복사하세요. 본체 파일 하나에 글꼴과 화면 색상이 들어 있습니다.
+1. 카드를 백업한 뒤 **DS-Music-0.54.0-alpha.7-NTR.zip**을 풉니다. 압축 안의 `roms/ds_music.nds`를 카드의 실행 가능한 위치에 복사하세요. 본체 파일 하나에 글꼴과 화면 색상이 들어 있습니다.
 2. 카드의 `Music` 같은 폴더에 직접 준비한 MP3·FLAC을 넣으세요. 홈브루를 실행할 때 카드 저장 장치에 접근할 수 있도록 **DLDI** 드라이버를 적용하는 런처가 필요합니다. 카트리지 펌웨어는 바꾸지 않습니다.
 3. 런처에서 **DS Music**을 선택하세요. 처음에는 카드 최상위의 **즐겨찾기**, **설정**, 폴더와 음악 파일이 보입니다. 음악이 있는 폴더로 들어가 **A**로 한 곡을 열면 현재 폴더의 곡들이 재생 목록이 됩니다.
 
@@ -42,7 +42,7 @@ DS Music은 표준 DLDI 방식으로 카드에 접근합니다. 드라이버를 
 - 카드의 `_dsmusic/settings.bin`에 설정과 이어 듣기 위치를, `_dsmusic/favorites.txt`에 즐겨찾기를 저장합니다. DS판은 설정을 두 곳에 번갈아 기록하므로 마지막 기록이 손상되면 이전 기록을 불러올 수 있습니다. 즐겨찾기를 복구할 때는 `favorites.new`와 `favorites.bak`도 확인합니다. 백업할 때는 폴더 전체를 복사하세요. 카드 쓰기 중에는 전원을 끄거나 카드를 빼지 마세요.
 - 이어 듣기를 켜 두면 재생 중 약 30초마다 소리에 여유가 있을 때 위치를 기록합니다. 지금 위치부터 이어 들으려면 **START**로 일시정지하고 저장이 끝난 뒤 전원을 끄세요. 폴더와 파일 이름을 합친 전체 경로는 `fat:/`를 포함해 UTF-8 기준 511바이트까지 복원할 수 있습니다.
 - 폴더당 최대 4,096항목과 즐겨찾기 최대 256개를 관리합니다. 긴 파일명과 남은 메모리에 따라 더 적게 표시될 수 있습니다. 목록을 읽는 동안 재생을 우선하므로 버튼과 터치가 잠시 대기합니다. ‘목록 읽는 중’이 끝난 뒤 조작하세요. 큰 음악 모음은 앨범별로 나누면 더 빨리 열립니다.
-- Wi-Fi, USB, PC 원격 제어, 사진·동영상·문서 뷰어, 터치 자판과 17개 파일 테마는 DSi판 전용입니다. DS판은 아쿠아, 그래파이트, 애프리콧, 라임 네 가지 색상을 내장합니다.
+- Wi-Fi, USB, PC 원격 제어, 사진·동영상·문서 뷰어, 터치 자판과 22개 파일 테마는 DSi판 전용입니다. DS판은 아쿠아, 그래파이트, 애프리콧, 라임 네 가지 색상을 내장합니다.
 
 ### 한 카드에 두 버전 설치하기
 
@@ -58,7 +58,7 @@ DS Music은 표준 DLDI 방식으로 카드에 접근합니다. 드라이버를 
 
 **Public alpha for DS mode.** This small player uses the original DS memory budget. Open an MP3 or FLAC file from the lower screen. The upper screen shows the song, artist, album, playback time and stereo levels. It displays the bit rate of an MP3 or the original bit depth of a FLAC.
 
-1. Back up your card. Extract **DS-Music-0.54.0-alpha.2-NTR.zip** and copy `roms/ds_music.nds` to a location your launcher can start. Fonts and all four colors are built in.
+1. Back up your card. Extract **DS-Music-0.54.0-alpha.7-NTR.zip** and copy `roms/ds_music.nds` to a location your launcher can start. Fonts and all four colors are built in.
 2. Place your MP3 or FLAC files in a folder such as `Music`. Use a homebrew launcher that supplies a working DLDI storage driver. This program does not modify firmware.
 3. Launch **DS Music**. At the card root, choose **설정** and press **A** on **언어** to switch to English. Open a folder and press **A** on a song to play the folder.
 
@@ -84,7 +84,7 @@ Settings and resume data live in `_dsmusic/settings.bin`. Favorites live in `_ds
 
 **Sharing a card.** Keep both `ds_music.nds` and `dsi_music.nds` in `roms/`, and copy the DSi theme folder `_dsimusic/` to the card root. Both programs can play music from the same `Music/` directory. Each keeps its own favorites and playback position. When changing cards, copy both `_dsmusic/` and `_dsimusic/`, plus `_dsimusic.cfg` and its `.bak` file if present. Keep the music at the same paths.
 
-DS Music includes Aqua, Graphite, Apricot and Lime. Use DSi Music in TWL mode for Wi-Fi, DSpico USB, PC control, media viewers, the touch keyboard and the 17 file-based themes.
+DS Music includes Aqua, Graphite, Apricot and Lime. Use DSi Music in TWL mode for Wi-Fi, DSpico USB, PC control, media viewers, the touch keyboard and the 22 file-based themes.
 
 ## 카드 문제 확인하기 · Card troubleshooting
 
@@ -106,4 +106,4 @@ With 4,137 long names on a virtual card, melonDS took about 11 seconds to show t
 
 Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.
 
-[Source.zip](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.2/Source.zip) · [RPSL 1.0](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.54.0-alpha.2/LICENSE) · [Notices](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.54.0-alpha.2/NOTICE.txt) · [Build](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.54.0-alpha.2/BUILD.md)
+[Source.zip](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/Source.zip) · [RPSL 1.0](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.54.0-alpha.7/LICENSE) · [Notices](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.54.0-alpha.7/NOTICE.txt) · [Build](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.54.0-alpha.7/BUILD.md)

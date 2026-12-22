@@ -22,7 +22,13 @@ unsigned heap_requests;
 void *__real_malloc(size_t size);
 void *__wrap_malloc(size_t size) { heap_requests++; return __real_malloc(size); }
 void *__real_realloc(void *p, size_t size);
-void *__wrap_realloc(void *p, size_t size) { heap_requests++; return __real_realloc(p,size); }
+unsigned refuse_realloc;    // the next calls fail
+void *__wrap_realloc(void *p, size_t size)
+{
+    heap_requests++;
+    if (refuse_realloc) { refuse_realloc--; return NULL; }
+    return __real_realloc(p,size);
+}
 #endif
 void *__real_calloc(size_t n, size_t size);
 void *__wrap_calloc(size_t n, size_t size)

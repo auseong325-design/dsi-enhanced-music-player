@@ -51,6 +51,7 @@ struct Fields {
     block: i32,
     idle: i32,
     economy: i32,
+    tone: i32,
     pos: u32,
     queue_crc: u32,
     queue_track: u32,
@@ -111,6 +112,7 @@ impl Fields {
                 }
                 "block" => self.block = num(0, 4, 0),
                 "idle" => self.idle = num(0, 4, 0),
+                "tone" => self.tone = num(0, 4, 0),
                 "economy" => self.economy = num(0, 1, 0),
                 "path" if v.starts_with("sd:/") || v.starts_with("fat:/") => {
                     if !v.contains('\\') && !v.split('/').any(|c| c == "..") {
@@ -215,6 +217,11 @@ mod tests {
             [1, 3, 1, 2, 1]
         );
         assert_eq!(f.binding, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 16]);
+        assert_eq!(f.tone, 0);
+        assert!(f.parse(b"tone=4\n", 12));
+        assert_eq!(f.tone, 4);
+        assert!(f.parse(b"tone=5\n", 12));
+        assert_eq!(f.tone, 0);
         for data in [
             "buttons=ABC",
             "buttons=ABCDEFGHIJKR",

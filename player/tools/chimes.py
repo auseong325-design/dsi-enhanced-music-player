@@ -15,6 +15,11 @@ RATE = 33513982 / (2 * 704)
 EVENTS = ("move", "open", "back", "apply")
 # Fundamental, colour, interval for the answering note, duration scale.
 VOICES = {
+    "ipod": (783.99, "key", 1.5, .32),
+    "classicamp": (311.13, "bit", 1.5, .37),
+    "itunes": (932.33, "ping", 1.2599, .44),
+    "luna": (554.37, "bell", 1.4983, .50),
+    "diner": (392., "coin", 1.3333, .43),
     "crystal": (1046.5, "glass", 1.50, 1.06),
     "matte": (369.99, "key", 1.25, .78),
     "pulse": (493.88, "sweep", 1.50, .89),
@@ -50,6 +55,14 @@ def tone(timbre, hz, t, u):
     s = math.sin
     # Analytic phase for sweeps. For switches use damped, slightly
     # inharmonic resonators to avoid a burst of full-band noise.
+    if timbre == "bit":
+        return (s(p)+.24*s(3*p)+.16*s(5*p))*math.exp(-3*u)
+    if timbre == "ping":
+        return (s(p)+.28*s(2.01*p)+.12*s(3.27*p))*math.exp(-3.6*u)
+    if timbre == "bell":
+        return (s(p)+.44*s(1.5*p)+.26*s(2.003*p))*math.exp(-1.25*u)
+    if timbre == "coin":
+        return s(p)*math.exp(-2*u)+(.63*s(3.11*p)+.31*s(5.19*p))*math.exp(-6*u)
     if timbre == "glass":
         return s(p) + .33*s(p*2.015)*math.exp(-4*u) + .18*s(p*2.71)
     if timbre == "key":

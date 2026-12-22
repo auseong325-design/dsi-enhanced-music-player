@@ -16,7 +16,7 @@ internal sealed partial class StudioForm
     internal int ThemeColumns = 7;
 
     /// <summary>True for the practical library layout. Always false in the mini player.</summary>
-    public bool LibraryLayout => !mini && prefs.Library;
+    public bool LibraryLayout => !mini && (skin.Id switch { "itunes" => prefs.TunesLibrary, "ipod" => prefs.PodLibrary, _ => prefs.Library });
 
     /// <summary>Saved scale: 0 = Auto, otherwise one of ScaleSteps.</summary>
     public int ScalePercent => prefs.Scale;
@@ -61,13 +61,15 @@ internal sealed partial class StudioForm
     public void ToggleLayout()
     {
         if (mini) Mini();
-        prefs.Library = !prefs.Library;
+        if (skin.Id == "itunes") prefs.TunesLibrary = !prefs.TunesLibrary;
+        else if (skin.Id == "ipod") prefs.PodLibrary = !prefs.PodLibrary;
+        else prefs.Library = !prefs.Library;
         Remember();
         focus = null;
         SetHover(null);
         LayoutDesk();
         ShowFiles();
-        Notify(prefs.Library ? T("실용형 보기", "Library view") : T("DS 보기", "DS view"), 2500);
+        Notify(LibraryLayout ? T("실용형 보기", "Library view") : T("DS 보기", "DS view"), 2500);
     }
 
     /// <summary>Set the interface scale: 0 = Auto, or 75, 90, 100, 110, 125, 150.</summary>

@@ -23,13 +23,17 @@ static char kind[LOG];           // 'c' control, 'w' write, 'f' finish, 'r' read
 static unsigned count;
 static unsigned operations, failure;
 static usb_block_t control, hostbuf[2];
-static unsigned length;
+static unsigned length, filled;
 static int armed=-1, completed=-1, busy;
 static bool opened;
 static unsigned resyncs, reads, received, silent, ctrls;
 static int16_t expect;           // first sample of the packet last read
 static bool expect_valid;
 static uint32_t seq;
+
+// The note about earlier starts, kept outside the traced commands.
+static usb_block_t note;
+static bool noting;
 
 static bool ok(void) { return ++operations!=failure; }
 
@@ -65,11 +69,20 @@ bool pico_control(uint32_t c,uint32_t v)
 bool pico_write(uint32_t c,uint32_t n,const usb_block_t *p)
 {
     assert(!busy);
+    if (c==0xe9010f00u)
+    {
+        assert(n==512);
+        note=*p;
+        busy=noting=true;
+        return true;
+    }
     log_op('w',c,n);
     // Speaker sessions upload only EP0 replies, never ISO IN audio.
-    assert(c==EP0_DATA && n && n<=64*8 && !((uintptr_t)p&3));
-    for (unsigned i=n;i<512;i++) assert(!p->bytes[i]);
-    control=*p; length=n; ctrls++;
+    // One packet per transfer, followed by nothing but its own rest.
+    assert(c==EP0_DATA && n && n<=64 && !((uintptr_t)p&3) && filled+n<=sizeof(control));
+    for (unsigned i=n==64?100:n;i<512;i++) assert(!p->bytes[i]);
+    memcpy(control.bytes+filled,p->bytes,n);
+    filled+=n; length=n; ctrls++;
     if (!ok()) return false;
     busy=1;
     return true;
@@ -78,6 +91,7 @@ bool pico_write(uint32_t c,uint32_t n,const usb_block_t *p)
 bool pico_finish(void)
 {
     assert(busy);
+    if (noting) { busy=noting=false; return true; }
     log_op('f',0,0);
     busy=0;
     return ok();
@@ -87,12 +101,17 @@ bool pico_dequeue(uint32_t *e)
 {
     assert(!busy && read_pos<available);
     *e=events[read_pos++];
+    if (*e&(1u<<30)) { filled=0; memset(&control,0,sizeof(control)); }
     return ok();
 }
 
-bool pico_read(unsigned bank,usb_block_t *block)
+bool pico_identify(uint32_t *id) { *id=0xc00000c2u; return true; }
+
+bool pico_read(unsigned ep,unsigned bank,usb_block_t *block)
 {
     assert(!busy && bank<2 && block && !((uintptr_t)block&3));
+    if (ep==UAC_NOTE) { assert(bank==1); *block=note; return true; }
+    assert(ep==1);
     log_op('r',bank,0);
     // Reading the just-completed bank only, while the other one is armed.
     assert((int)bank==completed && (int)bank!=armed && armed>=0);
@@ -156,8 +175,13 @@ static void stalled(unsigned t,unsigned r,unsigned v,unsigned i,unsigned s)
 static void get(unsigned t,unsigned r,unsigned v,unsigned i,unsigned s,unsigned actual)
 {
     setup(t,r,v,i,s);
-    assert(count==2 && kind[0]=='w' && command[0]==EP0_DATA && kind[1]=='f' && length==actual);
-    complete(0x80,actual);
+    for (unsigned left=actual,n;left;left-=n)
+    {
+        n=left<64?left:64;
+        assert(count==2 && kind[0]=='w' && command[0]==EP0_DATA && kind[1]=='f' && length==n);
+        complete(0x80,n);
+    }
+    assert(filled==actual);
     assert(count==1 && command[0]==EP0_STATUS);
     complete(0,0);
     assert(count==0 && d.control==0);
@@ -514,21 +538,23 @@ static void failure_test(void)
     operations=0; failure=3;
     assert(!raw_setup(0x80,6,0x0900,0,18));
     failure=0;
-    // A SETUP word without its partner is refused.
+    // A SETUP word without its partner is noise on a cartridge that is fine.
     bool more=false;
     read_pos=0; available=1; events[0]=0xc0000000u;
-    assert(!uac_event(&d,&more));
-    // A failed step never keeps the detach, the close or the deinit from
-    // being sent, and the profile survives.
+    count=0;
+    assert(uac_event(&d,&more) && !more && !count);
+    // A failed step never keeps the other steps of the detach from being
+    // sent. Then all of them are repeated, and the profile survives.
     for (unsigned i=1;i<=4;i++)
     {
         failure=0; count=0;
         assert(uac_start(&d,true));
         count=0; operations=0; failure=i;
-        assert(!uac_stop(&d));
-        assert(d.speaker && !d.cfg && !d.inited && count==4);
-        assert(command[0]==0xe8120000u && command[1]==0xe8050000u &&
-               command[2]==0xe8080000u && command[3]==0xe80f0000u);
+        assert(uac_stop(&d));
+        assert(d.speaker && !d.cfg && !d.inited && count==8);
+        for (unsigned n=0;n<8;n+=4)
+            assert(command[n]==0xe8050000u && command[n+1]==0xe8080000u &&
+                   command[n+2]==0xe8120000u && command[n+3]==0xe80e0000u);
         failure=0; count=0;
         // No USB register command without an INIT in this session.
         assert(uac_stop(&d) && count==0);
@@ -536,12 +562,20 @@ static void failure_test(void)
     for (unsigned i=1;i<=3;i++)
     {
         count=0; operations=0; failure=i;
+        assert(!uac_start(&d,true) && d.speaker && count==i && command[0]==0xe8110000u);
+        failure=0; count=0;
+        assert(uac_stop(&d) && count==4 && command[0]==0xe8050000u);
+    }
+    for (unsigned i=1;i<=3;i++)
+    {
+        memset(&note,0,sizeof(note));       // the cartridge lost power
+        count=0; operations=0; failure=i;
         assert(!uac_start(&d,true) && d.speaker && count==i);
         failure=0; count=0;
         // INIT may have reached the cartridge even when it timed out: the
         // pull-up is dropped again. A failed queue clear sent no INIT.
         assert(uac_stop(&d) && count==(i>=2?4u:0u));
-        if (i>=2) assert(command[1]==0xe8050000u);
+        if (i>=2) assert(command[0]==0xe8050000u);
     }
     count=0;
     assert(uac_start(&d,true));
@@ -572,7 +606,7 @@ int main(void)
     fuzz_test();
     count=0;
     uac_stop(&d);
-    assert(count==4 && command[3]==0xe80f0000u && d.speaker && !d.cfg);
+    assert(count==4 && command[0]==0xe8050000u && d.speaker && !d.cfg);
     printf("USB OUT PASS: %u control replies, %u packets read, %u silent, %u rejected-fuzz\n",
            ctrls,reads,silent,20000u);
     return 0;

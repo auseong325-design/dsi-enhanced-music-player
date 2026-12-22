@@ -4,7 +4,7 @@
 
 ## 제목이 어렴풋이 기억날 때
 
-1. **X → 음악 보관함 → 전체 다시 찾기**로 음악을 등록한다. 처음 한 번 또는 파일을 옮겼을 때만 하면 된다.
+1. **X → 음악 보관함**을 연다. 처음 열면 음악을 저절로 찾는다. 찾는 중에 자판을 열어도 되며, 다 찾으면 결과가 나타난다.
 2. 보관함에서 **Y**로 자판을 연다. 두벌식으로 **ㅇ ㅕ ㄹ ㅡ ㅁ**을 누르면 **여름**이 된다. **ㅇ ㄹ**처럼 초성만 넣어도 찾을 수 있다. 위 화면에서 먼저 네 곡까지 확인한다.
 3. **검색** 또는 **START**로 결과 전체를 연다. 원하는 곡에 **A**를 눌러 재생한다.
 
@@ -33,7 +33,7 @@
 
 ## Find a song and save the queue
 
-1. Open **X → Library → Rescan all** once, or after changing the files on the card. Press **Y** in the library.
+1. Open **X → Library**. The first visit looks for music by itself, and matches appear when it is done. Press **Y** in the library.
 2. Tap letters or choose them with the D-pad and **A**. The top screen shows up to four matches as you type. Press **START** or tap **Find** to see all matches. Press **A** on a song to play it.
 3. To keep the current order, open **Queue → X → Save M3U8**. Type a name, check the preview and tap **Save** or press **START**. A blank name gets a number. Existing playlists are kept. Reopen the file in **Library → Playlists**.
 
@@ -56,11 +56,21 @@ A playlist name can use up to 96 UTF-8 bytes, enough for 32 Korean syllables or 
 - For Korean titles, enter the initial consonants of the syllables you remember. **X** switches layouts without clearing the line.
 - If a name is already taken, change the final digit and save again. Remove characters such as `/`. An empty name picks the first free number.
 
-## 17개 테마의 자판 · All 17 skins
+## 22개 테마의 자판 · All 22 skins
 
 자판 위치와 버튼은 같다. 키의 모서리와 음영, 눌린 표시, 위쪽의 작은 그림은 각 테마에 맞췄다. 아래 그림은 테스트 음악을 넣고 melonDS에서 캡처한 위아래 화면이다.
 
 Key positions stay the same across skins. The key edges, highlights, selection and small display symbol change with the theme. These are melonDS captures with synthetic audio and example track names.
+
+다음 다섯 화면은 호스트 UI 시험에서 캡처했다. These five captures come from the host UI test.
+
+| Wheel Classic | SilverMix 7 | Amp 98 |
+|---|---|---|
+| ![Wheel](images/keys-ipod.png) | ![SilverMix](images/keys-itunes.png) | ![Amp](images/keys-classicamp.png) |
+
+| Luna XP | Diner 45 |
+|---|---|
+| ![Luna](images/keys-luna.png) | ![Diner](images/keys-diner.png) |
 
 | Folder Sky | Soda Beach | Orbit Black |
 | :---: | :---: | :---: |

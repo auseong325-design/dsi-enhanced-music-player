@@ -17,7 +17,7 @@
 #include "profile.h"
 #include "library.h"
 
-#define APP_VERSION "0.54.0-alpha.2"
+#define APP_VERSION "0.54.0-alpha.7"
 
 typedef enum { MODE_BROWSER, MODE_PLAYER, MODE_SETTINGS, MODE_QUEUE, MODE_LIBRARY, MODE_READER, MODE_MOVIE } app_mode_t;
 
@@ -29,7 +29,7 @@ typedef enum {
     ACT_VIEW_CLOSE, ACT_VIEW_MOVE, ACT_MOVIE_FORCE,
     ACT_LIBRARY, ACT_LIBRARY_HOME, ACT_LIBRARY_BACK, ACT_LIBRARY_SELECT, ACT_LIBRARY_TOP,
     ACT_LIBRARY_X, ACT_LIBRARY_Y, ACT_SCAN, ACT_SEARCH, ACT_FAVORITE,
-    ACT_MENU, ACT_MENU_MOVE, ACT_MENU_GO,
+    ACT_MENU, ACT_MENU_MOVE, ACT_MENU_GO, ACT_POD_HOME, ACT_POD_PLAY,
     ACT_LOOP, ACT_LOOP_CLEAR, ACT_PREPARE_SEEK, ACT_QUEUE_ADD, ACT_QUEUE_EDIT,
     ACT_QUEUE_REMOVE, ACT_QUEUE_NEXT, ACT_QUEUE_EXPORT,
     ACT_PLAY_PAUSE,
@@ -88,6 +88,7 @@ typedef enum {
     ACT_EQ_BAND,            // arg: band * 256 + (gain dB - EQ_MIN_DB); custom from then on
     ACT_EQ_SELECT,          // arg: band selected for the keys
     ACT_EQ_NUDGE,           // arg: dB step for the selected band
+    ACT_TONE_STEP,          // arg: -1 / +1 through the sound modes
     // Stylus keyboard (library search and playlist names)
     ACT_LIBRARY_KEY,        // arg: keycap id, pressed without moving the focus
     ACT_LIBRARY_FOCUS,      // arg: keycap id under the stylus
@@ -103,7 +104,7 @@ typedef struct { const char *name; action_t act; int arg; } menu_item_t;
 typedef struct {
     const menu_item_t *menu;
     int menu_count, menu_cursor;
-    bool queue_edit, favorite, diagnostics_detail;
+    bool pod_home, queue_edit, favorite, diagnostics_detail;
     const library_view_t *library;
     const char *notice;
     app_mode_t mode;
@@ -148,6 +149,7 @@ typedef struct {
     int eq_preset;          // eq_presets index, eq_preset_count = custom
     int eq_sel;             // Band selected for the keys
     int8_t eq_gain[10];     // Gains shown (dB), EQ_BANDS
+    unsigned tone;          // Sound mode, TONE_*
 } app_model_t;
 
 // After storage and audio are up: opens the file browser. Returns false if

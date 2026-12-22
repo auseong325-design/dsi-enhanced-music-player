@@ -12,7 +12,18 @@ static int owner=-1;
 
 static bool card_startup(void) { starts++; return true; }
 static bool card_inserted(void) { probes++; return true; }
-static bool card_read(sec_t s,sec_t n,void *b) { (void)s; (void)n; (void)b; reads++; return true; }
+static uint8_t content=0x55;
+static unsigned glitches;
+static bool card_read(sec_t s,sec_t n,void *b)
+{
+    (void)s;
+    uint8_t *p=b;
+    memset(p,glitches?0xff:content,512*n);
+    if (!glitches && content!=0xff) { p[510]=0x55; p[511]=0xaa; }
+    if (glitches) glitches--;
+    reads++;
+    return true;
+}
 static bool card_write(sec_t s,sec_t n,const void *b) { (void)s; (void)n; (void)b; writes++; return true; }
 static bool card_clear(void) { clears++; return true; }
 static bool card_shutdown(void) { stops++; return true; }
@@ -86,7 +97,19 @@ int main(void)
     // Lend the slot to USB: one owner change, and from then on the SDK can
     // neither take the bus back nor reach the cartridge.
     unsigned calls=real_calls,before=card_ops();
-    assert(usb_gate_close() && pico_usb_reserved() && owner==0 && owner_calls==1);
+    // Not to a cartridge that already answers with noise. From then on the
+    // file system is kept off it as well, writing above all.
+    content=0xff;
+    assert(!usb_gate_close() && !pico_usb_reserved() && !owner_calls);
+    uint8_t scrap[512]={0};
+    unsigned written=writes;
+    assert(!first->readSectors(7,1,scrap) && !first->writeSectors(7,1,scrap) && writes==written);
+    content=0x55;
+    assert(first->writeSectors(7,1,scrap) && writes==written+1);
+    // The first sector still reads as it did when the volume was mounted.
+    before=card_ops();
+    glitches=2;
+    assert(usb_gate_close() && pico_usb_reserved() && owner==0 && owner_calls==1 && card_ops()==(before+=3));
     assert(usb_gate_close() && owner_calls==1);
     for (int i=0;i<1000;i++)
     {
@@ -101,11 +124,33 @@ int main(void)
     REG_SCFG_MC=0;
     assert(!usb_gate_open() && pico_usb_reserved());
     REG_SCFG_MC=8;
-    assert(usb_gate_open() && !pico_usb_reserved() && owner==1 && owner_calls==2);
-    assert(usb_gate_open() && owner_calls==2);
-    assert(file_system(true) && card_ops()==before+6 && __wrap_dldiGetInternal()==first);
+    // A cartridge that stopped answers every read with noise. The volume
+    // must not come back, and the bus returns to its USB owner.
+    content=0xff;
+    assert(!usb_gate_open() && pico_usb_reserved() && owner==0 && owner_calls==3 && !file_system(false));
+    content=0x55;
+    // One unlucky read is not a verdict.
+    glitches=2;
+    before=card_ops();
+    assert(usb_gate_open() && !pico_usb_reserved() && owner==1 && owner_calls==4 && card_ops()==before+3);
+    assert(usb_gate_open() && owner_calls==4);
+    assert(file_system(true) && card_ops()==before+9 && __wrap_dldiGetInternal()==first);
+    // A boot sector written by the file system is the new reference.
+    uint8_t sector[512]={1};
+    sector[510]=0x55; sector[511]=0xaa;
+    assert(first->writeSectors(0,1,sector) && !usb_gate_close() && !pico_usb_reserved());
+    assert(!first->writeSectors(0,1,sector));
+    mounted=doubtful=false;
+    memset(sector,content,510);
+    assert(first->writeSectors(0,1,sector) && usb_gate_close() && usb_gate_open());
+    // No microSD, no volume: nothing to compare, the slot comes and goes.
+    mounted=false; content=0xff;
+    assert(first->readSectors(0,1,sector) && !mounted);
+    before=card_ops();
+    assert(usb_gate_close() && usb_gate_open() && !pico_usb_reserved() && card_ops()==before);
+    content=0x55; owner_calls=4;
     // A cartridge that left meanwhile cannot be lent again.
     REG_SCFG_MC=9;
-    assert(!usb_gate_close() && !pico_usb_reserved() && owner_calls==2);
-    puts("USB gate PASS: DSpico-only menu, 9 foreign launches untouched, closed slot refuses 4000 requests");
+    assert(!usb_gate_close() && !pico_usb_reserved() && owner_calls==4);
+    puts("USB gate PASS: DSpico-only menu, 9 foreign launches untouched, closed slot refuses 4000 requests, card compared before it returns");
 }

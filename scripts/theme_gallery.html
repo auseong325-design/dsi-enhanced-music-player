@@ -127,7 +127,7 @@ html:lang(en) #views button,html:lang(en) #guide button {font-size:12px}
 <script>
 "use strict";
 const byId = id => document.getElementById(id);
-const {themes, views, grid, grid2, englishGrid, events, guide, version, rom, series} = JSON.parse(byId("captures").textContent);
+const {themes, views, grids, englishGrid, events, guide, version, rom, series} = JSON.parse(byId("captures").textContent);
 const short = "v" + version.split(".").slice(0,2).join(".");
 const frame = byId("frame");
 const player = new Audio();
@@ -166,7 +166,7 @@ function show() {
         byId("desktop").src = pc;
         byId("desktop").alt = t.name + tr(" PC 테마", " PC skin");
     }
-    frame.src = g ? localized(g).shot : choosing ? tr([grid,grid2], englishGrid)[chooser] : localized(t).frames[view];
+    frame.src = g ? localized(g).shot : choosing ? tr(grids, englishGrid)[chooser] : localized(t).frames[view];
     frame.alt = title + (main ? " · " + viewLabel : "") + tr("의 위아래 화면"," · both DSi screens");
     byId("title").textContent = title;
     byId("note").textContent = g ? localized(g).note : choosing ?
@@ -176,7 +176,7 @@ function show() {
     byId("number").textContent = main ? String(selected+1).padStart(2,"0") + " / " + themes.length :
                                      themes.length + tr("종"," themes");
     byId("caption").textContent = main ? "melonDS · " + viewLabel :
-        g ? tr("설정 · ","Settings · ") + title : tr("선택창 ","Chooser ") + (chooser+1) + " / 2";
+        g ? tr("설정 · ","Settings · ") + title : tr("선택창 ","Chooser ") + (chooser+1) + " / " + grids.length;
     byId("sound-title").textContent = t.name + tr(" 효과음"," sounds");
     byId("motion").disabled = !main;
     pressed("themes", main ? selected : -1);
@@ -221,7 +221,7 @@ function buttons(id, labels, apply) {
 }
 buttons("themes",themes.map(t => t.name),i => selected=i);
 buttons("views",views,i => view=i);
-buttons("grid",["선택창 1","선택창 2"],i => chooser=i);
+buttons("grid",grids.map((_,i)=> "선택창 "+(i+1)),i => chooser=i);
 buttons("guide",guide.map(g=>g.label),i => help=i);
 function playSound(index, sequence=false) {
     stop();
@@ -335,7 +335,7 @@ language.onclick = () => {
         names.forEach((text,i) => byId(id).children[i].textContent = text);
     }
     labels("guide",guide.map(g=>localized(g).label));
-    labels("grid",tr(["선택창 1","선택창 2"],["Grid 1","Grid 2"]));
+    labels("grid",tr(grids.map((_,i)=> "선택창 "+(i+1)),grids.map((_,i)=> "Grid "+(i+1))));
     labels("views",viewNames());
     labels("sounds",soundNames());
     show();

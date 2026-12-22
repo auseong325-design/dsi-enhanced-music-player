@@ -7,6 +7,11 @@ internal sealed partial class StudioForm
 {
     private string ThemeLine() => skin.Id switch
     {
+        "ipod" => T("MENU로 곡 선택 · 휠로 음량과 탐색", "MENU to browse, turn to scroll or seek"),
+        "itunes" => T("은색 재생기와 반사되는 앨범 표지", "Silver controls and a shelf of mirrored albums"),
+        "classicamp" => T("90년대 PC의 초록색 분석기와 금빛 번개", "Green analyzer and a bolt of gold"),
+        "luna" => T("파란 하늘 아래 펼쳐진 초록 언덕", "The rolling green hills of a desktop sky"),
+        "diner" => T("체크무늬 바닥과 불이 켜진 주크박스", "Checkerboard tiles and a glowing jukebox"),
         "lagoon" => T("물방울이 맺힌 투명 CD 플레이어", "Clear shell, rainbow disc and bubbles"),
         "matrix" => T("헤드폰과 녹색 미니디스크 액정", "Pocket MiniDisc with a green LCD"),
         "berry" => T("체크무늬 폴더폰과 하트 장식", "Checked flip phone and a heart charm"),
@@ -26,6 +31,15 @@ internal sealed partial class StudioForm
         _ => T("하늘빛 유리와 하얀 음표", "Sky-blue glass and a white note")
     };
 
+    private void ToggleBlur()
+    {
+        bank.Blur = prefs.Blur = !prefs.Blur;
+        ClearSleeves();
+        if (currentSong != null) LoadCover(currentSong, coverPart);
+        Remember();
+        Invalidate(true);
+    }
+
     private void DrawSkins(Canvas c)
     {
         var s = skin;
@@ -39,11 +53,13 @@ internal sealed partial class StudioForm
         // baked-in track which would otherwise show through behind row three.
         c.Grad(R(b.X, b.Y, b.Width, b.Height - baseHeight), Mix(s.Panel, s.Background, .26), s.Panel);
         c.Grad(R(b.X, b.Y, b.Width, header), A(s.Panel, s.Dark ? 164 : 190), A(s.Panel, 32));
-        c.Text(T("테마 보관함", "Skin collection"), R(l, b.Y + 2, w - 238, header - 3), s.Ink, 19, true);
-        c.Key("sound", T("효과음 ", "Cues ") + (prefs.Sound ? "ON" : "OFF"), R(r - 232, b.Y + 9, 106, 29),
-            () => { prefs.Sound = !prefs.Sound; Cue("open"); Remember(); }, prefs.Sound, true, T("테마별 버튼 소리", "Theme sounds"));
-        c.Key("motion", T("움직임 ", "Motion ") + (prefs.Motion ? "ON" : "OFF"), R(r - 117, b.Y + 9, 117, 29),
-            () => { prefs.Motion = !prefs.Motion; Remember(); }, prefs.Motion, true, T("재생 화면 애니메이션", "Player animations"));
+        c.Text(T("테마 보관함", "Skin collection"), R(l, b.Y + 2, w - 340, header - 3), s.Ink, 19, true);
+        c.Check("blur", T("흐림 ", "Blur ") + (prefs.Blur ? "ON" : "OFF"), R(r - 334, b.Y + 9, 98, 29),
+            ToggleBlur, prefs.Blur, T("전체 테마의 글자와 그림을 DSi처럼 부드럽게 표시", "Soften text and artwork across all skins"));
+        c.Check("sound", T("효과음 ", "Cues ") + (prefs.Sound ? "ON" : "OFF"), R(r - 232, b.Y + 9, 106, 29),
+            () => { prefs.Sound = !prefs.Sound; Cue("open"); Remember(); }, prefs.Sound, T("테마별 버튼 소리", "Theme sounds"));
+        c.Check("motion", T("움직임 ", "Motion ") + (prefs.Motion ? "ON" : "OFF"), R(r - 117, b.Y + 9, 117, 29),
+            () => { prefs.Motion = !prefs.Motion; Remember(); }, prefs.Motion, T("재생 화면 애니메이션", "Player animations"));
         float rowH = (b.Height - header - baseHeight) / rows;
         float pitch = w / cols;
         float side = Math.Min(Math.Min(rowH - 36, pitch - 11), 143);
@@ -73,7 +89,8 @@ internal sealed partial class StudioForm
                 }
                 // Polycarbonate CD case: dark spine, white lip and an angled glint.
                 c.Fill(R(sleeve.X + 2, sleeve.Y + 3, side, side), A(Color.Black, 55));
-                c.Image(item.Cover, sleeve, pixel: item.Id is "arcade" or "matrix");
+                if(Luna.For(item) is {} xp) xp.Bliss(c,sleeve);
+                else c.Image(item.Cover, sleeve, pixel: item.Id is "arcade" or "matrix");
                 c.Frame(sleeve, A(Color.Black, 168));
                 c.Frame(In(sleeve, 1), A(Color.White, 114));
                 c.Grad(R(sleeve.X + 1, sleeve.Y + 1, side * .065f, side - 2), A(Color.Black, 145), A(Color.Black, 50), true);

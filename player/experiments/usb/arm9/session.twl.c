@@ -23,7 +23,7 @@
 
 enum { LIMIT = 10 * 1024 * 1024, BLOCK = 32768, ROWS = 2, SILENT = 180, ANSWER = 240 };
 
-static usb_view_t view;
+static usb_view_t view = { .quiet = true };
 static uint32_t report;
 static unsigned silence, waited;
 static now_playing_t now;
@@ -144,7 +144,7 @@ static void released(unsigned note)
 {
     if (!usb_gate_open())
     {
-        dead(USB_LOST_SLOT);
+        dead(pico_usb_present() ? USB_LOST_CARD : USB_LOST_SLOT);
         return;
     }
     restore(true);
@@ -210,7 +210,8 @@ static void engage(void)
         // The ARM7 starts its mirror clock together with the SPU channels,
         // so restart them once the request is announced. The track is
         // reopened on the way: from memory when it was copied.
-        ok = fifoSendValue32(PICO_CHANNEL, USB_CLOCK);
+        ok = fifoSendValue32(PICO_CHANNEL, view.quiet ? USB_QUIET : USB_LOUD);
+        ok = ok && fifoSendValue32(PICO_CHANNEL, USB_CLOCK);
         player_reopen(true);
         ok = ok && fifoSendValue32(PICO_CHANNEL, USB_REQUEST);
     }
@@ -324,6 +325,11 @@ static void session_keys(uint32_t down, uint32_t rep)
         return;
     }
     if (down & KEY_A) app_do(ACT_PLAY_PAUSE, 0);
+    if ((down & KEY_Y) && fifoSendValue32(PICO_CHANNEL, view.quiet ? USB_LOUD : USB_QUIET))
+    {
+        view.quiet = !view.quiet;
+        view.revision++;
+    }
     if (rep & KEY_UP) app_do(ACT_VOLUME, 1);
     if (rep & KEY_DOWN) app_do(ACT_VOLUME, -1);
     if (down & KEY_LEFT) app_do(ACT_SEEK_REL, -10);
@@ -524,6 +530,7 @@ const char *pico_usb_diagnostics(void)
     case USB_STEP_FAULT:
         return view.cause == USB_LOST_BUSY ? "USB off: timer or DMA busy" :
                view.cause == USB_LOST_SLOT ? "USB off: slot changed" :
+               view.cause == USB_LOST_SPENT ? "USB off: 3 starts used" :
                view.cause == USB_LOST_SILENT ? "USB: ARM7 status timeout" : "USB off: cartridge error";
     default: break;
     }

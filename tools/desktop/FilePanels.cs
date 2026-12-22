@@ -51,19 +51,26 @@ internal sealed partial class StudioForm
             c.Right(T($"{count:N0}곡",count == 1 ? "1 track" : $"{count:N0} tracks"),
                 R(x+112,y+11,w-field-123,29),s.Subtle,12.5f);
         }
-        else if (receive)
-        {
-            c.Key("parent", T("상위 폴더", "Parent"), R(r - 216, y + 11, 103, 31), BrowseParent,
-                false, remote.Folder != "" && Idle);
-            c.Key("refresh.files", T("새로고침", "Reload"), R(r - 106, y + 11, 106, 31),
-                () => link.Browse(remote.Folder), false, remote.Connected && Idle);
-        }
         else
         {
-            bool ready = !transcode || converting == null;
-            c.Key("add", T("+ 파일 추가", "+ Add files"), R(r - 216, y + 11, 103, 31), PickFiles, false, ready);
-            c.Key("remove", T("목록에서 빼기", "Remove"), R(r - 106, y + 11, 106, 31), RemoveSelected,
-                false, ready && selected.Length > 0, T("원본은 유지됩니다.", "Keeps originals on disk."), 12.4f);
+            string first=receive?T("상위 폴더","Parent"):T("+ 파일 추가","+ Add files");
+            string last=receive?T("새로고침","Reload"):T("목록에서 빼기","Remove");
+            float second=c.ToolWidth(receive?"refresh.files":"remove",last,10);
+            float firstWidth=c.ToolWidth(receive?"parent":"add",first,10);
+            var left=R(r-second-firstWidth,y+11,firstWidth,31);
+            var right=R(r-second,y+11,second,31);
+            if(receive)
+            {
+                c.Key("parent",first,left,BrowseParent,false,remote.Folder!="" && Idle);
+                c.Key("refresh.files",last,right,()=>link.Browse(remote.Folder),false,remote.Connected && Idle);
+            }
+            else
+            {
+                bool ready=!transcode || converting==null;
+                c.Key("add",first,left,PickFiles,false,ready);
+                c.Key("remove",last,right,RemoveSelected,false,ready && selected.Length>0,
+                      T("원본은 유지됩니다.","Keeps originals on disk."),12.4f);
+            }
         }
         var row = R(x, y + 47, w, 25);
         string note = page switch
@@ -75,14 +82,20 @@ internal sealed partial class StudioForm
         };
         if (page==Sheet.Music)
         {
-            float leftWidth=Math.Min(286,(w-12)*.51f), rightWidth=Math.Min(254,w-leftWidth-10);
-            c.Key("add",T("+ 파일", "+ Files"),R(x,row.Top,leftWidth*.31f-3,23),PickFiles,size:12);
-            c.Key("import.folder",T("+ 폴더", "+ Folder"),R(x+leftWidth*.31f,row.Top,leftWidth*.32f-3,23),ImportFolder,size:12);
-            c.Key("remove",T("목록에서 빼기","Remove"),R(x+leftWidth*.63f,row.Top,leftWidth*.37f,23),RemoveSelected,
+            string add=T("+ 파일","+ Files"), folder=T("+ 폴더","+ Folder"), remove=T("빼기","Remove");
+            string load=T("목록 불러오기","Load playlist"), save=T("목록 저장","Save playlist");
+            float a=c.ToolWidth("add",add,0), f=c.ToolWidth("import.folder",folder,0);
+            float d=c.ToolWidth("remove",remove,0), l=c.ToolWidth("playlist.load",load,0);
+            float v=c.ToolWidth("playlist.save",save,0);
+            float extra=2*Math.Clamp(MathF.Floor((w-a-f-d-l-v-8)/10),2,10);
+            a+=extra; f+=extra; d+=extra; l+=extra; v+=extra;
+            c.Key("add",add,R(x,row.Top,a,23),PickFiles,size:12);
+            c.Key("import.folder",folder,R(x+a,row.Top,f,23),ImportFolder,size:12);
+            c.Key("remove",remove,R(x+a+f,row.Top,d,23),RemoveSelected,
                   false,selected.Length>0,T("원본은 유지됩니다.","Keep the original files."),11.5f);
-            c.Key("playlist.load",T("목록 불러오기","Load playlist"),R(r-rightWidth,row.Top,rightWidth/2-2,23),LoadPlaylist,size:12);
-            c.Key("playlist.save",T("목록 저장","Save playlist"),R(r-rightWidth/2+2,row.Top,rightWidth/2-2,23),SavePlaylist,
-                false,fileList.Items.Count>0,T("M3U8 재생 목록 저장", "Save an M3U8 playlist"),12);
+            c.Key("playlist.load",load,R(r-l-v,row.Top,l,23),LoadPlaylist,size:12);
+            c.Key("playlist.save",save,R(r-v,row.Top,v,23),SavePlaylist,
+                false,fileList.Items.Count>0,T("M3U8 재생 목록 저장","Save an M3U8 playlist"),12);
         }
         else
         {
@@ -90,7 +103,7 @@ internal sealed partial class StudioForm
             c.Right($"{fileList.Items.Count}  {T("개", "files")}", row, s.Accent, 13, true);
         }
         var head = R(x, table.Y - 25, w, 25);
-        c.Grad(head, Mix(s.Background, s.Panel, .35), Mix(s.Background, s.Edge, .32));
+        c.Header(head);
         c.Frame(head, s.Edge);
         if (LibraryLayout && page == Sheet.Music) DrawTrackHeader(c, head);
         else
@@ -104,19 +117,13 @@ internal sealed partial class StudioForm
         c.Frame(table, s.Edge);
         if (fileList.Items.Count == 0)
         {
-            if (LibraryLayout)
-            {
-                c.Grad(In(table,1),Mix(s.Panel,s.Background,.52),s.Panel);
-                for (float t=table.Top+32; t < table.Bottom-1; t+=31)
-                    c.Line(table.Left+1,t,table.Right-1,t,A(s.Edge,43));
-            }
-            else c.Sprite("bot_flow", In(table, 1), R(0, 41, 256, 101));
-            float d = Math.Min(102, table.Height * .40f), mid = table.Left + table.Width / 2;
-            c.Image(s[page == Sheet.Music ? "art_note" : "art_folder"],
-                R(mid - d / 2, table.Top + table.Height * .43f - d / 2, d, d), pixel: s.Id == "arcade");
+            c.Sprite("bot_flow", In(table, 1), R(4,60,248,48));
+            var promptRow=R(x+3,table.Y+3,w-6,32);
+            c.Fill(promptRow,A(s.Panel,142));
+            c.Icon((int)page,x+12,table.Y+8,22);
             string prompt = page switch
             {
-                Sheet.Music => T("듣고 싶은 곡을 추가하세요", "Add a song to start listening"),
+                Sheet.Music => T("곡 추가…", "Add music…"),
                 Sheet.Send => T("DSi로 보낼 파일 추가", "Add files to send to DSi"),
                 Sheet.Convert => T("변환할 파일 추가", "Add files to convert"),
                 _ => !remote.Connected ? T("DSi 연결하기", "Connect a DSi") :
@@ -124,9 +131,10 @@ internal sealed partial class StudioForm
             };
             bool filtered = page == Sheet.Music && MusicFilter.Length > 0;
             if (filtered) prompt = T("검색 결과 없음 · 필터 해제","No matches · Clear filter");
-            c.Key("empty", prompt, R(mid - 119, Math.Min(table.Bottom-40, table.Top+table.Height*.74f), 238, 34),
-                () => { if (filtered) ClearSearch(); else if (!receive) PickFiles(); else if (!remote.Connected) DevicePage(false); else BrowseParent(); },
-                true, !receive || !remote.Listing);
+            if(c.Over("empty")) c.Fill(promptRow,A(s.Accent,34));
+            c.Text(prompt,R(x+43,table.Y+3,w-50,32),s.Ink,13);
+            if(!receive || !remote.Listing) c.Hit("empty",prompt,promptRow,
+                () => { if (filtered) ClearSearch(); else if (!receive) PickFiles(); else if (!remote.Connected) DevicePage(false); else BrowseParent(); });
         }
         float bottom = table.Bottom + 9;
         if (transcode)
@@ -166,8 +174,15 @@ internal sealed partial class StudioForm
             c.Key("selection.send",T("선택곡 바로 전송","Send selected now"),R(r-156,bottom,156,28),
                   SendSelection, false, remote.Connected && Idle && selected.Length>0, size:12);
         }
-        float by = bottom + 39, bw = (w - 14) / 3;
-        RectangleF Btn(int i) => R(x + (bw + 7) * i, by, bw, 39);
+        float by = bottom + 39, bw = Math.Min(138,(w-34)/3);
+        c.Line(x,by-1,r,by-1,s.Edge);
+        c.Line(x,by,r,by,A(Color.White,95));
+        RectangleF Btn(int i) => i switch
+        {
+            0 => R(x,by+4,bw+16,34),
+            1 => R(x+bw+22,by+7,bw,28),
+            _ => R(r-bw,by+7,bw,28)
+        };
         if (page == Sheet.Music)
         {
             c.Key("music.play", T("선택 재생", "Play selected"), Btn(0), OpenSelected, true, selected.Length > 0 && !USB);
@@ -202,7 +217,7 @@ internal sealed partial class StudioForm
                 () => { if (converting == null) BeginConversion(); else converting.Cancel(); }, true, convert.Count > 0);
             c.Key("convert.send", T("보내기에 추가", "Queue results"), Btn(1), () => QueueForSend(converted),
                   false, converted.Count > 0 && converting == null);
-            c.Key("convert.log", T("변환 기록", "Results"), Btn(2), () => MessageBox.Show(this, conversionSummary, Text),
+            c.Key("convert.log", T("변환 기록", "Results"), Btn(2), () => ShowNotice(conversionSummary??"",false),
                   false, conversionSummary != null);
         }
     }

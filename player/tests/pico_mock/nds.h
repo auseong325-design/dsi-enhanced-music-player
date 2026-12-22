@@ -16,7 +16,9 @@ bool fifoSendValue32(unsigned id, uint32_t value);
 #define TIMER_ENABLE 128
 extern uint16_t timer_data[4],timer_cr[4];
 #define TIMER_CR(i) timer_cr[i]
-#define TIMER_DATA(i) timer_data[i]
+// Timer 2 paces the cartridge commands: it moves while it is being read.
+uint16_t *mock_timer(unsigned i);
+#define TIMER_DATA(i) (*mock_timer(i))
 #define IRQ_CARD_LINE (1u<<20)
 #define IRQ_VBLANK 1
 #define IRQ_RECV_FIFO (1u<<18)
@@ -46,6 +48,8 @@ extern uint32_t dma_cr[4];
 extern uint8_t REG_CARD_COMMAND[8];
 extern uint16_t REG_AUXSPICNT;
 extern uint32_t REG_CARD_DATA_RD;
+extern uint8_t channel_volume[3];
+#define SCHANNEL_VOL(i) channel_volume[i]
 uint32_t *mock_rom(void);
 #define REG_ROMCTRL (*mock_rom())
 #define REG_DMA_SRC(i) dma_src[i]

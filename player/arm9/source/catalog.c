@@ -46,8 +46,14 @@ static struct {
     record_t *records;
     unsigned order, width, left, i, j, end, mid, k, grouped;
     bool merging, verifying, dual;
-    unsigned opened;
+    unsigned opened, bad, absent;   // folders opened, one bit per drive
     size_t file_bytes;
+    // Automatic check against the current list: path hash -> record + 1.
+    uint16_t *known;
+    uint8_t *seen;
+    uint32_t mask, hashed, same, carry;
+    bool carrying;
+    catalog_phase_t before;
 } job;
 
 static void release(catalog_t *c)
@@ -64,12 +70,24 @@ static void clear_job(void)
     free(job.text);
     free(job.records);
     free(job.hash);
+    free(job.known);
+    free(job.seen);
     memset(&job, 0, sizeof(job));
     release(&pending);
 }
 
+// The current list stays as it is.
+static void settled(void)
+{
+    status.phase = job.before == CAT_VOLATILE ? CAT_VOLATILE : CAT_DONE;
+    clear_job();
+    status.found = current.head->count;
+    status.partial = false;
+}
+
 static void failed(void)
 {
+    if (status.quiet) { settled(); return; }
     clear_job();
     status.phase = CAT_ERROR;
 }
@@ -110,6 +128,22 @@ static bool add_dir(const char *dir)
     return true;
 }
 
+static uint32_t text_hash(const char *s)
+{
+    uint32_t h = 2166136261u;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) h = (h ^ *p) * 16777619u;
+    return h;
+}
+
+static unsigned drive_bit(const char *path) { return *path == 'f' ? 1 : 2; }
+static bool drive_root(const char *path) { return !strcmp(path, "sd:/") || !strcmp(path, "fat:/"); }
+
+static void unread(void)
+{
+    status.unread++;
+    job.bad |= drive_bit(job.dir_path);
+}
+
 // Share repeated artist, album and genre strings. A full hash is harmless,
 // falling back to a regular string copy after a bounded number of probes.
 static bool put(const char *s, uint32_t *pos, bool intern)
@@ -118,8 +152,7 @@ static bool put(const char *s, uint32_t *pos, bool intern)
     uint32_t *slot = NULL;
     if (intern)
     {
-        uint32_t h = 2166136261u;
-        for (const unsigned char *p = (const unsigned char *)s; *p; p++) h = (h ^ *p) * 16777619u;
+        uint32_t h = text_hash(s);
         for (int n = 0; n < 16; n++, h++)
         {
             uint32_t *v = job.hash + (h & (HASH_SIZE-1));
@@ -136,14 +169,8 @@ static bool put(const char *s, uint32_t *pos, bool intern)
     return true;
 }
 
-static bool read_track(void)
+static bool add_record(const char *path, const char *const tag[4], unsigned disc, unsigned track)
 {
-    static track_info_t info;
-    if (!decoder_probe(job.file, &info))
-    {
-        status.skipped++;
-        return true;
-    }
     uint32_t count = job.head.count;
     if (count >= MAX_TRACKS) return false;
     if (count == job.rec_cap)
@@ -156,14 +183,46 @@ static bool read_track(void)
         job.rec_cap = n;
     }
     record_t *r = job.records + count;
-    const music_tags_t *t = &info.tags;
-    if (!put(job.file, &r->path, false) || !put(t->title, r->tag, false) ||
-        !put(t->artist, r->tag + 1, true) || !put(t->album, r->tag + 2, true) ||
-        !put(t->genre, r->tag + 3, true)) return false;
-    r->disc = t->disc;
-    r->track = t->track;
-    status.found = ++job.head.count;
+    if (!put(path, &r->path, false)) return false;
+    for (int i = 0; i < 4; i++) if (!put(tag[i], r->tag + i, i > 0)) return false;
+    r->disc = disc;
+    r->track = track;
+    job.head.count++;
     return true;
+}
+
+static bool read_track(void)
+{
+    static track_info_t info;
+    if (!decoder_probe(job.file, &info))
+    {
+        status.skipped++;
+        return true;
+    }
+    const music_tags_t *t = &info.tags;
+    const char *const tag[4] = {t->title, t->artist, t->album, t->genre};
+    if (!add_record(job.file, tag, t->disc, t->track)) return false;
+    status.found = job.same + job.head.count;
+    return true;
+}
+
+static const char *old_path(uint32_t i) { return current.text + current.records[i].path; }
+
+static bool seen_before(const char *path)
+{
+    for (uint32_t h = text_hash(path);; h++)
+    {
+        uint32_t id = job.known[h & job.mask];
+        if (!id) return false;
+        id--;
+        if (strcmp(path, old_path(id))) continue;
+        if (!(job.seen[id >> 3] & (1u << (id & 7))))
+        {
+            job.seen[id >> 3] |= 1u << (id & 7);
+            status.found = ++job.same + job.head.count;
+        }
+        return true;
+    }
 }
 
 static const char *label(const catalog_t *c, int i, int key)
@@ -256,15 +315,54 @@ static bool write_index(store_stream_t *stream, const void *context)
     return true;
 }
 
+// Folders that could not be read are left out. When the whole card went
+// away instead, the previous list is worth more than what was found so far.
+static bool still_there(void)
+{
+    if (!job.head.count) return false;
+    for (unsigned bit = 1; bit <= 2; bit <<= 1)
+    {
+        if (!(job.bad & bit)) continue;
+        uint32_t i = 0, n = current.head ? current.head->count : 0;
+        while (i < job.head.count && drive_bit(job.text + job.records[i].path) != bit) i++;
+        if (i < job.head.count)
+        {
+            // Somewhere no sector cache has been for a while.
+            FILE *f = fopen(job.text + job.records[i].path, "rb");
+            bool ok = f && !fseek(f, 0, SEEK_END) && !fseek(f, ftell(f) / 2, SEEK_SET) && fgetc(f) != EOF;
+            if (f) fclose(f);
+            if (!ok) return false;
+            continue;
+        }
+        for (i = 0; i < n; i++) if (drive_bit(old_path(i)) == bit) return false;
+    }
+    return true;
+}
+
 static bool finish_scan(void)
 {
-    if (!job.opened) return false;
-    size_t hdr = sizeof(header_t) + sizeof(record_t) * job.head.count;
-    size_t bytes = hdr + job.head.bytes;
+    if (!job.opened || (status.unread && !status.quiet && !still_there())) return false;
+    if (job.dir) closedir(job.dir);
+    job.dir = NULL;
     free(job.dirs); job.dirs = NULL;
     free(job.hash); job.hash = NULL;
-    char *buf = realloc(job.text, bytes);
-    if (!buf) return false;
+    free(job.known); job.known = NULL;
+    free(job.seen); job.seen = NULL;
+    size_t hdr, bytes;
+    char *buf;
+    for (;;)
+    {
+        hdr = sizeof(header_t) + sizeof(record_t) * job.head.count;
+        bytes = hdr + job.head.bytes;
+        buf = realloc(job.text, bytes);
+        if (buf) break;
+        // Strings are stored in track order, so the first half stands alone.
+        uint32_t half = job.head.count / 2;
+        if (!half || status.quiet || half < (uint32_t)catalog_count()) return false;
+        job.head.count = half;
+        job.head.bytes = job.records[half].path;
+        status.partial = true;
+    }
     job.text = NULL;
     memmove(buf + hdr, buf, job.head.bytes);
     memcpy(buf, &job.head, sizeof(header_t));
@@ -388,35 +486,79 @@ static void sort_step(void)
     }
 }
 
+// The folders are done. Rebuild the list only if a file is new or gone. A
+// track that is merely out of reach, on a missing drive or because some
+// folder could not be read, keeps its place.
+static bool kept(uint32_t i)
+{
+    return (job.seen[i >> 3] & (1u << (i & 7))) || status.unread || (job.absent & drive_bit(old_path(i)));
+}
+
+static bool carry_step(void)
+{
+    uint32_t n = current.head->count;
+    if (!job.opened) return false;
+    if (!job.carrying)
+    {
+        uint32_t i = 0;
+        while (i < n && kept(i)) i++;
+        if (i == n && !job.head.count) { settled(); return true; }
+        job.carrying = true;
+    }
+    for (int budget = 64; budget && job.carry < n; budget--)
+    {
+        uint32_t i = job.carry++;
+        const record_t *r = current.records + i;
+        if (!kept(i)) continue;
+        const char *tag[4];
+        for (int k = 0; k < 4; k++) tag[k] = current.text + r->tag[k];
+        if (!add_record(old_path(i), tag, r->disc, r->track)) return false;
+    }
+    return job.carry < n || finish_scan();
+}
+
 static bool read_step(void)
 {
+    if (status.quiet && job.hashed < current.head->count)
+    {
+        for (int budget = 128; budget && job.hashed < current.head->count; budget--)
+        {
+            uint32_t h = text_hash(old_path(job.hashed));
+            while (job.known[h & job.mask]) h++;
+            job.known[h & job.mask] = ++job.hashed;
+        }
+        return true;
+    }
     if (!job.dir)
     {
-        if (job.at == job.tail) return finish_scan();
+        if (job.at == job.tail) return status.quiet ? carry_step() : finish_scan();
         strcpy(job.dir_path, job.dirs + job.at);
         job.at += strlen(job.dir_path) + 1;
         job.dir = opendir(job.dir_path);
         if (job.dir) { job.opened++; return true; }
-        // A missing second drive is normal. Other directory failures leave
-        // the previous index intact instead of replacing it with a partial one.
-        if (job.dual && (!strcmp(job.dir_path,"sd:/") || !strcmp(job.dir_path,"fat:/"))) return true;
-        return false;
+        // A missing second drive is normal, a missing starting folder is not.
+        // Any other folder is left out: one bad name must not hide the rest.
+        if (job.dual && drive_root(job.dir_path)) { job.absent |= drive_bit(job.dir_path); return true; }
+        if (!job.opened) return false;
+        unread();
+        return true;
     }
     errno = 0;
     struct dirent *e = readdir(job.dir);
     if (!e)
     {
         int error = errno;
-        int ok = closedir(job.dir);
+        if (closedir(job.dir) || error) unread();
         job.dir = NULL;
-        return !error && !ok;
+        return true;
     }
     if (e->d_name[0]=='.' || !strcasecmp(e->d_name, "_dsimusic") ||
         !strcasecmp(e->d_name, "_dsiplayer") || !strcasecmp(e->d_name, "System Volume Information")) return true;
     // The DS build keeps its data in <drive>/_dsmusic on a shared card. Skip
     // it only at a drive root, so a user's Music/_dsmusic is still indexed.
-    if (!strcasecmp(e->d_name, "_dsmusic") && (!strcmp(job.dir_path, "sd:/") || !strcmp(job.dir_path, "fat:/")))
-        return true;
+    // The other two are large system folders without any music of the user.
+    if (drive_root(job.dir_path) && (!strcasecmp(e->d_name, "_dsmusic") ||
+        !strcasecmp(e->d_name, "Nintendo 3DS") || !strcasecmp(e->d_name, "$RECYCLE.BIN"))) return true;
     int n = snprintf(job.file, sizeof(job.file), "%s%s", job.dir_path, e->d_name);
     if (n < 0 || (size_t)n >= sizeof(job.file)) { status.skipped++; return true; }
     bool dir = e->d_type == DT_DIR;
@@ -428,8 +570,17 @@ static bool read_step(void)
         if (!dir && !S_ISREG(st.st_mode)) return true;
     }
     else if (!dir && e->d_type != DT_REG) return true;
-    if (dir) return add_dir(job.file);
-    return !decoder_supported(job.file) || read_track();
+    if (dir)
+    {
+        if (!add_dir(job.file)) unread();
+        return true;
+    }
+    if (!decoder_supported(job.file) || (status.quiet && seen_before(job.file)) || read_track()) return true;
+    // No room for more. The first tracks are better than an empty library,
+    // but not better than a longer list from before.
+    if (status.quiet || !job.head.count || job.head.count < (uint32_t)catalog_count()) return false;
+    status.partial = true;
+    return finish_scan();
 }
 
 const catalog_status_t *catalog_status(void) { return &status; }
@@ -437,6 +588,7 @@ bool catalog_busy(void) { return status.phase == CAT_SCAN || status.phase == CAT
 void catalog_cancel(void)
 {
     if (!catalog_busy()) return;
+    if (status.quiet) { settled(); return; }
     clear_job();
     status.phase = CAT_CANCELLED;
 }
@@ -476,13 +628,16 @@ invalid:
     failed();
 }
 
-bool catalog_start(const char *root)
+static bool begin_scan(const char *root, bool automatic)
 {
     if (catalog_busy() || !root || strlen(root) >= 511 ||
         (*root && strncmp(root, "sd:/", 4) && strncmp(root, "fat:/", 5))) return false;
     clear_job();
-    status.found = status.skipped = 0;
-    status.resumed = status.cached_order = false;
+    status.found = status.skipped = status.unread = 0;
+    status.resumed = status.cached_order = status.partial = false;
+    status.automatic = automatic;
+    status.quiet = automatic && catalog_count();
+    job.before = status.phase;
     job.head = (header_t){{'M','U','S','1'},0,1,0};
     job.dual = !*root;
     job.hash = calloc(HASH_SIZE, sizeof(*job.hash));
@@ -493,8 +648,25 @@ bool catalog_start(const char *root)
         return false;
     }
     job.text[0] = 0;
+    if (status.quiet)
+    {
+        uint32_t n = current.head->count, slots = 64;
+        while (slots < n * 2) slots *= 2;
+        job.mask = slots - 1;
+        job.known = calloc(slots, sizeof(*job.known));
+        job.seen = calloc((n + 7) / 8, 1);
+        if (!job.known || !job.seen) { failed(); return false; }
+    }
     status.phase = CAT_SCAN;
     return true;
+}
+
+bool catalog_start(const char *root) { return begin_scan(root, false); }
+
+bool catalog_refresh(void)
+{
+    // An empty list says nothing about where the music is.
+    return begin_scan(catalog_count() ? catalog_root() : "", true);
 }
 
 bool catalog_step(void)

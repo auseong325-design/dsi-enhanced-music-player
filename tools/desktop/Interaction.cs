@@ -30,11 +30,11 @@ internal sealed partial class StudioForm
         menu?.Dispose();
         menu = new ContextMenuStrip
         {
-            Font = fonts.Get(ScalePixel(13)),
+            Font = fonts.Get(13*zoom),
             ShowImageMargin = true,
             BackColor = skin.Panel,
             ForeColor = skin.Ink,
-            Renderer = new MenuPaint(skin)
+            Renderer = new MenuPaint(skin,fonts,zoom)
         };
         menu.ShowCheckMargin = false;
         for (int i = 0; i < labels.Length; i++)
@@ -45,7 +45,9 @@ internal sealed partial class StudioForm
                 Checked = i == selected,
                 BackColor = skin.Panel,
                 ForeColor = skin.Ink,
-                Padding = new Padding(5, 3, 12, 3)
+                Padding = new Padding(5, 3, 12, 3),
+                AutoSize = false,
+                Size = new Size((int)((labels.Max(label=>fonts.Measure(label,12,false))+56)*zoom), (int)(24*zoom))
             };
             choice.Click += (_, _) => { Try(() => change(index)); Invalidate(); };
             menu.Items.Add(choice);
@@ -53,8 +55,16 @@ internal sealed partial class StudioForm
         var at = Rect(h.Value.Area);
         menu.Show(this, new Point(at.Left, at.Bottom));
     }
-    private sealed class MenuPaint(Skin s) : ToolStripProfessionalRenderer
+    private sealed class MenuPaint(Skin s,Typefaces fonts,float scale) : ToolStripProfessionalRenderer
     {
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            var saved=e.Graphics.Save();
+            var c=new Canvas(e.Graphics,s,fonts,scale,null,null,null);
+            var r=e.TextRectangle;
+            c.Text(e.Text??"",R(r.Left/scale,0,(e.Item.Width-r.Left)/scale,e.Item.Height/scale),s.Ink,12);
+            e.Graphics.Restore(saved);
+        }
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
         {
             using var b = new SolidBrush(e.Item.Selected ? Mix(s.Accent, s.Panel, .72) : s.Panel);
@@ -74,6 +84,7 @@ internal sealed partial class StudioForm
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        if (podDrag) { MovePod(e.Location); return; }
         // A captured slider follows the pointer anywhere, also outside the window,
         // and its value is clamped to the track. Hover stays on the slider.
         if (held != null && At(held) is { Slide: not null } slide)
@@ -93,6 +104,7 @@ internal sealed partial class StudioForm
         base.OnMouseDown(e);
         if (e.Button != MouseButtons.Left) return;
         Focus();
+        if (PodLayout && StartPod(e.Location)) return;
         focus = null;
         var h = At(e.Location);
         if (h == null) return;
@@ -106,12 +118,23 @@ internal sealed partial class StudioForm
     protected override void OnMouseCaptureChanged(EventArgs e)
     {
         base.OnMouseCaptureChanged(e);
-        if (!Capture) { held = null; FinishSlide(); Invalidate(); }
+        if (!Capture) { podDrag=false; held = null; FinishSlide(); Invalidate(); }
     }
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
         if (e.Button != MouseButtons.Left) return;
+        if (podDrag)
+        {
+            MovePod(e.Location);
+            var key=held;
+            bool click=!podTurned && key!=null && key==At(e.Location)?.Key;
+            podDrag=false;
+            Capture=false;
+            if(click) Run(At(key));
+            Invalidate();
+            return;
+        }
         var target = At(e.Location);
         bool match = held == target?.Key;
         var slider = held != null && At(held) is { Slide: not null } s ? s : (Hotspot?)null;
@@ -137,6 +160,18 @@ internal sealed partial class StudioForm
         base.OnMouseWheel(e);
         string? key = At(e.Location)?.Key;
         if ((ModifierKeys & Keys.Control) != 0) StepScale(Math.Sign(e.Delta));
+        else if(Browsing && Rect(deck).Contains(e.Location))
+        {
+            PodIndex();
+            PodScroll(-Math.Sign(e.Delta));
+        }
+        else if(Classic && flow && Rect(R(work.X,work.Y,work.Width,ShelfHeight)).Contains(e.Location))
+            SelectAlbum(CurrentAlbum()-Math.Sign(e.Delta));
+        else if(key?.StartsWith("lyric.")==true && lyrics is {Timed:false})
+        {
+            lyricScroll=Math.Clamp(lyricScroll-Math.Sign(e.Delta),0,lyrics.Lines.Count-1);
+            Invalidate();
+        }
         else if (key != null && key.StartsWith("volume")) AdjustVolume(Math.Sign(e.Delta));
         else if (key != null && key.StartsWith("seek")) Try(() => TransportKey(e.Delta > 0 ? Transport.Ahead10 : Transport.Back10));
         else if (Rect(deck).Contains(e.Location)) AdjustVolume(Math.Sign(e.Delta));
@@ -149,6 +184,8 @@ internal sealed partial class StudioForm
     }
     protected override bool ProcessCmdKey(ref Message msg, Keys key)
     {
+        if(key==(Keys.Control|Keys.Y)) { ToggleWords(); return true; }
+        if(key==(Keys.Control|Keys.Shift|Keys.Y)) { ToggleDesktop(); return true; }
         if (key == (Keys.Control | Keys.M)) { Mini(); return true; }
         if (key is (Keys.Control | Keys.Oemplus) or (Keys.Control | Keys.Add) or (Keys.Control | Keys.Shift | Keys.Oemplus))
         { Try(() => StepScale(1)); return true; }
@@ -214,6 +251,7 @@ internal sealed partial class StudioForm
     {
         const int wmHitTest = 0x84, client = 1, caption = 2;
         base.WndProc(ref m);
+        if (m.Msg == 0x219 && prefs != null) DevicesChanged();   // WM_DEVICECHANGE
         if (m.Msg != wmHitTest || m.Result != client || prefs == null) return;
         var p = PointToClient(new Point(unchecked((short)m.LParam.ToInt64()), unchecked((short)(m.LParam.ToInt64() >> 16))));
         if (!mini && WindowState == FormWindowState.Normal)

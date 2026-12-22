@@ -229,7 +229,7 @@ def desktop_inventory(outputs, digests):
         ("Desktop.md", VAULT / "Desktop.md"),
         ("Media.ko.txt", ROOT / "scripts/media-guide.ko.txt"),
         *((f"images/{name}.png", VAULT / f"images/{name}.png") for name in
-          ("pc-themes", "pc-mini", "pc-player", "pc-library", "pc-search", "pc-link", "pc-usb",
+          ("pc-itunes", "pc-ipod", "pc-ipod-songs", "pc-amp98", "pc-diner", "pc-themes", "pc-themes-sharp", "pc-mini", "pc-player", "pc-library", "pc-search", "pc-link", "pc-usb", "pc-lyrics", "pc-level",
            "wifi-menu", "wifi-panel", "usb-start")),
         *(("licenses/" + name, pc / name) for name in PC_NOTICES),
         ("PC/Install-Converter.cmd", ROOT / "scripts/Install-Converter.cmd"),
@@ -238,6 +238,9 @@ def desktop_inventory(outputs, digests):
         ("PC/Converter/prepare_documents.py", ROOT / "scripts/prepare_documents.py"),
     ]:
         add_text(entries, dest, path, outputs if path.is_relative_to(outputs) else ROOT)
+    for link in re.findall(r"\]\(([^)#\s]+)", (VAULT / "Desktop.md").read_text("utf8")):
+        if "://" not in link and link not in entries:
+            raise SystemExit(f"Desktop.md links to a file outside the package: {link}")
     return entries
 
 

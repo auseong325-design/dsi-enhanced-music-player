@@ -1,4 +1,4 @@
-> **0.54.0-alpha.2 · 개발 중인 알파판 / Alpha build**
+> **0.54.0-alpha.7 · 개발 중인 알파판 / Alpha build**
 > Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.
 >
 > 본체 소스와 수정 내역은 같은 릴리스의 `Source.zip`에 있습니다.
@@ -6,9 +6,9 @@
 
 # DSi Music · 제작에 도움을 준 프로젝트와 사람들
 
-음악을 고르는 두 화면부터 Windows의 미니 플레이어까지, DSi Music은 17개 테마의 그림과 효과음을 두 기기에서 함께 씁니다. 그 작업의 바탕이 된 홈브루 도구, 코덱, 글꼴과 장치 연구를 나눠 주신 분들께 감사드립니다.
+음악을 고르는 두 화면부터 Windows의 미니 플레이어까지, DSi Music은 22개 테마의 그림과 효과음을 두 기기에서 함께 씁니다. 그 작업의 바탕이 된 홈브루 도구, 코덱, 글꼴과 장치 연구를 나눠 주신 분들께 감사드립니다.
 
-DSi Music uses the same original artwork and sound cues for its 17 skins on the handheld and the Windows companion. Thanks to the authors and maintainers who made the homebrew tools, decoders, typefaces and hardware documentation available.
+DSi Music uses the same original artwork and sound cues for its 22 skins on the handheld and the Windows companion. Thanks to the authors and maintainers who made the homebrew tools, decoders, typefaces and hardware documentation available.
 
 DS Music 경량판은 별도 DS 실행 파일입니다. BlocksDS, libnds와 FatFs, Rust 재생 목록, Helix MP3, dr_flac, Galmuri와 Noto 기반 12픽셀 글꼴을 함께 사용합니다. 네 가지 내장 색상과 정지 아이콘은 DS용으로 그렸습니다.
 
@@ -21,7 +21,7 @@ DS Music for original DS hardware ships as a separate executable. It uses Blocks
 | 본체 빌드와 런타임 / SDK | [BlocksDS](https://blocksds.skylyrac.net/) and [Wonderful](https://wonderful.asie.pl/) toolchains, libnds, libteak, FatFs, picolibc, GCC and the Rust project. The player uses Rust core, miniz_oxide and adler2. |
 | 카트리지 / Cartridge | The [LNH team’s DSpico USB examples](https://github.com/LNH-team/dspico-usb-examples/tree/651084bb756136e8740cef1ad73340005fd8d09c) document the cartridge commands and event format. DSi Music implements its own audio endpoints and playback controls. |
 | 무선 / Wi-Fi | [DSWiFi](https://github.com/blocksds/dswifi), [lwIP](https://savannah.nongnu.org/projects/lwip/) and [Mbed TLS](https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-3.6.8). |
-| 글꼴 / Fonts | [Galmuri](https://github.com/quiple/galmuri) by Lee Minseo and [Noto Sans CJK KR](https://github.com/notofonts/noto-cjk) by Adobe and the Noto CJK contributors. The adapted DSi Music Screen 12 and 16 tables retain the SIL Open Font License 1.1. |
+| 글꼴 / Fonts | [Galmuri](https://github.com/quiple/galmuri) by Lee Minseo and [Noto Sans CJK KR](https://github.com/notofonts/noto-cjk) by Adobe and the Noto CJK contributors. The adapted DSi Music Screen 12 and 16 tables, used on the handheld and in the Windows app, retain the SIL Open Font License 1.1. |
 | 가상 본체 시험 / Emulator testing | The [melonDS](https://github.com/melonDS-emu/melonDS) project and contributors. The emulator is a test dependency. The packages contain no system firmware, keys or NAND images. |
 
 ## 소리와 화면 · Audio, images and video

@@ -1,13 +1,15 @@
 """2000s pocket-player pack. This module runs at build time only."""
 
-from . import era, handset
+from . import era, handset, west
 from .covers import STAR, bubble, cover
 from .keys import STYLES, glyph, key, play, skip, tab
 from .paint import alpha, blend, pixels
 
 
 def wallpaper(c, t, player):
-    if t.phone:
+    if t.western:
+        return west.wallpaper(c, t, player)
+    elif t.phone:
         return handset.wallpaper(c, t, player)
     if t.early:
         return era.wallpaper(c, t, player)
@@ -83,7 +85,9 @@ def wallpaper(c, t, player):
 
 
 def panel(c, t, x, y, w, h, *, art=False):
-    if t.phone:
+    if t.western:
+        return west.panel(c, t, x, y, w, h, art)
+    elif t.phone:
         return handset.panel(c, t, x, y, w, h, art)
     if t.early:
         return era.panel(c, t, x, y, w, h, art)
@@ -107,7 +111,9 @@ def panel(c, t, x, y, w, h, *, art=False):
 
 
 def groove(c, t, x, y, w, h):
-    if t.phone:
+    if t.western:
+        return west.groove(c, t, x, y, w, h)
+    elif t.phone:
         return handset.groove(c, t, x, y, w, h)
     if t.early:
         return era.groove(c, t, x, y, w, h)
@@ -119,7 +125,7 @@ def groove(c, t, x, y, w, h):
             c.box(x + i, y, 1, h, t.edge)
 
 
-def chrome(t, part, down=False):
+def chrome_canvas(t, part, down=False, controls=True):
     c = t.sheet(256, 192, t.bg)
     wallpaper(c, t, part == "bot_play")
     if part.startswith("top"):
@@ -132,7 +138,9 @@ def chrome(t, part, down=False):
             panel(c, t, 5, 21, 102, 102, art=True)
             panel(c, t, 110, 21, 142, 100)
             # Keep the first 80 px clear for wrapped titles and ID3.
-            if t.phone:
+            if t.western:
+                west.trim(c, t)
+            elif t.phone:
                 handset.trim(c, t)
             elif t.early:
                 era.trim(c, t)
@@ -160,14 +168,18 @@ def chrome(t, part, down=False):
         else:
             panel(c, t, 6, 40, 244, 148)
             c.box(8, 35, 240, 1, t.line)
-        return c.finish()
+        return c
     c.box(0, 0, 256, 22, t.edge)
     for x in range(0, 256, 64):
         tab(c, t, x, False)
     if part == "bot_play":
+        if t.id == "ipod":
+            return c
         if t.id == "matrix":
             panel(c, t, 3, 22, 250, 51)
         groove(c, t, 12, 44, 232, 8)
+        if not controls:
+            return c
         play(c, t, down)
         skip(c, t, 44, -1, down)
         skip(c, t, 212, 1, down)
@@ -195,7 +207,18 @@ def chrome(t, part, down=False):
                 groove(c, t, x - 3, 71, 6, 94)
         else:
             raise ValueError(part)
-    return c.finish()
+    return c
+
+
+def chrome(t, part, down=False):
+    return chrome_canvas(t, part, down).finish()
+
+
+def sleeve(t, kind, side):
+    return (west.cover(t, kind == "folder", side) if t.western else
+            handset.cover(t, kind == "folder", side) if t.phone else
+            era.cover(t, kind == "folder", side) if t.early else
+            cover(t.id, kind == "folder", side))
 
 
 def pack(t, pak, buttons, save_chrome):
@@ -221,7 +244,9 @@ def pack(t, pak, buttons, save_chrome):
         add(name, glyph(t, name == "icon_pause"), 116, 94)
     for name, w, h in (("prog_fill", 240, 6), ("seek_fill", 232, 8)):
         c = t.sheet(w, h)
-        if t.phone:
+        if t.western:
+            west.progress(c, t, w, h)
+        elif t.phone:
             handset.progress(c, t, w, h)
         elif t.early:
             era.progress(c, t, w, h)
@@ -235,7 +260,9 @@ def pack(t, pak, buttons, save_chrome):
         add(name, c)
     c = t.sheet(13, 18)
     handle = "ff6f14" if t.id == "matrix" else t.play
-    if t.phone:
+    if t.western:
+        west.handle(c, t)
+    elif t.phone:
         handset.handle(c, t)
     elif t.early:
         era.handle(c, t)
@@ -260,9 +287,7 @@ def pack(t, pak, buttons, save_chrome):
     add("art_gloss", c, 8, 24)
     for name, side in (("art", 96), ("cover", 64)):
         for kind in ("note", "folder"):
-            img = (handset.cover(t, kind == "folder", side) if t.phone else
-                   era.cover(t, kind == "folder", side) if t.early else
-                   cover(t.id, kind == "folder", side))
+            img = sleeve(t, kind, side)
             pak.add(f"{name}_{kind}", 0, 0, pixels(img), keep_alpha=False)
     for h in (14, 20):
         c = t.sheet(246, h, t.active)

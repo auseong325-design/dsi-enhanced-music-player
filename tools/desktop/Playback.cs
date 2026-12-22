@@ -9,8 +9,16 @@ internal sealed partial class StudioForm
     private MediaPlayer? player;
     private string? currentSong;
     private Bitmap? albumArt;
+    private FileTags.Picture? coverPart;
     private CancellationTokenSource? coverRequest;
     private string localTitle = "", localArtist = "", localAlbum = "";
+    private SongLyrics? lyrics;                 // of currentSong, null while loading or without any
+    private CancellationTokenSource? lyricRequest;
+    private SongSpectrum? songMeter;
+    private LiveSpectrum? usbMeter;
+    // Samples behind what is audible now. A DSi on Wi-Fi sends none.
+    private IMeter? ActiveMeter => source switch { Source.Local => songMeter, Source.Usb => usbMeter, _ => null };
+    private double PlayTime => source == Source.Local ? player?.Position.TotalSeconds ?? 0 : 0;
     private bool playing, loading, muted, shuffle;
     private int repeat;
     private TimeSpan length => player != null && player.NaturalDuration.HasTimeSpan ?
@@ -27,21 +35,42 @@ internal sealed partial class StudioForm
         coverRequest = null;
         albumArt?.Dispose();
         albumArt = null;
+        coverPart = null;
     }
 
     private async void LoadCover(string path, FileTags.Picture? picture)
     {
         ClearCover();
+        coverPart = picture;
+        bool sharp = !prefs.Blur;
         using var request = coverRequest = new CancellationTokenSource();
         try
         {
-            var art = await Task.Run(() => AlbumCover.Load(path, picture, request.Token), request.Token);
+            var art = await Task.Run(() => AlbumCover.Load(path, picture, request.Token, sharp), request.Token);
             if (request != coverRequest || closing || IsDisposed || currentSong != path) { art?.Dispose(); return; }
             albumArt = art;
-            if (art != null) Invalidate(Rect(Canvas.In(deck, -1)));
+            if (Classic) Invalidate();
+            else if (art != null) Invalidate(Rect(Canvas.In(deck, -1)));
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         finally { if (request == coverRequest) coverRequest = null; }
+    }
+
+    private async void LoadLyrics(string path)
+    {
+        lyricRequest?.Cancel();
+        lyrics = null;
+        lyricScroll=0; ready=false;
+        using var request = lyricRequest = new CancellationTokenSource();
+        try
+        {
+            var found = await Task.Run(() => SongLyrics.Load(path, request.Token), request.Token);
+            if (request != lyricRequest || closing || IsDisposed || currentSong != path) return;
+            lyrics = found;
+            Invalidate();
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        finally { if (request == lyricRequest) lyricRequest = null; }
     }
 
     private void PlayLocal(string path)
@@ -59,14 +88,17 @@ internal sealed partial class StudioForm
         loading = true;
         playing = false;
         LoadCover(path, FileTags.Read(path, ref localTitle, ref localArtist, ref localAlbum));
-        next.Volume = prefs.Volume / 100.0;
+        LoadLyrics(path);
+        songMeter?.Dispose();
+        songMeter = new SongSpectrum(path);
+        next.Volume = LocalGain;
         next.IsMuted = muted || testing;
         next.MediaOpened += (_, _) =>
         {
             if (closing || next != player) return;
             loading = false;
             if (!next.HasAudio) PlaybackFailed();
-            else if (source == Source.Local && !USB) { next.Play(); playing = true; }
+            else if (source == Source.Local && !USB) { next.Play(); playing = true; SongStarted(); }
             fileList.Invalidate(); Invalidate();
         };
         next.MediaEnded += (_, _) =>
@@ -88,6 +120,9 @@ internal sealed partial class StudioForm
         var old = player;
         player = null;
         currentSong = null;
+        lyrics = null;
+        songMeter?.Dispose();
+        songMeter = null;
         ClearCover();
         old?.Close();
         Notify(T("PC에서 이 곡을 열 수 없습니다. 음악 파일과 Windows 코덱을 확인하세요.",
@@ -132,7 +167,11 @@ internal sealed partial class StudioForm
     {
         if (next == Source.Wifi && !remote.Connected) { DevicePage(false); return; }
         if (next == Source.Usb && !USB) { DevicePage(true); return; }
-        if (source != next && next != Source.Local) PauseLocal();
+        if (source != next && next != Source.Local)
+        {
+            podPage=PodPage.Playing;
+            PauseLocal();
+        }
         if (next == Source.Local && USB) StopUsb();
         source = next;
         if (next == Source.Usb) DevicePage(true);
@@ -186,7 +225,7 @@ internal sealed partial class StudioForm
             case Transport.Quieter:
                 prefs.Volume = Math.Clamp(prefs.Volume + (key == Transport.Louder ? 5 : -5), 0, 100);
                 muted = false;
-                if (player != null) { player.IsMuted = testing; player.Volume = prefs.Volume / 100.0; }
+                if (player != null) { player.IsMuted = testing; player.Volume = LocalGain; }
                 break;
         }
         Invalidate();

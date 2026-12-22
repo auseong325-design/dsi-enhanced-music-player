@@ -19,6 +19,7 @@
 #include "config.h"
 #include "decoder.h"
 #include "eq.h"
+#include "tone.h"
 #include "effects.h"
 #include "readcheck.h"
 #include "diagnostics.h"
@@ -86,6 +87,7 @@ static int queue_cursor, queue_top;
 static bool queue_edit;
 static menu_item_t menu_items[8];
 static int menu_count, menu_cursor, notice_time;
+static bool pod_home;
 static char notice_text[96];
 static void notice(const char *s)
 {
@@ -105,11 +107,13 @@ static void notice(const char *s)
 static bool eq_on, eq_page, eq_avail = true;
 static int eq_preset, eq_sel;
 static int8_t eq_custom[EQ_BANDS];
+static unsigned tone;
 
 // Persistence (config.c): what was last written, to save only on change.
 static config_t saved;
 static bool settings_dirty;
 static int save_timer, retry_delay;
+static bool power_changed;
 static bool economy, save_failed, collection_failed;
 static preferences_t prefs = { .effects = FX_IDLE, .top_cycle = ALL_VIEWS };
 static int settings_page, saver;
@@ -228,6 +232,7 @@ static void set_screens(bool on)
     // LCD controller keeps running: it drives the VBlank IRQ the main loop
     // waits on. Everything is repainted after power-up.
     saver = SAVER_OFF;
+    power_changed = true;
     if (on)
     {
         powerOn(POWER_2D_A | POWER_2D_B);
@@ -250,6 +255,7 @@ static void enter_saver(int style)
     // Keep the LCD controller/VBlank and the top bitmap running. The
     // lower screen never receives a draw job until the wake event.
     effects_stop();
+    power_changed = true;
     powerOff(PM_BACKLIGHT_BOTTOM);
     powerOff(POWER_2D_A);    // lcdMainOnBottom(), sub engine drives the top
     saver = style;
@@ -305,6 +311,8 @@ void app_restore(void)
     eq_preset = c->eq_preset;
     memcpy(eq_custom, c->eq_custom, sizeof(eq_custom));
     eq_apply();
+    tone = c->tone;
+    player_set_tone(tone);
 
     if (session_restore(c))
     {
@@ -377,6 +385,7 @@ void app_save(bool force)
     c.eq_on = eq_on;
     c.eq_preset = eq_preset;
     memcpy(c.eq_custom, eq_custom, sizeof(c.eq_custom));
+    c.tone = tone;
     if (np.valid)
     {
         snprintf(c.path, sizeof(c.path), "%s", np.path);
@@ -673,8 +682,8 @@ static void menu_open(void)
         menu_add(TX("다음 곡으로","Play next"), ACT_QUEUE_ADD, 1);
         menu_add(TX("즐겨찾기 전환","Toggle favorite"), ACT_FAVORITE, 0);
         menu_add(TX("초성 검색","Search tracks"), ACT_SEARCH, 0);
-        menu_add(catalog_busy() ? TX("찾기 중단","Stop scan") : TX("현재 폴더 찾기","Scan folder"), ACT_SCAN, 1);
-        menu_add(catalog_busy() ? TX("찾기 중단","Stop scan") : TX("전체 다시 찾기","Rescan all"), ACT_SCAN, 0);
+        menu_add(library_scanning() ? TX("찾기 중단","Stop scan") : TX("현재 폴더 찾기","Scan folder"), ACT_SCAN, 1);
+        menu_add(library_scanning() ? TX("찾기 중단","Stop scan") : TX("전체 다시 찾기","Rescan all"), ACT_SCAN, 0);
         return;
     }
     if (mode == MODE_BROWSER)
@@ -818,6 +827,8 @@ int app_wifi_volume(void) { return vol_db; }
 
 void app_wifi_refresh(void)
 {
+    library_changed();
+    if (mode == MODE_LIBRARY) library_sync();
     // browser_open replaces the listing only on success.
     if (*br.cwd)
     {
@@ -882,10 +893,12 @@ void app_do(action_t act, int32_t arg)
         break;
     case ACT_LIBRARY:
         mode = MODE_LIBRARY;
+        library_sync();
         if (arg) library_home();
         break;
     case ACT_LIBRARY_HOME:
         mode = MODE_LIBRARY;
+        library_sync();
         library_home();
         break;
     case ACT_LIBRARY_BACK:
@@ -921,21 +934,20 @@ void app_do(action_t act, int32_t arg)
         library_caret(arg);
         break;
     case ACT_SCAN:
-        if (catalog_busy())
-        {
-            catalog_cancel();
-            notice(TX("찾기 중단 · 기존 목록 유지","Scan stopped. Library kept."));
-        }
-        else if (catalog_start(arg ? br.cwd : ""))
+        if (!library_scan(arg ? br.cwd : "")) notice(TX("찾기를 시작할 수 없어요","Cannot start scan."));
+        else if (!catalog_busy())
+            notice(catalog_count() ? TX("찾기 중단 · 기존 목록 유지","Scan stopped. Library kept.") :
+                                     TX("찾기 중단","Scan stopped"));
+        else
         {
             mode = MODE_LIBRARY;
             library_home();
             notice(arg && *br.cwd ? TX("현재 폴더와 하위 폴더 찾기","Scanning folder and subfolders") : TX("저장 장치에서 음악 찾기","Scanning storage for music"));
         }
-        else notice(TX("찾기를 시작할 수 없어요","Cannot start scan."));
         break;
     case ACT_SEARCH:
         mode = MODE_LIBRARY;
+        library_sync();
         library_search();
         break;
     case ACT_FAVORITE:
@@ -944,17 +956,36 @@ void app_do(action_t act, int32_t arg)
 #ifdef MUSIC_WIFI
     case ACT_WIFI:
         menu_count=0;
-        if (catalog_busy() || (player_index_status()>=0 && player_index_status()<SEEK_SCAN_DONE))
+        if (!library_pause() || (player_index_status()>=0 && player_index_status()<SEEK_SCAN_DONE))
             notice(TX("검색이나 탐색 준비를 먼저 마쳐 주세요","Finish scanning or indexing first"));
         else pc_open();
         break;
 #endif
+    case ACT_POD_HOME:
+        mode = MODE_PLAYER;
+        queue_edit = false;
+        menu_count = notice_time = 0;
+        pod_home = true;
+        menu_add(TX("음악","Music"), ACT_LIBRARY_HOME, 0);
+        menu_add(TX("재생 대기열","Up Next"), ACT_SHOW_QUEUE, 0);
+        menu_add(TX("폴더","Folders"), ACT_SHOW_LIST, 0);
+        menu_add(TX("검색","Search"), ACT_SEARCH, 0);
+        menu_add(TX("설정","Settings"), ACT_SHOW_SETTINGS, 1);
+        menu_add(TX("지금 재생 중","Now Playing"), ACT_SHOW_PLAYER, 0);
+        menu_cursor = arg >= 0 && arg < menu_count ? arg : 0;
+        break;
     case ACT_MENU:
+        pod_home = false;
         if (arg && !menu_count) menu_open();
         else menu_count = 0;
         break;
     case ACT_MENU_MOVE:
-        if (menu_count) menu_cursor = (menu_cursor + menu_count + arg) % menu_count;
+        if (menu_count)
+        {
+            int next = menu_cursor + arg;
+            menu_cursor = pod_home ? (next < 0 ? 0 : next >= menu_count ? menu_count-1 : next)
+                                   : (next % menu_count + menu_count) % menu_count;
+        }
         break;
     case ACT_MENU_GO:
     {
@@ -1161,6 +1192,13 @@ void app_do(action_t act, int32_t arg)
     case ACT_SAVER:
         if ((unsigned)arg < SAVER_COUNT) prefs.saver = arg;
         settings_dirty = true;
+        // X on the saver itself: it goes away for good, not just for now.
+        if (saver && !prefs.saver)
+        {
+            app_do(ACT_WAKE, 0);
+            app_activity();
+            notice(TX("화면 보호기를 껐어요 · 설정에서 다시 켜기","Saver is off. Turn it on in Settings."));
+        }
         break;
     case ACT_SAVER_PREVIEW:
         enter_saver(prefs.saver ? prefs.saver : SAVER_CLOCK);
@@ -1305,6 +1343,13 @@ void app_do(action_t act, int32_t arg)
         if (!queue_edit || player_move(queue_cursor, to)) queue_cursor = to;
         break;
     }
+    case ACT_POD_PLAY:
+        if (!queue_edit && queue_cursor >= 0 && queue_cursor < player_queue_len())
+        {
+            player_play_queue(queue_cursor);
+            mode = MODE_PLAYER;
+        }
+        break;
     case ACT_QUEUE_PLAY:
         if (queue_edit)
         {
@@ -1421,6 +1466,11 @@ void app_do(action_t act, int32_t arg)
     case ACT_EQ_NUDGE:
         eq_set_band(eq_sel, eq_gains()[eq_sel] + arg);
         break;
+    case ACT_TONE_STEP:
+        settings_dirty = true;
+        tone = (tone + TONE_COUNT + arg) % TONE_COUNT;
+        player_set_tone(tone);
+        break;
     case ACT_WAKE:
         if (!screens_on || saver)
         {
@@ -1484,6 +1534,10 @@ void app_stats(uint32_t span, uint32_t ui_ticks)
         collection_observe(&audible);
     }
     if (history_delay < 15) history_delay++;
+    // The ARM7 switches the lights and drives the cartridge. Give it one job
+    // at a time: after a change of the screens the rest waits a second.
+    if (power_changed) power_changed = false;
+    else
 #ifdef MUSIC_WIFI
     if (!pc_transferring())
 #endif
@@ -1511,6 +1565,7 @@ void app_model(app_model_t *m, bool with_status)
     m->queue_edit = queue_edit;
     m->library = library_view();
     m->menu = menu_items;
+    m->pod_home = menu_count && pod_home;
     m->menu_count = menu_count;
     m->menu_cursor = menu_cursor;
     if (player_take_load_failure())
@@ -1613,6 +1668,7 @@ void app_model(app_model_t *m, bool with_status)
     m->eq_preset = eq_preset;
     m->eq_sel = eq_sel;
     memcpy(m->eq_gain, eq_gains(), sizeof(m->eq_gain));
+    m->tone = tone;
 }
 
 void app_background(void)
@@ -1627,20 +1683,35 @@ void app_background(void)
         // Do not stack a directory read on top of this storage access.
         return;
     }
-    const catalog_phase_t previous = catalog_status()->phase;
+    const catalog_status_t *found = catalog_status();
+    const catalog_phase_t previous = found->phase;
+    const uint32_t revision = found->revision;
     uint32_t start = cpuGetTiming();
     // Give input and rendering a turn between chunks. An individual storage
     // call can still stall, so never begin optional work below the threshold.
     int steps = economy ? 1 : player_playing() ? 3 : 12;
     for (int i=0; i<steps && library_step(); i++)
         if (cpuGetTiming() - start > BUS_CLOCK / 250 || !player_background_ready()) break;
-    const catalog_phase_t phase = catalog_status()->phase;
-    if (phase != previous && !catalog_status()->resumed)
+    // An automatic check that changed nothing stays silent.
+    if (found->revision != revision && !found->resumed)
     {
-        if (phase == CAT_DONE) notice(TX("보관함 갱신 완료","Library updated"));
-        if (phase == CAT_ERROR) notice(TX("찾기 실패 · 기존 목록 유지","Scan failed. Library kept."));
-        if (phase == CAT_VOLATILE) notice(TX("찾기 완료 · 색인 저장 실패","Scan done. Cannot save index."));
+        char note[96];
+        if (found->phase == CAT_VOLATILE) notice(TX("찾기 완료 · 색인 저장 실패","Scan done. Cannot save index."));
+        else if (found->partial)
+        {
+            snprintf(note, sizeof(note), TX("공간이 모자라 %u곡까지 담았어요","Library full at %u tracks."), found->found);
+            notice(note);
+        }
+        else if (found->unread && !found->quiet)
+        {
+            snprintf(note, sizeof(note), TX("찾기 완료 · 못 읽은 폴더 %u개","Scan done. Folders not read: %u"), found->unread);
+            notice(note);
+        }
+        else notice(TX("보관함 갱신 완료","Library updated"));
     }
+    else if (found->phase == CAT_ERROR && previous != CAT_ERROR)
+        notice(catalog_count() ? TX("찾기 실패 · 기존 목록 유지","Scan failed. Library kept.") :
+                                 TX("찾기 실패 · 카드를 확인해 주세요","Scan failed. Check the card."));
 }
 
 bool app_exit_requested(void)

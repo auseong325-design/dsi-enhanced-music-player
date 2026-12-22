@@ -32,6 +32,7 @@ static void draw_saver(const app_model_t *m)
     uint16_t dim = blend(bg, fg, 26);
     uint32_t key = hi(hi(50, track), tm ? tm->tm_hour*60 + tm->tm_min : -1);
     key = hi(hi(hi(hi(key, phase), m->locked), np->state), tm ? tm->tm_yday : -1);
+    key = hi(key, m->prefs.saver);
     if (track) key = hi(hi(key, np->index), np->count);
     key = hs(hs(key, name), np->info.tags.artist);
     char buf[80];
@@ -67,6 +68,7 @@ static void draw_saver(const app_model_t *m)
         }
         text_center(TOP, FONT_12, 12+x, 154+y, 232, m->locked ?
                     TX("잠김 · 화면을 터치하세요","Locked  ·  Tap to wake") :
+                    m->prefs.saver ? TX("터치 돌아가기  ·  X 보호기 끄기","Tap Return  ·  X Turn saver off") :
                     TX("터치하면 돌아갑니다","Tap to return"), blend(bg, fg, 173));
     }
     if (track && changed(TOP, 1, hi(hi(0, np->pos_ms/1000), np->len_ms)))

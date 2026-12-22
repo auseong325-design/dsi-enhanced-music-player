@@ -13,6 +13,7 @@ static uint16_t *matches;
 static unsigned match_cap;
 static int search_at, home_row;
 static unsigned seen_catalog, seen_collection;
+static enum { SYNC_DUE, SYNC_WANTED, SYNC_DONE } sync;
 // The library as it was before a playlist name was typed over it, and the
 // letter page the symbol page returns to.
 static library_view_t parked;
@@ -90,6 +91,7 @@ void library_init(void)
     parked = (library_view_t){0};
     letters = KBD_KO;
     home_row = 0;
+    sync = SYNC_DUE;
     seen_catalog = catalog_status()->revision;
     seen_collection = collection_revision();
     library_home();
@@ -103,6 +105,44 @@ void library_free(void)
     match_cap = 0;
     collection_free();
     catalog_free();
+}
+
+void library_sync(void)
+{
+    if (sync == SYNC_DUE) sync = SYNC_WANTED;
+}
+
+void library_changed(void)
+{
+    if (sync == SYNC_DONE && !catalog_busy()) sync = SYNC_DUE;
+}
+
+bool library_pause(void)
+{
+    if (!catalog_busy()) return true;
+    if (!catalog_status()->automatic) return false;
+    catalog_cancel();
+    sync = SYNC_WANTED;
+    return true;
+}
+
+bool library_scanning(void)
+{
+    // Neither the check behind a usable list nor loading the saved one.
+    return catalog_busy() && !catalog_status()->quiet && !catalog_status()->resumed;
+}
+
+bool library_scan(const char *root)
+{
+    bool stop = library_scanning();
+    sync = SYNC_DONE;
+    catalog_cancel();
+    return stop || catalog_start(root);
+}
+
+bool library_filling(void)
+{
+    return !catalog_count() && (catalog_busy() || sync == SYNC_WANTED);
 }
 
 const library_view_t *library_view(void) { return &view; }
@@ -149,7 +189,7 @@ const char *library_row(int pos, int *count)
     if (view.page == LIB_HOME)
     {
         *count = home_count(pos);
-        return pos == 7 && catalog_busy() ? TX("찾기 중단","Stop scan") : home[language_en][pos];
+        return pos == 7 && library_scanning() ? TX("찾기 중단","Stop scan") : home[language_en][pos];
     }
     if (view.page == LIB_GROUPS)
     {
@@ -399,6 +439,9 @@ library_result_t library_select(int pos)
         return library_type(view.key);
     }
     if (pos < 0) pos = view.cursor;
+    // Nothing was ever indexed, so an empty page offers to look for music.
+    if (!view.count && !catalog_count() && view.page != LIB_LISTS && view.page != LIB_STARS && view.page != LIB_RECENT)
+        return library_filling() ? LIB_OK : LIB_SCAN;
     if (pos < 0 || pos >= view.count) return LIB_ERROR;
     view.cursor = pos;
     if (view.page == LIB_HOME)
@@ -435,8 +478,14 @@ bool library_back(void)
 bool library_step(void)
 {
     if (catalog_busy()) catalog_step();
+    else if (sync == SYNC_WANTED)
+    {
+        sync = SYNC_DONE;
+        catalog_refresh();
+    }
     // A name is being typed: the parked search catches up afterwards.
-    if (view.naming) return catalog_busy();
+    const bool more = catalog_busy() || sync == SYNC_WANTED;
+    if (view.naming) return more;
     if (seen_catalog != catalog_status()->revision)
     {
         seen_catalog = catalog_status()->revision;
@@ -444,7 +493,9 @@ bool library_step(void)
         {
             if (!start_query()) library_home();
         }
-        else if (view.page != LIB_RECENT && view.page != LIB_STARS && view.page != LIB_LISTS) library_home();
+        // The rows moved under an open group. The other pages stay put.
+        else if (view.page == LIB_ALBUM) change(LIB_GROUPS,view.group);
+        else library_refresh();
     }
     if (seen_collection != collection_revision())
     {
@@ -462,5 +513,5 @@ bool library_step(void)
         view.searching = search_at < n;
         library_refresh();
     }
-    return catalog_busy() || view.searching;
+    return more || view.searching;
 }

@@ -32,6 +32,44 @@ internal sealed partial class StudioForm
             AllowDrop = true;
             SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
         }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern nint GetWindowDC(nint handle);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern int ReleaseDC(nint handle,nint dc);
+
+        // Retain the native scrollbar hit testing, keyboard and accessibility.
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if(m.Msg is not (0x85 or 0xf or 0x115 or 0x20a) || !IsHandleCreated ||
+                Parent is not StudioForm desk || Width<=ClientSize.Width || Items.Count==0) return;
+            int side=Width-ClientSize.Width;
+            if(Height<=3*side) return;
+            nint dc=GetWindowDC(Handle);
+            if(dc==0) return;
+            try
+            {
+                using var g=Graphics.FromHdc(dc);
+                var c=new Canvas(g,desk.skin,desk.fonts,1,null,null,null);
+                float rail=Height-2*side;
+                int rows=Math.Max(1,ClientSize.Height/ItemHeight);
+                float thumb=Math.Clamp(rail*rows/Items.Count,side,rail);
+                float y=side+(rail-thumb)*Math.Clamp((float)TopIndex/Math.Max(1,Items.Count-rows),0,1);
+                int x=ClientSize.Width;
+                c.Fill(R(x,0,side,Height),Mix(desk.skin.Panel,desk.skin.Edge,.3));
+                c.Sprite("seg32_off",R(x,0,side,side));
+                c.Sprite("seg32_off",R(x,Height-side,side,side));
+                for(int i=0;i<4;i++)
+                {
+                    c.Fill(R(x+side/2-i,side/2-2+i,1+2*i,1),desk.skin.Button);
+                    c.Fill(R(x+side/2-i,Height-side/2+2-i,1+2*i,1),desk.skin.Button);
+                }
+                c.Sprite("seg32_on",R(x,y,side,thumb));
+                for(int i=-1;i<=1;i++) c.Fill(R(x+side*.25f,y+thumb/2+i*2,side*.5f,1),desk.skin.Pressed);
+            }
+            finally { ReleaseDC(Handle,dc); }
+        }
     }
     private static string SizeText(long bytes) => bytes switch
     {
@@ -47,7 +85,7 @@ internal sealed partial class StudioForm
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Music", "DSi Media");
     private bool Idle => !remote.Busy && !remote.Listing && remote.Pending == 0;
     private bool FilesShown => !mini && page is Sheet.Music or Sheet.Send or Sheet.Receive or Sheet.Convert;
-    private RectangleF Table => R(Body.X + 14, Body.Y + 99, Body.Width - 28, Body.Height - (page == Sheet.Convert ? 246 : 207));
+    private RectangleF Table => Classic ? ClassicTable : R(Body.X + 14, Body.Y + 99, Body.Width - 28, Body.Height - (page == Sheet.Convert ? 246 : 207));
 
     private void InitFiles()
     {
@@ -89,7 +127,7 @@ internal sealed partial class StudioForm
     {
         if (!FilesShown || Table.Height < 5) return;
         fileList.Bounds = Rect(In(Table, 2));
-        fileList.ItemHeight = Math.Max(21, (int)Math.Round(zoom * 31));
+        fileList.ItemHeight = Math.Max(16, (int)Math.Round(zoom * (Classic ? 20 : 31)));
     }
     // Small, skin-tinted media icons, on the same grid as the two cover sprites.
     private static void DrawMediaStamp(Canvas c, string kind, float x, float y)
@@ -151,14 +189,32 @@ internal sealed partial class StudioForm
         float w = e.Bounds.Width / k, h = e.Bounds.Height / k;
         var area = R(0, 0, w, h);
         bool selected = (e.State & DrawItemState.Selected) != 0;
-        if (selected) c.Sprite("row_sel20", area);
+        if (Classic)
+        {
+            c.Fill(area, selected ? Skin.Hex("3975ca") : e.Index % 2 == 0 ? Color.White : Skin.Hex("edf3fb"));
+            var text = selected ? Color.White : skin.Ink;
+            bool playingRow = currentSong == row.Path;
+            c.Mid(playingRow ? "▶" : (e.Index + 1).ToString(), R(2,0,40,h), text, 11);
+            c.Mid("♪", R(43,0,22,h), selected ? text : skin.Accent, 13, true);
+            DrawTrack(c,row,w,h,text,text,playingRow);
+            c.Right(row.Size,R(w-92,0,82,h),text,11.5f);
+            if (fileList.Focused && (e.State & DrawItemState.Focus) != 0) c.Frame(In(area,1),A(text,92));
+            g.Restore(old);
+            return;
+        }
+        if(skin.Id=="luna") c.Fill(area,selected?Skin.Hex("316ac5"):Color.White);
+        else if(skin.Id=="classicamp") c.Fill(area,selected?Skin.Hex("9ac7f2"):Color.Black);
+        else if(selected && skin.Id is ("diner" or "ipod" or "itunes")) c.Grad(area,Mix(skin.Accent,Color.White,.18),skin.Accent);
+        else if (selected) c.Sprite("row_sel20", area);
         else c.Fill(area, e.Index % 2 == 0 ? skin.Panel : Mix(skin.Panel, skin.Background, .38));
         bool folder = row.Entry?.Directory == true;
         bool now = row.Path == currentSong && page == Sheet.Music;
         Color ink = selected ? skin.Select : now ? skin.Accent : skin.Ink;
         Color sub = selected ? skin.Select : skin.Subtle;
         c.Mid(now ? "▶" : (e.Index + 1).ToString("00"), R(2, 0, 40, h), sub, 11, true, "Tahoma");
-        if (folder || page == Sheet.Music || TransferPaths.Audio(row.Path))
+        if(Luna.For(skin) is {} xp && (folder || page==Sheet.Music || TransferPaths.Audio(row.Path)))
+            xp.Icon(c,folder?2:0,R(44,(h-18)/2,18,18));
+        else if (folder || page == Sheet.Music || TransferPaths.Audio(row.Path))
             c.Sprite(folder ? "cover_folder" : "cover_note", R(43, (h - 21) / 2, 21, 21));
         else
             DrawMediaStamp(c, TransferPaths.Classify(row.Path), 44, MathF.Round((h - 18) / 2));

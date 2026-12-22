@@ -32,7 +32,7 @@ internal sealed partial class StudioForm : Form
     private Skin skin => bank.Current;
     private string T(string ko, string en) => prefs.English ? en : ko;
     protected override bool ShowWithoutActivation => testing;
-    private int Phase => prefs.Motion && !testing ? (int)(clock.ElapsedMilliseconds / 95) : 0;
+    private int Phase => prefs.Motion && !testing ? (int)(motionTime / 95) : 0;
     private bool USB => audio != null;
     private bool Preview => skin.Id != prefs.Theme;
 
@@ -49,6 +49,8 @@ internal sealed partial class StudioForm : Form
             remote = link.View;
         }
         if (remote.LastResult.Length > 0) Notify(remote.LastResult, 10000);
+        fonts.Bank = bank;
+        bank.Blur = prefs.Blur;
         bank.Set(prefs.Theme);
         prefs.Theme = skin.Id;
         page = prefs.LastPage;
@@ -65,6 +67,16 @@ internal sealed partial class StudioForm : Form
         ClientSize = new Size(Math.Min(usable.Width, ScalePixel(Math.Clamp(prefs.Width > 0 ? prefs.Width : 1060, 880, 1920))),
                             Math.Min(usable.Height, ScalePixel(Math.Clamp(prefs.Height > 0 ? prefs.Height : 660, 555, 1200))));
         AllowDrop = true;
+        tip.OwnerDraw=true;
+        tip.Popup+=(_,e)=>e.ToolTipSize=new Size((int)Math.Ceiling((fonts.Measure(tip.GetToolTip(this)??"",12,false)+16)*zoom),(int)(24*zoom));
+        tip.Draw+=(_,e)=>
+        {
+            var c=new Canvas(e.Graphics,skin,fonts,zoom,null,null,null);
+            var box=R(0,0,e.Bounds.Width/zoom,e.Bounds.Height/zoom);
+            c.Fill(box,skin.Panel);
+            c.Frame(box,skin.Edge);
+            c.Mid(e.ToolTipText??"",box,skin.Ink,12);
+        };
         InitFiles();
         InitPlayback();
         LoadLibrary();
@@ -106,12 +118,22 @@ internal sealed partial class StudioForm : Form
     private void LayoutDesk()
     {
         if (ClientSize.Width < 10 || ClientSize.Height < 10) return;
+        if (!Classic && wanted.Length>0) ClearSleeves();
+        if (!PodLayout) { podDrag=false; podSeek=false; podPage=PodPage.Playing; }
         zoom = ChooseZoom();
         width = ClientSize.Width / zoom;
         height = ClientSize.Height / zoom;
         if (LibraryLayout)
         {
             float side = Math.Clamp(width * .174f, 150, 219);
+            if (Classic)
+            {
+                deck = R(1, 23, width - 2, 61);
+                work = R(side, 84, width - side - 1, height - 115);
+                LayoutFiles();
+                Invalidate();
+                return;
+            }
             deck = R(10, 44, width - 20, 88);
             work = R(17 + side, 140, width - 27 - side, height - 178);
             LayoutFiles();
@@ -139,7 +161,7 @@ internal sealed partial class StudioForm : Form
         if (next == Sheet.Devices && !testing) { RefreshInterfaces(); RefreshUsb(); }
         if (next == Sheet.Receive && remote.Connected && !remote.Busy && !remote.Listing && remote.Pending == 0)
             Try(() => link.Browse(remote.Folder));
-        LayoutFiles();
+        LayoutDesk();
         ShowFiles();
         Invalidate();
     }
@@ -204,7 +226,7 @@ internal sealed partial class StudioForm : Form
         }
         Cue(save ? "apply" : "move");
         RecolorList();
-        Invalidate();
+        LayoutDesk();
     }
 
     private void Cue(string action)
@@ -247,23 +269,43 @@ internal sealed partial class StudioForm : Form
         Invalidate();
     }
 
+    private long lastAmp;
     private void Tick()
     {
-        if (closing || WindowState == FormWindowState.Minimized) return;
-        long now = clock.ElapsedMilliseconds;
-        if (messageUntil > 0 && messageUntil <= now) { messageUntil = 0; Invalidate(); }
+        if(closing) return;
+        long now=clock.ElapsedMilliseconds;
+        bool moving=Moving;
+        int interval=moving || bubble?.Visible==true || deskLine?.Visible==true ? 40 : 100;
+        if(timer.Interval!=interval) timer.Interval=interval;
+        ExtrasTick(now);
+        if(WindowState==FormWindowState.Minimized) { motionAt=0; return; }
+        if(messageUntil>0 && messageUntil<=now) { messageUntil=0; Invalidate(); }
         UpdateUsb(now);
         FlushSlide();
-        if ((prefs.Motion || playing || USB) && now - lastPaint >= (prefs.Motion || USB ? 75 : 250))
+        if(previousMeter!=ActiveMeter) ready=false;
+        if(moving)
         {
-            lastPaint = now;
-            if (playing && now - lastProgress >= 240)
+            if(motionAt>0) motionTime+=Math.Min(120,now-motionAt);
+            motionAt=now;
+            Sample(ActiveMeter,PlayTime,now);
+        }
+        else motionAt=0;
+        bool easing=ShowWords && moving && lyrics is {Timed:true} song &&
+            song.Index(PlayTime) is int i && i>0 && PlayTime-song.Lines[i].At<.27;
+        if((playing || USB) && now-lastProgress>=(easing?40:240))
+        {
+            lastProgress=now;
+            Invalidate(Rect(In(deck,-1)));
+        }
+        else if(moving && now-lastPaint>=34 && !panelBox.IsEmpty && SignalChanged())
+        {
+            lastPaint=now;
+            if(skin.Id=="classicamp" && !LibraryLayout && ready && now-lastAmp>=75)
             {
-                lastProgress = now;
-                Invalidate(Rect(In(deck, -1)));
+                lastAmp=now;
+                Invalidate(Rect(In(deck,-1)));
             }
-            else if (!LibraryLayout && (prefs.Motion || (USB && source == Source.Usb))) Invalidate(Rect(In(Decoration, -1)));
-            else if (LibraryLayout && USB && source == Source.Usb) Invalidate(Rect(deck));
+            else Invalidate(Rect(panelBox));
         }
     }
 
@@ -272,11 +314,19 @@ internal sealed partial class StudioForm : Form
     {
         if (prefs == null || ClientSize.Width < 20 || ClientSize.Height < 20) return;
         var c = new Canvas(e.Graphics, skin, fonts, zoom, hover, held, focus);
-        // The animation only touches a small rectangle above the progress bar.
-        if (!LibraryLayout && hits.Count > 0 && Rect(In(Decoration, -2)).Contains(e.ClipRectangle))
+        if (Classic)
         {
-            c.Sprite("top_now", R(deck.X, deck.Y, deck.Width, deck.Width * 192 / 256));
-            Animate(c, Decoration);
+            if (hits.Count > 0 && Rect(In(deck, -2)).Contains(e.ClipRectangle)) { DrawDeck(c); return; }
+            DrawClassic(c);
+            hits = c.Hits;
+            return;
+        }
+        // The animation only touches a small rectangle above the progress bar.
+        if(hits.Count>0 && !panelBox.IsEmpty && Rect(panelBox).Contains(e.ClipRectangle))
+        {
+            if((!ready || prefs.Panel==3) && LibraryLayout) c.Sprite("bot_flow",R(deck.X+156,deck.Y+7,deck.Width-377,74),R(4,60,248,48));
+            else if(!ready || prefs.Panel==3) c.Sprite("top_now",R(deck.X,deck.Y,deck.Width,deck.Width*192/256));
+            Display(c,panelBox);
             return;
         }
         // Keep the transport refresh independent of the album shelf.
@@ -298,6 +348,7 @@ internal sealed partial class StudioForm : Form
             }
             DrawFooter(c);
         }
+        Luna.For(skin)?.Frame(c,width,height,mini?32:36);
         hits = c.Hits;
     }
 
@@ -312,8 +363,7 @@ internal sealed partial class StudioForm : Form
             return;
         }
         if (!testing && e.CloseReason == CloseReason.UserClosing && (remote.Busy || remote.Pending > 0) &&
-            MessageBox.Show(this, T("파일 전송을 중단하고 닫을까요?", "Stop transfers and close?"), Text,
-                MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            !ShowNotice(T("파일 전송을 중단하고 닫을까요?", "Stop transfers and close?"),true))
         { e.Cancel = true; return; }
         closing = true;
         FinishSlide();
@@ -335,10 +385,15 @@ internal sealed partial class StudioForm : Form
             AppDomain.CurrentDomain.ProcessExit -= OnExit;
             link.Changed -= RemoteChanged;
             timer.Dispose();
+            ClearSleeves();
+            deskLine?.Dispose();
+            bubble?.Dispose();
             converting?.Cancel();
             indexing?.Cancel();
             audio?.Dispose();
             player?.Close();
+            lyricRequest?.Cancel();
+            songMeter?.Dispose();
             ClearCover();
             menu?.Dispose();
             tip.Dispose();

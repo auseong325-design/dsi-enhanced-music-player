@@ -1,7 +1,7 @@
 // Windows Core Audio (WASAPI) COM interop and endpoint enumeration for the
 // DSi Music USB-C audio monitor tool.
 // Target: .NET Framework 4.8 x64, csc /langversion:5, System.dll + System.Core.dll only.
-// This file only declares interfaces and enumerates endpoints; it never picks a
+// This file only declares interfaces and enumerates endpoints; it never opens a
 // default device on its own and never changes any device setting.
 
 using System;
@@ -137,6 +137,25 @@ namespace DSiMusic
                 Release(enumerator);
             }
             return result;
+        }
+
+        // The output Windows uses now, or null. Only a first suggestion for the
+        // user: nothing is ever moved to it on its own.
+        public static string DefaultOutput()
+        {
+            IMMDeviceEnumerator enumerator = CreateEnumerator();
+            IMMDevice device = null;
+            try
+            {
+                string id;
+                return enumerator.GetDefaultAudioEndpoint(eRender, 1, out device) == 0 && device != null &&
+                       device.GetId(out id) == 0 ? id : null;
+            }
+            finally
+            {
+                Release(device);
+                Release(enumerator);
+            }
         }
 
         // Activates IAudioClient on exactly the endpoint named by id. No default-device fallback.
@@ -383,7 +402,7 @@ namespace DSiMusic
         [PreserveSig] int GetDeviceIdConnectedTo([MarshalAs(UnmanagedType.LPWStr)] out string id);
     }
 
-    // ---- WASAPI stream interfaces (shared-mode PCM, polling) -------------------------
+    // ---- WASAPI stream interfaces (shared mode) -------------------------
     // Vtable order matches audioclient.h; unused methods are kept as placeholders.
 
     [ComImport, Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
