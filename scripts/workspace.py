@@ -250,15 +250,27 @@ def stage_desktop(outputs):
 
 
 DS_ROM = "ds_music.nds"
-# The DS edition links only MP3 (Helix) and FLAC (dr_flac), the fonts and the toolchain.
-DS_NOTICES = ("licenses/toolchain/", "licenses/fonts/", "licenses/codecs/helix/", "licenses/codecs/drflac/")
-DS_SHOTS = 8
+# Include only the decoders linked by the NTR build and the exact optional skin set.
+DS_NOTICES = ("licenses/TJpgDec.txt", "licenses/toolchain/", "licenses/fonts/", "licenses/codecs/helix/", "licenses/codecs/drflac/")
+DS_NOTICES += ("licenses/kjmp2.txt", "licenses/codecs/kjmp2/",
+               "licenses/codecs/plmpeg/", "licenses/codecs/wuffs/")
+DS_EXTRAS = {
+    "licenses/gme-LGPL.txt": "player/ntr/vendor/gme/LICENSE.txt",
+    "licenses/xmp-MIT.txt": "player/ntr/vendor/xmp/LICENSE.txt",
+    "licenses/NTR-notes.txt": "player/ntr/vendor/README.md",
+    "tools/to_dpg.py": "player/ntr/tools/to_dpg.py",
+    "tools/pack_skins.py": "player/ntr/tools/pack_skins.py",
+    **{f"_dsmusic/skins/{name}.dsk": f"player/ntr/skins/{name}.dsk"
+       for name in ("arcade berry crystal diner folder ion ipod itunes matte matrix "
+                    "metro orbit pop prism pulse soda stride studio").split()},
+}
+DS_SHOTS = 20
 PNG = b"\x89PNG\r\n\x1a\n"
 
 
 def app_version(root=ROOT):
     version = re.search(r'^#define APP_VERSION "([0-9][0-9.a-z-]+)"$',
-                        (root / "player/arm9/source/app.h").read_text("utf8"), re.M)
+                        (root / "player/ntr/version.h").read_text("utf8"), re.M)
     if not version:
         raise SystemExit("Missing APP_VERSION")
     return version[1]
@@ -316,6 +328,8 @@ def ds_documents(root, version):
     add_text(entries, "LICENSE.txt", root / "LICENSE", root)
     add_text(entries, "NOTICE.txt", root / "NOTICE.txt", root)
     add_text(entries, "CREDITS.md", dist / "CREDITS.md", root)
+    for dest, source in DS_EXTRAS.items():
+        add_text(entries, dest, root / source, root)
     rom_notices(entries, root, DS_NOTICES)
     if any(not any(dest.startswith(p) for dest in entries) for p in DS_NOTICES):
         raise SystemExit("Missing DS notice folder")

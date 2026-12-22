@@ -57,7 +57,7 @@ def main():
     need(data[0x12] == 0, f"unit code 0 (DS only), got {data[0x12]}")
     need(struct.unpack_from("<H", data, 0x15E)[0] == crc16(data[:0x15E]), "header CRC")
     for text in (b"Helix DNA Client technology included.",
-                 b"RPSL 1.0 source: Source.zip in DSi Music ", b"DS Music "):
+                 b"RPSL 1.0 source: Source.zip in DS Music ", b"DS Music "):
         need(text in data, f"notice present: {text.decode()}")
 
     secs = sections(elf)
@@ -111,7 +111,7 @@ def main():
     if valid_banner:
         need(crc16(data[banner+0x20:banner+0x840]) == struct.unpack_from("<H", data, banner+2)[0],
              "DS banner CRC")
-        src = Path(__file__).resolve().parents[2] / "arm9/source/app.h"
+        src = Path(__file__).resolve().parents[1] / "version.h"
         version = re.search(r'^#define APP_VERSION "([0-9a-z.-]+)"$', src.read_text("utf8"), re.M)[1]
         for slot in range(6):
             start = banner + 0x240 + 256 * slot

@@ -1,11 +1,15 @@
 // DS Music • Pocket stereo. Native 256 x 192 skin for the NTR player.
-// No bitmap atlas, external themes, frame allocations or card reads.
+// The active skin lives in LCD VRAM. No frame allocations or card reads.
 // Every band can be refreshed in isolation, including during an audio refill.
 #include "ui.h"
 #include <stdio.h>
 #include <string.h>
 
-#if UI_API_VERSION != 1
+#ifdef MUSIC_NTR
+#include <nds.h>
+#include "arm9/pocket.h"
+#endif
+#if UI_API_VERSION != 3
 #error Check the NTR snapshot layout before rebuilding this skin.
 #endif
 
@@ -19,6 +23,7 @@ typedef struct {
 #define P(v) UI_RGB(((v)>>19), ((v)>>11), ((v)>>3))
 #define PAPER P(0xffffff)
 #define BLACK P(0x070d18)
+#ifndef MUSIC_NTR
 static const finish_t finishes[] = {
     // Aqua
     {P(0xb1c8df),P(0xf2fbff),P(0x496786),P(0x112844),
@@ -38,6 +43,7 @@ static const finish_t finishes[] = {
      P(0xc7d989),P(0x9cad65),P(0x214325),P(0x142c19),P(0x64501b),P(0x92351d)}
 };
 
+#endif
 static const finish_t *f;
 static uint8_t last_press;
 #define TR(ko,en) (s->english ? (en) : (ko))
@@ -151,327 +157,17 @@ static void symbol(px *fb, int x,int y,int id,px color)
     }
 }
 
-// Seven-segment display. Digits remain in fixed cells as time advances.
-static int digital(px *fb,int x,int y,int digit,px color)
-{
-    static const uint8_t masks[]={63,6,91,79,102,109,125,7,127,111};
-    if (digit<0) {box(fb,x+1,y+4,2,2,color);box(fb,x+1,y+9,2,2,color);return x+5;}
-    unsigned n=masks[digit%10];
-    if (n&1) box(fb,x+1,y,6,2,color);
-    if (n&2) box(fb,x+6,y+1,2,6,color);
-    if (n&4) box(fb,x+6,y+8,2,6,color);
-    if (n&8) box(fb,x+1,y+13,6,2,color);
-    if (n&16) box(fb,x,y+8,2,6,color);
-    if (n&32) box(fb,x,y+1,2,6,color);
-    if (n&64) box(fb,x+1,y+7,6,1,color);
-    return x+10;
-}
-
-static void pair(px *fb,int x,int y,int n,px c)
-{
-    digital(fb,x,y,n/10,c);
-    digital(fb,x+10,y,n%10,c);
-}
-
-static void clock_battery(px *fb,const ui_snapshot_t *s)
-{
-    px color=f->ink;
-    box(fb,165,2,89,16,f->body);
-    box(fb,165,2,89,7,mix(f->body,f->shine,13));
-    char time[12];
-    snprintf(time,sizeof(time),"%02u:%02u",s->hour,s->minute);
-    center(fb,171,4,48,time,color);
-    box(fb,222,5,24,10,color);
-    box(fb,246,8,2,4,color);
-    box(fb,223,6,22,8,f->body);
-    for (int i=0;i<4;i++)
-        box(fb,224+5*i,7,4,6,i<s->battery ? (s->battery==1 ? P(0xe93124) : f->ink) : f->rim);
-    if (s->charging) box(fb,224,13,20,1,f->key);
-}
-
-static void cabinet(px *fb)
-{
-    // Paint only the exposed shell. A solid screen and four filled
-    // rectangles under the LCD would nearly triple the writes at boot.
-    box(fb,0,0,256,26,f->body);
-    box(fb,0,26,5,136,f->body);
-    box(fb,251,26,5,136,f->body);
-    box(fb,0,162,256,30,f->body);
-    box(fb,0,0,256,1,f->shine);
-    box(fb,0,2,256,7,mix(f->body,f->shine,13));
-    box(fb,0,19,256,1,f->rim);
-    box(fb,0,20,256,1,f->shine);
-    for (int i=0;i<5;i++)
-    {
-        static const uint8_t level[]={4,9,12,6,9};
-        box(fb,8+3*i,16-level[i],2,level[i],f->focus);
-    }
-    ui_text_draw(fb,28,4,74,"DS  MUSIC",f->ink);
-    for (int j=0;j<2;j++)
-        for (int i=0;i<14;i++)
-        {
-            box(fb,100+4*i+j,6+6*j,2,2,f->rim);
-            box(fb,100+4*i+j,8+6*j,2,1,f->shine);
-        }
-    // Recess and light catch along the lower edge of the display.
-    box(fb,7,164,242,1,f->shine);
-    box(fb,6,163,244,1,f->shine);
-    box(fb,5,162,246,1,f->shine);
-    box(fb,7,23,242,1,f->rim);
-    box(fb,6,24,244,1,f->rim);
-    box(fb,5,25,246,2,f->rim);
-    box(fb,5,27,3,133,f->rim);
-    box(fb,248,27,3,133,f->rim);
-    box(fb,5,160,246,2,f->rim);
-    box(fb,6,162,244,1,f->rim);
-    box(fb,7,163,242,1,f->rim);
-    box(fb,9,25,238,1,BLACK);
-    box(fb,8,26,240,1,BLACK);
-    box(fb,7,27,4,133,BLACK);
-    box(fb,245,27,4,133,BLACK);
-    box(fb,8,160,240,1,BLACK);
-    box(fb,9,161,238,1,BLACK);
-    soft(fb,9,27,238,133,f->lcd);
-    box(fb,12,28,232,1,mix(f->dim,f->lcd,12));
-    box(fb,13,48,230,1,f->dim);
-    box(fb,13,102,230,1,f->dim);
-    box(fb,13,125,230,1,f->dim);
-    box(fb,0,168,256,1,f->rim);
-    box(fb,0,169,256,1,f->shine);
-    box(fb,0,191,256,1,f->rim);
-}
-
-// Jewel case. The reflective wedges come from 20 scanline lengths, not
-// from scaled artwork. Constant memory even for files with very large covers.
-static void album_disc(px *fb,int x,int y)
-{
-    static const uint8_t half[]={20,20,20,20,20,19,19,19,18,18,17,17,16,15,14,13,12,10,8,5};
-    px rim=mix(f->lcd,f->lit,16), foil=mix(f->lit,f->white,21);
-    soft(fb,x,y,49,46,rim);
-    soft(fb,x+1,y+1,47,44,f->dim);
-    box(fb,x+1,y+2,3,42,f->lcd);
-    for (int j=0;j<40;j+=4) box(fb,x+2,y+3+j,1,2,rim);
-    int cx=x+26,cy=y+23;
-    for (int i=0;i<20;i++)
-    {
-        int w=half[i],a=i/3,b=i+1;
-        if (b>w) b=w;
-        if (a>w) a=w;
-        for (int side=0;side<2;side++)
-        {
-            int line=cy+(side ? i : -i-1);
-            box(fb,cx-w,line,2*w,1,foil);
-            if (b>a) box(fb,cx+(side ? -b : a),line,b-a,1,f->white);
-            if (w>b) box(fb,cx+(side ? b : -w),line,w-b,1,f->lit);
-            if (i<10) box(fb,cx+(side ? w-4 : -w),line,4,1,rim);
-        }
-    }
-    soft(fb,cx-7,cy-7,14,14,rim);
-    soft(fb,cx-5,cy-5,10,10,f->lcd);
-    soft(fb,cx-3,cy-3,6,6,f->dim);
-    box(fb,x+2,y+1,44,1,mix(f->dim,f->white,20));
-    box(fb,x+46,y+2,1,40,mix(f->dim,f->lcd,16));
-}
-
-static void track_info(px *fb,const ui_snapshot_t *s)
-{
-    char text[48];
-    box(fb,64,30,179,17,f->lcd);
-    if (!s->rate)
-        label(fb,68,32,123,s->no_card ? "DLDI" : TR("음악 재생","Music player"),f->lit);
-    else
-    {
-        unsigned hz=(unsigned)s->rate;
-        snprintf(text,sizeof(text),"%s  %u.%u kHz",str_or(s->codec,""),hz/1000,(hz%1000)/100);
-        label(fb,68,32,80,text,f->lit);
-        // FLAC's file average includes pictures and padding. Show the
-        // source depth instead, even when the cover dwarfs the audio.
-        if (s->bits && s->codec && !strcmp(s->codec,"FLAC"))
-        {
-            snprintf(text,sizeof(text),"%ubit",(unsigned)s->bits);
-            center(fb,149,32,34,text,f->lit);
-        }
-        else if (s->kbps)
-        {
-            snprintf(text,sizeof(text),"%uk",(unsigned)s->kbps);
-            center(fb,149,32,34,text,f->lit);
-        }
-    }
-    if (s->track_number || s->track_count)
-    {
-        snprintf(text,sizeof(text),"%u/%u",s->track_number,s->track_count);
-        center(fb,184,32,59,text,f->white);
-    }
-    album_disc(fb,14,52);
-    box(fb,65,50,178,50,f->lcd);
-    if (s->no_card)
-    {
-        label(fb,71,53,170,TR("카드를 읽을 수 없어요","Storage unavailable"),f->white);
-        label(fb,71,70,170,TR("런처의 DLDI 지원을","Check the DLDI driver"),f->lit);
-        label(fb,71,86,170,TR("확인한 후 다시 켜세요","and restart DS Music."),f->lit);
-        return;
-    }
-    bool empty=!s->title || !*s->title;
-    label(fb,71,53,170,str_or(s->title,TR("음악을 선택하세요","Choose a track")),f->white);
-    label(fb,71,70,170,empty ? TR("아래 목록에서 A로 선택","Press A in the list") :
-          str_or(s->artist,TR("가수 정보 없음","Unknown artist")),f->lit);
-    label(fb,71,86,170,empty ? TR("SELECT + Y   색상 변경","SELECT + Y   Color") :
-          str_or(s->album,str_or(s->file,"")),mix(f->lit,f->white,15));
-}
-
-static void state_light(px *fb,const ui_snapshot_t *s)
-{
-    const char *state=TR("정지","STOP");
-    if (s->state==UI_STATE_PLAYING) state=TR("재생","PLAY");
-    if (s->state==UI_STATE_PAUSED) state=TR("일시정지","PAUSE");
-    if (s->state==UI_STATE_BUFFERING) state=TR("읽는 중","READ");
-    box(fb,12,30,52,17,f->lcd);
-    soft(fb,13,31,51,15,f->lit);
-    center(fb,13,33,51,state,f->lcd);
-}
-
-static bool counter(px *fb,const ui_snapshot_t *s,bool full)
-{
-    // Use fixed digit cells. A tenth-second tick usually moves only the
-    // progress indicator, and long tracks can go many ticks between pixels.
-    static unsigned previous_sec,previous_ms,previous_fill;
-    static int end;
-    unsigned sec=s->elapsed_ms/1000, len=s->duration_ms/1000;
-    bool layout=full || s->duration_ms!=previous_ms || (sec>=3600)!=(previous_sec>=3600);
-    bool redraw=layout || sec!=previous_sec;
-    int start=sec>=3600 ? 90 : 65;
-    if (layout)
-    {
-        char time[20];
-        box(fb,13,104,230,20,f->lcd);
-        if (!s->duration_ms) strcpy(time,"--:--");
-        else if (len>=3600) snprintf(time,sizeof(time),"%u:%02u:%02u",len/3600,(len/60)%60,len%60);
-        else snprintf(time,sizeof(time),"%u:%02u",len/60,len%60);
-        end=240-ui_text_width(time);
-        label(fb,end,108,243-end,time,f->white);
-    }
-    if (redraw)
-    {
-        int pos=14;
-        if (!layout) box(fb,pos,106,start-pos-5,15,f->lcd);
-        if (sec>=3600)
-        {
-            pair(fb,pos,106,(sec/3600)%100,f->white);
-            pos=digital(fb,pos+20,106,-1,f->white);
-        }
-        pair(fb,pos,106,(sec/60)%60,f->white);
-        digital(fb,pos+20,106,-1,f->white);
-        pair(fb,pos+25,106,sec%60,f->white);
-    }
-    previous_sec=sec;
-    previous_ms=s->duration_ms;
-    int width=end-7-start;
-    unsigned used=0;
-    if (s->duration_ms)
-    {
-        uint32_t n=s->elapsed_ms, d=s->duration_ms;
-        while (d>0x00ffffff) { d>>=1; n>>=1; }
-        used=n>=d ? (unsigned)width-6 : n*(unsigned)(width-6)/d;
-    }
-    if (!layout && used==previous_fill) return redraw;
-    previous_fill=used;
-    box(fb,start,109,width,10,f->lcd);
-    soft(fb,start,110,width,8,f->dim);
-    if (s->duration_ms)
-    {
-        box(fb,start+2,112,used,4,f->lit);
-        box(fb,start+2,112,used,1,f->white);
-        box(fb,start+2+used,109,2,10,f->white);
-    }
-    return true;
-}
-
-static void stereo(px *fb,const ui_snapshot_t *s,bool full)
-{
-    static int old[2];
-    if (full)
-    {
-        box(fb,13,130,167,25,f->lcd);
-        label(fb,15,130,9,"L",f->lit);
-        label(fb,15,142,9,"R",f->lit);
-        box(fb,165,131,1,22,f->dim);
-    }
-    for (int channel=0;channel<2;channel++)
-    {
-        int v=channel ? s->meter_r : s->meter_l;
-        if (v>UI_METER_MAX) v=UI_METER_MAX;
-        int a=full ? 0 : v<old[channel] ? v : old[channel];
-        int b=full ? UI_METER_MAX : v>old[channel] ? v : old[channel];
-        for (int i=a;i<b;i++)
-        {
-            px color=i>=v ? f->dim : i>=29 ? f->hot : i>=24 ? f->mid : f->lit;
-            px *p=fb+(133+channel*12)*UI_W+26+4*i;
-            for (int j=0;j<6;j++,p+=UI_W) { p[0]=color; p[1]=color; p[2]=color; }
-        }
-        old[channel]=v;
-    }
-}
-
-static void volume(px *fb,const ui_snapshot_t *s)
-{
-    unsigned vol=s->volume>31 ? 31 : s->volume;
-    box(fb,180,128,62,28,f->lcd);
-    symbol(fb,181,130,SPEAKER,f->lit);
-    pair(fb,206,129,vol,f->white);
-    for (int i=0;i<14;i++)
-        box(fb,181+i*4,148,3,4,vol*14u>(unsigned)i*31u ? f->lit : f->dim);
-}
-
-static void strip(px *fb,const ui_snapshot_t *s)
-{
-    box(fb,0,170,256,21,f->body);
-    if (s->scan_seen)
-    {
-        // A folder has no known total until the final read. Show an activity
-        // light and a count, keeping the current song and transport in view.
-        char value[12];
-        snprintf(value,sizeof(value),"%lu",(unsigned long)s->scan_seen);
-        soft(fb,3,171,250,18,f->lcd);
-        for (int i=0;i<5;i++)
-        {
-            unsigned distance=(s->scan_seen/16+5-i)%5;
-            px ink=distance==0 ? f->white : distance<=2 ? f->lit : f->dim;
-            box(fb,11+i*5,176,3,8,ink);
-        }
-        label(fb,45,174,136,TR("목록 읽는 중","Reading folder"),f->white);
-        int x=243-ui_text_width(value);
-        label(fb,x,174,244-x,value,f->lit);
-        return;
-    }
-    if (s->message && *s->message)
-    {
-        soft(fb,3,171,250,18,f->focus);
-        center(fb,6,174,244,s->message,PAPER);
-        return;
-    }
-    // These hints correspond to actual shortcuts, including while stopped.
-    if (s->state==UI_STATE_STOPPED)
-        center(fb,4,175,248,TR("A  열기     B  상위 폴더     START  재생","A  Open      B  Up      START  Play"),f->ink);
-    else
-    {
-        symbol(fb,8,174,STAR,s->favorite ? f->key : mix(f->body,f->ink,15));
-        label(fb,28,175,63,TR("즐겨찾기","Favorite"),f->ink);
-        symbol(fb,93,174,MIX,s->shuffle ? f->key : mix(f->body,f->ink,15));
-        label(fb,114,175,55,TR("섞기","Shuffle"),f->ink);
-        symbol(fb,173,174,LOOP,s->repeat ? f->key : mix(f->body,f->ink,15));
-        label(fb,193,175,60,s->repeat==UI_REPEAT_ONE ? TR("한 곡","One") :
-              s->repeat ? TR("전체","All") : TR("반복 끔","Off"),f->ink);
-    }
-}
+#include "deck.h"
+#include "displays.h"
 
 static void top_key(px *fb,int x,int icon,bool on,bool down)
 {
-    px base=down ? f->focus : on ? f->key : f->body;
+    px base=down || on ? f->focus : f->body;
     soft(fb,x+1,1,30,21,f->rim);
     soft(fb,x+2,2,28,19,base);
     box(fb,x+4,3,24,6,down ? f->focus : mix(base,PAPER,on ? 6 : 9));
     box(fb,x+4,19,24,1,mix(base,BLACK,5));
-    symbol(fb,x+8,5+(int)down,icon,on || down ? PAPER : f->ink);
+    symbol(fb,x+8,5+(int)down,icon,on || down ? on_accent() : f->ink);
 }
 
 static void folder_bar(px *fb,const ui_snapshot_t *s)
@@ -521,19 +217,46 @@ static void folder_bar(px *fb,const ui_snapshot_t *s)
 static void row_icon(px *fb,int y,int kind,bool lit)
 {
     const int x=7;
-    px c=lit ? PAPER : mix(f->key,f->ink,8);
+    px c=lit ? on_accent() : mix(f->key,f->ink,8);
     switch (kind)
     {
         case UI_ROW_FOLDER:
             box(fb,x+1,y+5,13,6,lit ? P(0xf9dc86) : P(0xffdf6d));
             box(fb,x+2,y+3,5,2,P(0xffce58));
-            symbol(fb,x,y,FOLDER,lit ? PAPER : P(0x986120));
+            symbol(fb,x,y,FOLDER,lit ? on_accent() : P(0x986120));
             break;
-        case UI_ROW_FAVORITES: symbol(fb,x,y,STAR,lit ? PAPER : P(0xd79713));break;
+        case UI_ROW_FAVORITES: symbol(fb,x,y,STAR,lit ? on_accent() : P(0xd79713));break;
         case UI_ROW_SETTING:
-        case UI_ROW_SETTINGS: symbol(fb,x,y,GEAR,lit ? PAPER : mix(f->ink,f->rim,12));break;
+        case UI_ROW_SETTINGS: symbol(fb,x,y,GEAR,lit ? on_accent() : mix(f->ink,f->rim,12));break;
+        case UI_ROW_RETRO:
+            box(fb,x+2,y+1,10,11,c);
+            box(fb,x+4,y+3,6,6,lit ? f->focus : f->paper);
+            for (int k=0;k<4;k++) box(fb,x,y+2+3*k,14,1,c);
+            break;
+        case UI_ROW_FILM:
+            box(fb,x,y,14,13,c);
+            for (int k=0;k<4;k++) box(fb,x+1,y+1+3*k,12,2,lit ? f->focus : f->paper);
+            box(fb,x+3,y,8,13,c);
+            break;
+        case UI_ROW_PHOTO:
+            box(fb,x,y+1,14,11,c);
+            box(fb,x+1,y+2,12,9,lit ? f->focus : f->paper);
+            box(fb,x+9,y+3,2,2,c);
+            for (int i=0;i<8;i++) box(fb,x+2+i,y+6+(i>3 ? i-3 : 3-i),1,2,c);
+            break;
+        case UI_ROW_TEXT:
+        case UI_ROW_LIST:
+            for (int i=0;i<4;i++)
+            {
+                if (kind==UI_ROW_LIST) box(fb,x,y+2+i*3,2,2,c);
+                box(fb,x+3,y+2+i*3,i==3 ? 7 : 10,1,c);
+            }
+            break;
+        case UI_ROW_WAV:
+            for (int i=0;i<7;i++) { int h=1+(i*3)%6; box(fb,x+i*2,y+6-h,1,h*2,c); }
+            break;
         case UI_ROW_INFO: symbol(fb,x,y,TAG,c);break;
-        case UI_ROW_FLAC: symbol(fb,x,y,NOTE,lit ? PAPER : P(0x04917d));break;
+        case UI_ROW_FLAC: symbol(fb,x,y,NOTE,lit ? on_accent() : P(0x04917d));break;
         default: symbol(fb,x,y,NOTE,c);break;
     }
 }
@@ -570,7 +293,7 @@ static void file_list(px *fb,const ui_snapshot_t *s,ui_rows_t *dirty,bool full)
         mark(dirty,y,y+UI_ROW_H);
         bool lit=valid && (r->flags&UI_ROWF_CURSOR);
         bool down=valid && (r->flags&UI_ROWF_PRESSED);
-        px ink=(lit || down) ? PAPER : f->ink;
+        px ink=(lit || down) ? on_accent() : f->ink;
         if (lit || down)
         {
             box(fb,0,y,width,UI_ROW_H,f->focus);
@@ -589,14 +312,25 @@ static void file_list(px *fb,const ui_snapshot_t *s,ui_rows_t *dirty,bool full)
         if (r->flags&UI_ROWF_PLAYING)
         {
             end-=19;
-            symbol(fb,end+2,y+4,SPEAKER,lit || down ? PAPER : f->focus);
+            symbol(fb,end+2,y+4,SPEAKER,lit || down ? on_accent() : f->focus);
         }
         if (r->flags&UI_ROWF_FAVORITE)
         {
             end-=19;
             symbol(fb,end+2,y+4,STAR,lit || down ? P(0xffde62) : P(0xca8709));
         }
-        label(fb,30,y+5+(int)down,end-30,r->name,ink);
+        const char *sep=r->kind==UI_ROW_SETTING ? strstr(r->name,": ") : NULL;
+        if (sep && sep-r->name<64)
+        {
+            char key_text[64];
+            memcpy(key_text,r->name,sep-r->name);
+            key_text[sep-r->name]=0;
+            int value_x=end-ui_text_width(sep+2);
+            if (value_x<122) value_x=122;
+            label(fb,30,y+5+(int)down,value_x-34,key_text,ink);
+            label(fb,value_x,y+5+(int)down,end-value_x,sep+2,lit || down ? ink : f->focus);
+        }
+        else label(fb,30,y+5+(int)down,end-30,r->name,ink);
     }
     if (redraw_hint)
     {
@@ -634,7 +368,7 @@ static void triangle(px *fb,int x,int y,int sign,int n,px color)
 static void transport(px *fb,const ui_snapshot_t *s)
 {
     static const uint16_t edges[]={0,51,103,154,205,256};
-    static const char *const button[]={"L","START","R","Y","X"};
+
     box(fb,0,150,256,42,f->body);
     box(fb,0,150,256,1,f->rim);
     box(fb,0,151,256,1,f->shine);
@@ -645,14 +379,30 @@ static void transport(px *fb,const ui_snapshot_t *s)
         int cx=x+w/2;
         bool down=s->pressed==UI_CTL_PREV+i,main=i==1;
         int y=153+(int)down;
-        px face=down ? f->focus : main ? f->key : f->body;
-        px ink=down || main ? PAPER : f->ink;
-        soft(fb,x,153,w,37,f->rim);
-        soft(fb,x+1,y+1,w-2,34,face);
-        box(fb,x+4,y+1,w-8,1,mix(face,PAPER,19));
-        box(fb,x+2,y+2,w-4,10,mix(face,PAPER,down ? 2 : main ? 6 : 10));
-        box(fb,x+2,y+12,w-4,5,mix(face,PAPER,down ? 1 : main ? 3 : 6));
-        box(fb,x+3,y+33,w-6,1,mix(face,f->rim,14));
+        px face=down || main ? f->focus : f->body;
+        px ink=down || main ? on_accent() : f->ink;
+        if (i<3)
+        {
+            int radius=main ? 19 : 16;
+            for (int dy=-radius;dy<=radius;dy++)
+            {
+                int z=0;
+                while ((z+1)*(z+1)+dy*dy<=radius*radius) z++;
+                box(fb,cx-z,171+dy,z*2+1,1,f->rim);
+                if (z>1)
+                {
+                    px glass=mix(face,dy<-2 ? PAPER : BLACK,down ? 6 : dy<-2 ? 5+(-dy)/2 : dy/3+2);
+                    box(fb,cx-z+1,171+dy,z*2-1,1,glass);
+                }
+            }
+        }
+        else
+        {
+            soft(fb,x,154,w,34,f->rim);
+            soft(fb,x+1,155,w-2,32,face);
+            box(fb,x+3,156,w-6,12,mix(face,PAPER,10));
+        }
+        y+=6;
         if (i==0 || i==2)
         {
             int sign=i==2 ? 1 : -1;
@@ -675,13 +425,17 @@ static void transport(px *fb,const ui_snapshot_t *s)
             box(fb,cx+3,y+11,11,3,ink);
             if (i==4) box(fb,cx+7,y+7,3,11,ink);
         }
-        center(fb,x,y+21,w,button[i],ink);
+
     }
 }
 
 int skin_palette_count(void)
 {
+#ifdef MUSIC_NTR
+    return theme_count();
+#else
     return (int)(sizeof(finishes)/sizeof(finishes[0]));
+#endif
 }
 
 int skin_hit(const ui_snapshot_t *s,int x,int y)
@@ -695,51 +449,106 @@ void skin_init(void)
     last_press=UI_CTL_NONE;
 }
 
+static void upper_page(px *fb,const ui_snapshot_t *s)
+{
+    const ui_page_t *p=s->page;
+    if (p->mode==VIEW_SCOPE) { equalizer(fb,s); return; }
+    if (p->mode==VIEW_FILM)
+    {
+        int w=p->pages,h=p->page;
+        if (w!=256 || h!=192) box(fb,0,0,256,192,UI_RGB(0,0,0));
+        for (int y=0;y<h;y++)
+            memcpy(fb+256*(y+(192-h)/2)+(256-w)/2,p->picture+y*w,w*2);
+        return;
+    }
+    if (p->mode==VIEW_PHOTO)
+    {
+        memcpy(fb,p->picture,256*192*sizeof(px));
+        return;
+    }
+    bool reading=p->mode==VIEW_BOOK;
+    if (reading) box(fb,0,0,256,192,f->paper);
+    else paper(fb,0,192,true);
+    box(fb,0,0,256,20,f->body);
+    box(fb,0,19,256,1,f->rim);
+    label(fb,8,4,reading ? 168 : 236,reading ? p->name : s->title,f->ink);
+    if (reading)
+    {
+        char buf[256];
+        snprintf(buf,sizeof(buf),"%d / %d",p->page+1,p->pages);
+        center(fb,177,4,77,buf,f->ink);
+        if (p->bookmark==p->page+1) symbol(fb,166,3,STAR,f->focus);
+        for (int i=0;i<PAGE_LINES;i++)
+        {
+            int n=p->length[i];
+            if (n>255) n=255;
+            memcpy(buf,p->line[i],n);
+            buf[n]=0;
+            label(fb,12,24+15*i,232,buf,f->ink);
+        }
+    }
+    else if (p->pages)
+    {
+        for (int i=0;i<7;i++)
+        {
+            int y=26+i*21;
+            if (i==3) box(fb,0,y-4,256,20,f->focus);
+            center(fb,7,y,242,p->line[i],i==3 ? on_accent() : f->lit);
+        }
+    }
+    else center(fb,6,88,244,TR("같은 이름의 .lrc 파일이 없습니다","No matching .lrc file"),f->lit);
+    box(fb,0,174,256,18,f->body);
+    center(fb,3,177,250,s->message && *s->message ? s->message : reading ?
+           TR("◀ ▶ 이동   SELECT+X 책갈피","◀ ▶ Pages    SELECT+X Mark") :
+           TR("SELECT 재생 화면    B 닫기","SELECT Player    B Close"),f->ink);
+}
+
 void skin_draw(const ui_snapshot_t *s,ui_target_t *t)
 {
+#ifdef MUSIC_NTR
+    static finish_t current;
+    memcpy(&current,theme_colors(),sizeof(current));
+    const finish_t *now=&current;
+#else
     const finish_t *now=&finishes[s->palette%skin_palette_count()];
+#endif
     unsigned c=s->changed;
     if (f!=now || (c&UI_CHANGED_PALETTE)) c=UI_CHANGED_ALL;
     f=now;
-    if (c==UI_CHANGED_ALL)
+    if (s->page && s->page->mode==VIEW_FIND)
     {
-        cabinet(t->top);
-        mark(&t->top_dirty,0,192);
+        if (c&(UI_CHANGED_PAGE|UI_CHANGED_CLOCK|UI_CHANGED_STATE|UI_CHANGED_TRACK))
+        {
+            find_screen(t->top,t->bottom,s);
+            mark(&t->top_dirty,0,192);
+            mark(&t->bottom_dirty,0,192);
+        }
+        return;
     }
-    if (c&UI_CHANGED_CLOCK)
+    if (s->page && s->page->mode==VIEW_SAVER)
     {
-        clock_battery(t->top,s);
-        mark(&t->top_dirty,2,18);
+        if (c&UI_CHANGED_PAGE)
+        {
+            night(t->top,s);
+            mark(&t->top_dirty,0,192);
+        }
+        if (c==UI_CHANGED_ALL)
+        {
+            box(t->bottom,0,0,256,192,UI_RGB(0,0,0));
+            mark(&t->bottom_dirty,0,192);
+        }
+        return;
     }
-    if (c&UI_CHANGED_TRACK)
+    if (s->page && s->page->mode!=VIEW_DECK)
     {
-        track_info(t->top,s);
-        mark(&t->top_dirty,30,100);
+        if ((c&UI_CHANGED_PAGE) || (s->page->mode!=VIEW_PHOTO && (c&UI_CHANGED_MESSAGE)))
+        {
+            upper_page(t->top,s);
+            mark(&t->top_dirty,0,192);
+        }
     }
-    if (c&UI_CHANGED_STATE)
-    {
-        state_light(t->top,s);
-        mark(&t->top_dirty,30,47);
-    }
-    if (c&(UI_CHANGED_TRACK|UI_CHANGED_TIME))
-    {
-        if (counter(t->top,s,c==UI_CHANGED_ALL)) mark(&t->top_dirty,104,124);
-    }
-    if (c&UI_CHANGED_LEVEL)
-    {
-        stereo(t->top,s,c==UI_CHANGED_ALL);
-        mark(&t->top_dirty,133,151);
-    }
-    if (c&UI_CHANGED_VOLUME)
-    {
-        volume(t->top,s);
-        mark(&t->top_dirty,128,156);
-    }
-    if (c&(UI_CHANGED_MESSAGE|UI_CHANGED_STATE))
-    {
-        strip(t->top,s);
-        mark(&t->top_dirty,170,191);
-    }
+    else
+        upper_deck(s,t,c);
     unsigned press=c&UI_CHANGED_PRESS ? s->pressed : 0;
     unsigned old=c&UI_CHANGED_PRESS ? last_press : 0;
     if (c&(UI_CHANGED_LIST|UI_CHANGED_STATE|UI_CHANGED_PRESS|UI_CHANGED_TRACK))

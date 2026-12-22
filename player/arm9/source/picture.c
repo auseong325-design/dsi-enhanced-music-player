@@ -32,7 +32,11 @@
 #pragma GCC diagnostic pop
 #endif
 
+#ifdef MUSIC_NTR
+#define PHOTO_PIXELS (256u*256u)
+#else
 #define PHOTO_PIXELS (1024u*1024u)
+#endif
 #define PHOTO_WORK (5u*1024u*1024u)
 #define PHOTO_MAX_FILE (32u*1024u*1024u)
 
@@ -221,7 +225,13 @@ static bool header(codec_t *c, picture_t *p)
     unsigned w=wuffs_base__pixel_config__width(&ic.pixcfg);
     unsigned h=wuffs_base__pixel_config__height(&ic.pixcfg);
     if (!w || !h || w>4096 || h>4096 || w*h>1536u*1024) return false;
+#ifdef MUSIC_NTR
+    if (w*h>128u*1024) return false;
+#endif
     uint64_t need=wuffs_base__image_decoder__workbuf_len(c->dec).min_incl;
+#ifdef MUSIC_NTR
+    if (need>128u*1024) return false;
+#endif
     if (need > PHOTO_WORK-2*w*h) return false;
     if (c->canvas)
     {
@@ -368,6 +378,14 @@ static bool png(picture_t *p, view_stream_t *s, uint32_t pos, uint32_t size)
     free(ctx.work);
     return ok && ctx.row==p->height;
 }
+
+#ifdef MUSIC_NTR
+bool ntr_picture(picture_t *p, view_stream_t *s, bool gif)
+{
+    if (s->size<29 || s->size>8u*1024*1024) return false;
+    return gif ? decode(p,s,D(gif),0,s->size,true) : png(p,s,0,s->size);
+}
+#endif
 
 static bool icon(picture_t *p, view_stream_t *s, unsigned n)
 {

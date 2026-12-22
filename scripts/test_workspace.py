@@ -214,7 +214,7 @@ class LocalArtifacts(unittest.TestCase):
 
 
 DS_VERSION = "9.8.7-alpha.3"
-DS_SHOTS = [f"images/ds-shot{i}.png" for i in range(1, 9)]
+DS_SHOTS = [f"images/ds-shot{i}.png" for i in range(1, 21)]
 DS_NOTICE_FILES = {  # source path: package path, or None when the DS edition must leave it out
     "distribution/licenses/toolchain/libnds-LICENSE.txt": "licenses/toolchain/libnds-LICENSE.txt",
     "distribution/licenses/toolchain/SOURCES.md": "licenses/toolchain/SOURCES.md",
@@ -223,7 +223,11 @@ DS_NOTICE_FILES = {  # source path: package path, or None when the DS edition mu
     "player/codecs/drflac/LICENSE.txt": "licenses/codecs/drflac/LICENSE.txt",
     "player/codecs/helix_aac/README.md": None,
     "player/codecs/vpx/LICENSE": None,
-    "distribution/licenses/kjmp2.txt": None,
+    "distribution/licenses/TJpgDec.txt": "licenses/TJpgDec.txt",
+    "distribution/licenses/kjmp2.txt": "licenses/kjmp2.txt",
+    "player/codecs/kjmp2/README.md": "licenses/codecs/kjmp2/README.txt",
+    "player/codecs/plmpeg/README.md": "licenses/codecs/plmpeg/README.txt",
+    "player/codecs/wuffs/LICENSE-MIT": "licenses/codecs/wuffs/LICENSE-MIT",
 }
 
 
@@ -250,7 +254,7 @@ def ds_rom(version=DS_VERSION, unit=0, area=15, name=b"Default (No interface)", 
     struct.pack_into("<H", rom, banner + 2, check_ds.crc16(rom[banner + 0x20:banner + 0x840]))
     tail = f"DS Music {version}\0".encode()
     if notice:
-        tail += b"Helix DNA Client technology included.\0RPSL 1.0 source: Source.zip in DSi Music\0"
+        tail += b"Helix DNA Client technology included.\0RPSL 1.0 source: Source.zip in DS Music\0"
     rom[banner + 0x840:banner + 0x840 + len(tail)] = tail
     struct.pack_into("<H", rom, 0x15E, check_ds.crc16(rom[:0x15E]))
     return bytes(rom)
@@ -266,7 +270,7 @@ class DsPackage(unittest.TestCase):
         self.out = Path(folder.name) / "music"
         self.archive = self.out / ws.ds_name(DS_VERSION)
         files = {
-            "player/arm9/source/app.h": f'#pragma once\n#define APP_VERSION "{DS_VERSION}"\n',
+            "player/ntr/version.h": f'#pragma once\n#define APP_VERSION "{DS_VERSION}"\n',
             "distribution/DS-START.txt": f"DS Music {DS_VERSION}  /  DS · DS Lite\nRead DS-Music.md\n",
             "distribution/CREDITS.md": "# Credits\n",
             "LICENSE": "RPSL test text\n",
@@ -277,6 +281,8 @@ class DsPackage(unittest.TestCase):
                                     "".join(f"![shot]({shot})\n" for shot in DS_SHOTS) +
                                     f"\nAgain: ![first]({DS_SHOTS[0]})\n",
         }
+        for path in ws.DS_EXTRAS.values():
+            files[path] = "NTR extra " + path
         for path in DS_NOTICE_FILES:
             files[path] = f"license text of {path}\n"
         for path, text in files.items():
@@ -326,6 +332,7 @@ class DsPackage(unittest.TestCase):
                   **{shot: self.src / "docs/DSi-Music" / shot for shot in DS_SHOTS},
                   "LICENSE.txt": self.src / "LICENSE", "NOTICE.txt": self.src / "NOTICE.txt",
                   "CREDITS.md": self.src / "distribution/CREDITS.md",
+                  **{dest: self.src / src for dest, src in ws.DS_EXTRAS.items()},
                   **{dest: self.src / src for dest, src in notices.items()}}
         with zipfile.ZipFile(self.archive) as z:
             self.assertCountEqual(z.namelist(), expect)
@@ -392,17 +399,18 @@ class DsPackage(unittest.TestCase):
             (guide, lambda b: b + b"[guide](Guide.md)\n", "Unexpected local link"),
             (guide, lambda b: b + b"![pc](images/pc-player.png)\n", "Unexpected local link"),
             (guide, lambda b: b + b"![up](../ds-shot1.png)\n", "Unexpected local link"),
-            (guide, lambda b: b + b"![more](images/ds-unused.png)\n", "8 DS screenshots"),
-            (guide, lambda b: b.replace(DS_SHOTS[5].encode(), DS_SHOTS[4].encode()), "8 DS screenshots"),
+            (guide, lambda b: b + b"![more](images/ds-unused.png)\n", "20 DS screenshots"),
+            (guide, lambda b: b.replace(DS_SHOTS[5].encode(), DS_SHOTS[4].encode()), "20 DS screenshots"),
             (shot, lambda b: b"GIF89a" + b, "Not a PNG"),
             (shot, None, "unsafe package input"),
             (self.src / "player/codecs/helix/RPSL.txt", lambda b: b + b"changed", "Upstream notice changed"),
+            (self.src / "distribution/licenses/TJpgDec.txt", None, "unsafe package input"),
             (self.src / "player/codecs/drflac/LICENSE.txt", None, "unsafe package input"),
             (self.notices, lambda b: b + b"0" * 64 + b"  player/codecs/../../LICENSE\n", "Malformed"),
             (self.notices, lambda b: b"".join(line for line in b.splitlines(True) if b"/drflac/" not in line),
              "Missing DS notice folder"),
             (self.src / "LICENSE", None, "unsafe package input"),
-            (self.src / "player/arm9/source/app.h", lambda b: b.replace(b"APP_VERSION", b"APP_NAME"), "APP_VERSION"),
+            (self.src / "player/ntr/version.h", lambda b: b.replace(b"APP_VERSION", b"APP_NAME"), "APP_VERSION"),
         ]:
             original = target.read_bytes()
             if change:
@@ -454,7 +462,7 @@ class DsPackage(unittest.TestCase):
             self.assertTrue(any(name.startswith(prefix) for name in subset), prefix)
         self.assertTrue({"licenses/codecs/helix/RPSL.txt", "licenses/codecs/drflac/LICENSE.txt",
                          "licenses/fonts/Galmuri-OFL.txt", "licenses/toolchain/SOURCES.md"} <= set(subset))
-        self.assertFalse(any("/vpx/" in n or "/helix_aac/" in n or "kjmp2" in n for n in subset))
+        self.assertFalse(any("/vpx/" in n or "/helix_aac/" in n for n in subset))
         images = ws.ds_images((ws.VAULT / "DS.md").read_text("utf8"))
         self.assertEqual(len(images), ws.DS_SHOTS)
         self.assertTrue(all(re.fullmatch(r"images/ds-[a-z0-9-]+\.png", image) for image in images))

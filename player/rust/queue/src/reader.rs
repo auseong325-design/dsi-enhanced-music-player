@@ -8,7 +8,7 @@ fn kind(path: &[u8]) -> u32 {
     };
     let ext = &path[dot + 1..];
     let matches = |choices: &[&[u8]]| choices.iter().any(|s| ext.eq_ignore_ascii_case(s));
-    if matches(&[b"mp3", b"flac"]) {
+    if matches(&[b"mp3", b"flac"]) || (cfg!(feature = "ntr") && matches(&[b"wav", b"mod", b"xm", b"s3m", b"nsf", b"gbs", b"vgm"])) {
         return 0;
     }
     if matches(&[

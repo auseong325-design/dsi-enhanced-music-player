@@ -1,3 +1,39 @@
+# DS Music 0.54.0-alpha.10
+
+## DS · DS Lite / NTR
+
+**[DS Music alpha.10 다운로드](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.10/DS-Music-0.54.0-alpha.10-NTR.zip)** · [한글 사용법 / English guide](https://github.com/auseong325-design/dsi-enhanced-music-player/blob/v0.54.0-alpha.10/docs/DSi-Music/DS.md) · [DSi / Windows alpha.7](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.7)
+
+이번 업데이트는 DS·DS Lite와 DS 모드용입니다. 카드 백업 후 ZIP의 `roms/ds_music.nds`를 교체하세요. 테마 18개를 더 쓰려면 `_dsmusic/skins/`만 카드 최상위의 같은 경로에 합치세요. 설정과 즐겨찾기는 그대로 두세요. DLDI 지원 런처가 필요합니다.
+
+### 공개 alpha.7 이후 변경 사항
+
+- **재생 화면과 22가지 테마** — 96×96 표지, 가사 배경, 테마별 버튼과 목록 색상을 적용했습니다. Lagoon CD, Amp 98, Tape Deck, Luna XP는 내장입니다. SELECT + Y로 전환합니다.
+- **음악과 가사** — 정수 PCM WAV, M3U·M3U8, 내장 JPEG와 cover.jpg, 시간에 맞춰 넘어가는 LRC 가사, 15·30·60분 취침 예약을 추가했습니다. SELECT로 가사, SELECT + ↓로 예약을 엽니다.
+- **검색** — SELECT + ↑로 현재 목록의 파일명을 찾습니다. 한글 두벌식, 초성, 영문을 지원합니다. 달빛은 ㄷㅂ으로도 찾을 수 있습니다.
+- **시각화와 보호기** — SELECT + →로 실제 음원의 16대역 스펙트럼을 엽니다. SELECT + ←로 벽시계·레코드·별밤을 고르고 SELECT + START로 미리 봅니다.
+- **사진과 독서** — JPEG·BMP·PNG·GIF, 5초 슬라이드 쇼, TXT·MD와 문서 24개의 마지막 쪽 및 책갈피를 지원합니다. 문서에서 SELECT + X로 책갈피를 표시하고 SELECT + A로 돌아갑니다.
+- **트래커와 칩 음악** — MOD·XM·S3M·NSF·GBS·VGM을 22.05 kHz로 합성합니다. 파일당 512 KiB, 트래커 16채널까지입니다. NSF는 기본 APU만 지원하며 NSF·GBS는 기본 곡을 재생합니다. 복잡한 곡과 일부 음원 칩에는 제한이 있습니다.
+- **DPG 영상** — 최대 256×192 MPEG-1과 MP2 또는 무음 조합을 지원합니다. Python과 FFmpeg·ffprobe 설치 후 PC에서 `python tools/to_dpg.py input.mp4 output.dpg`로 192×144, 10fps 파일을 만드세요.
+- **안정성** — 재생 버퍼를 우선 채우고 압축한 스킨을 VRAM에 직접 풉니다. NSF 채널 배열 초과 쓰기와 영상 재생 중 짧은 START 입력을 놓치는 문제를 고쳤습니다.
+
+melonDS의 DS 모드에서 120개 판정과 덮개 시험을 통과했습니다. 실물 DS·DS Lite와 카트리지별 호환성은 아직 확인하지 못했습니다. 큰 폴더에서는 메모리가 부족할 수 있습니다.
+
+### English · Changes since public alpha.7
+
+This release updates DS and DS Lite only. Back up your card, replace `roms/ds_music.nds` and merge the optional `_dsmusic/skins/` folder at the card root. Keep your settings and favorites. A DLDI-capable launcher is required. DSi and Windows users should keep alpha.7.
+
+- Four built-in themes and 18 optional skins, 96×96 cover art, timed LRC lyrics, PCM WAV, M3U/M3U8 and sleep timers.
+- Search file names in the current list with SELECT + Up. The touch keyboard accepts Korean initials, Hangul and Latin letters.
+- Live 16-band spectrum, analog clock, vinyl and night skyline savers. Read TXT/MD with bookmarks or browse JPEG/BMP/PNG/GIF with a slideshow.
+- MOD/XM/S3M up to 16 channels, base-APU NSF, GBS and uncompressed VGM. Maximum 512 KiB each. NSF and GBS play the default song. Chip compatibility varies.
+- DPG movies up to 256×192 with MPEG-1 and MP2 or silence. The included Python converter uses FFmpeg and ffprobe to produce 192×144 video at 10 fps.
+- Passed 120 melonDS checks and lid tests. Physical consoles and cartridges remain unverified.
+
+### Source and credits
+
+Source.zip contains the tagged source. Relink.zip provides ARM objects and the Rust archive for relinking with modified Game_Music_Emu. See player/ntr/vendor/README.md. Thanks to Game_Music_Emu (LGPL 2.1), libxmp-lite (MIT), Helix, dr_flac, BlocksDS and the other projects credited in the package. Helix DNA Client technology included.
+
 # DS Music · DSi Music 0.54.0-alpha.7
 
 **공개 알파** · [English quick start](distribution/QuickStart.en.md) · English notes below

@@ -22,6 +22,8 @@
 #include "lang.h"
 #include "library.h"
 #include "player.h"
+#include "pages.h"
+#include "pocket.h"
 #include "profile.h"
 #include "settings.h"
 #include "ui.h"
@@ -81,6 +83,7 @@ static uint16_t *vram_top, *vram_bottom;
 static volatile bool present_req;
 static ui_rows_t present_top, present_bottom;
 static volatile uint32_t vblanks;
+static volatile uint32_t film_presses;
 static bool screens_on = true;
 static bool force_all = true;
 static bool ui_ready;               // skin_init() done: frames may be drawn
@@ -108,7 +111,29 @@ static int touch_y0, touch_top0;
 static bool touch_drag;
 static uint32_t touch_since, touch_repeat;
 static uint32_t last_input_ms;
-static bool select_used;
+static bool select_used=true, from_playlist, page_dirty;
+static uint32_t sleep_end;
+static unsigned sleep_choice;
+
+static void close_page(void)
+{
+    if (page.mode) { pages_close(); force_all=true; }
+}
+
+// The persistent resume record identifies a folder or Favorites. For an
+// imported list, resume the actual file in its folder, never as a favourite.
+static void queue_location(const char **dir,const char **name)
+{
+    static char folder[512];
+    const char *leaf=strrchr(*name,'/');
+    if (!from_playlist || !leaf) return;
+    size_t n=strlen(*dir), len=leaf+1-*name;
+    memcpy(folder,*dir,n);
+    memcpy(folder+n,*name,len);
+    folder[n+len]=0;
+    *dir=folder;
+    *name=leaf+1;
+}
 
 static uint32_t settings_change_ms, last_save_ms;
 static bool settings_changed;       // the user changed a setting; saved after SAVE_SETTLE_MS
@@ -124,6 +149,7 @@ static struct {
     uint32_t since_ms, last_ms;
     uint32_t shown;                 // snapshot value, 0 = no indicator
 } scan;
+static void pump(void);
 static bool pumping;                // inside pump(): no drawing from there
 
 static uint32_t now_ms(void)
@@ -135,6 +161,12 @@ static void vblank_irq(void)
 {
     vblanks++;
     audio_vblank();
+    // Decoding an MPEG picture can span several VBlanks. Remember short
+    // transport presses without calling libnds input or the player in IRQ.
+    static uint32_t previous;
+    uint32_t pad=~REG_KEYINPUT;
+    if (!(pad&KEY_SELECT)) film_presses |= (pad & ~previous) & (KEY_START|KEY_B);
+    previous=pad;
     if (present_req)
     {
         // Line-sized DMA stays ahead of the beam when started at VBlank.
@@ -194,6 +226,7 @@ static void update_resume_point(void)
         return;
     // Any path the player opens fits. One that cannot be stored leaves no
     // resume point at all, never the one of an earlier track.
+    queue_location(&dir,&name);
     settings_resume_set(dir, name, now.state == PL_ENDED ? 0 : now.elapsed_ms);
 }
 
@@ -335,8 +368,10 @@ static void cycle_repeat(void)
 
 static void next_palette(void)
 {
-    int n = skin_palette_count();
+    int n = theme_count();
     settings.palette = n > 0 ? (settings.palette + 1) % n : 0;
+    theme_select(pump);
+    say(theme_title());
     force_all = true;
     mark_settings();
 }
@@ -361,6 +396,7 @@ static void show_playing(void)
         say(T(T_NOTHING));
         return;
     }
+    queue_location(&dir,&name);
     if (strchr(name, '/'))
         lib_open_favorites(name);
     else if (!lib_open_folder(dir, name))
@@ -386,6 +422,9 @@ static void toggle_setting(int i)
     case SET_PALETTE: next_palette(); break;
     case SET_SHUFFLE: set_shuffle(!settings.shuffle); break;
     case SET_REPEAT: cycle_repeat(); break;
+    case SET_SAVER: pocket_saver(); break;
+    case SET_VISUAL: pocket_visual(); break;
+    case SET_FIND: lib_open_folder(LIB_ROOT,NULL); pocket_search(); force_all=true; return;
     default: return;
     }
     lib.serial++;
@@ -394,6 +433,7 @@ static void toggle_setting(int i)
 
 static void activate(int i)
 {
+    close_page();
     if (lib.kind == LIST_SETTINGS)
     {
         toggle_setting(i);
@@ -418,10 +458,23 @@ static void activate(int i)
             say(T(T_NO_CARD));
         return;
     }
+    int kind=lib_row_kind(i);
+    if (kind==UI_ROW_PHOTO || kind==UI_ROW_TEXT || kind==UI_ROW_LIST)
+    {
+        static char path[512];
+        snprintf(path,sizeof(path),"%s%s",lib.cwd,lib.entries[e].name);
+        if (!pages_open(path,kind))
+            say(settings.english ? "Cannot open file" : "파일 열기 실패");
+        force_all=true;
+        return;
+    }
     if (!player_play(lib.cwd, lib.entries, lib.count, e, 0, false))
         say(T(T_CANNOT_PLAY));
     else
+    {
+        from_playlist=lib.kind==LIST_PLAYLIST;
         save_now();
+    }
 }
 
 static void hold_begin(int dir)
@@ -483,7 +536,7 @@ static void control(int ctl)
         break;
     case UI_CTL_VOL_DOWN: change_volume(-1); break;
     case UI_CTL_VOL_UP: change_volume(1); break;
-    case UI_CTL_BACK: lib_up(); break;
+    case UI_CTL_BACK: if (page.mode) close_page(); else lib_up(); break;
     case UI_CTL_FAVORITE: toggle_favorite(); break;
     case UI_CTL_SHUFFLE: set_shuffle(!settings.shuffle); break;
     case UI_CTL_REPEAT: cycle_repeat(); break;
@@ -577,10 +630,74 @@ static void keys_input(uint32_t down, uint32_t held, uint32_t rep, uint32_t up, 
         if (up & (KEY_L | KEY_R)) hold_end();
         return;
     }
+    if (page.mode==VIEW_FIND)
+    {
+        touchPosition tp;
+        int x=-1,y=-1;
+        if (down&KEY_TOUCH) { touchRead(&tp); x=tp.px; y=tp.py; }
+        if (down || rep)
+        {
+            int result=pocket_key(down,rep,x,y);
+            force_all=true;
+            if (result!=-1)
+            {
+                close_page();
+                if (result>=0) { lib_set_cursor(result); activate(result); }
+            }
+            if (down&KEY_START) player_toggle();
+        }
+        select_used=true;
+        return;
+    }
+    if (down & KEY_SELECT) select_used=false;
     if (held & KEY_SELECT)
     {
-        if (down & (KEY_A | KEY_B | KEY_X | KEY_Y | KEY_L | KEY_R | KEY_UP | KEY_DOWN))
-            select_used = true;
+        if ((down|held) & ~KEY_SELECT) select_used=true;
+        if (page.mode==VIEW_BOOK && (down&(KEY_X|KEY_A)))
+        {
+            pocket_mark((down&KEY_A)!=0);
+            page_dirty=true;
+            return;
+        }
+        if (down&KEY_UP)
+        {
+            close_page();
+            if (!pocket_search()) say(settings.english ? "Open a folder first" : "폴더에서 검색하세요");
+            force_all=true;
+            return;
+        }
+        if (down&KEY_START)
+        {
+            if (page.mode==VIEW_PHOTO) pocket_slides();
+            else { close_page(); page.mode=VIEW_SAVER; page.option=saver ? saver : 1; }
+            force_all=true;
+            return;
+        }
+        if (down&KEY_RIGHT)
+        {
+            if (page.mode) close_page();
+            else { page.mode=VIEW_SCOPE; force_all=true; }
+            return;
+        }
+        if (down&KEY_LEFT)
+        {
+            close_page();
+            pocket_saver();
+            say(settings.english ? (const char *[]){"Saver off","Station clock","Vinyl","Starlight"}[saver] :
+                (const char *[]){"보호기 끔","벽시계","레코드","별밤"}[saver]);
+            lib.serial++;
+            return;
+        }
+        if (down & (KEY_A|KEY_B|KEY_DOWN)) close_page();
+        if (down & KEY_DOWN)
+        {
+            static const int minutes[]={0,15,30,60};
+            static char timer[48];
+            sleep_choice=(sleep_choice+1)%4;
+            sleep_end=now_ms()+60000*minutes[sleep_choice];
+            snprintf(timer,sizeof(timer),settings.english ? "Sleep in %d min" : "취침 예약  %d분",minutes[sleep_choice]);
+            say(sleep_choice ? timer : settings.english ? "Sleep off" : "취침 예약 해제");
+        }
         if (down & KEY_A) show_playing();
         if (down & KEY_B) lib_open_folder(LIB_ROOT, NULL);
         if (down & KEY_X) toggle_favorite();
@@ -589,8 +706,25 @@ static void keys_input(uint32_t down, uint32_t held, uint32_t rep, uint32_t up, 
         if (down & KEY_R) cycle_repeat();
         return;
     }
-    if (up & KEY_SELECT)
-        select_used = false;
+    if ((up & KEY_SELECT) && !select_used)
+    {
+        select_used=true;
+        if (page.mode) close_page();
+        else
+        {
+            pl_now_t now;
+            player_now(&now);
+            if (now.loaded) { pages_words(&now); force_all=true; }
+            else say(T(T_NOTHING));
+        }
+    }
+    if (page.mode && (down & KEY_B)) { close_page(); down&=~KEY_B; }
+    if (page.mode==VIEW_BOOK && (rep & (KEY_LEFT|KEY_RIGHT|KEY_UP|KEY_DOWN)))
+    {
+        pages_turn(rep & (KEY_LEFT|KEY_UP) ? -1 : 1);
+        page_dirty=true;
+        rep&=~(KEY_LEFT|KEY_RIGHT|KEY_UP|KEY_DOWN);
+    }
     if (rep & KEY_UP) lib_move(-1, true);
     if (rep & KEY_DOWN) lib_move(1, true);
     if (rep & KEY_LEFT) lib_move(-UI_ROWS, false);
@@ -634,6 +768,7 @@ static void lid_and_screens(bool lid, bool any_input)
     bool playing = now.state == PL_PLAYING || now.state == PL_BUFFERING;
     if (lid && !lid_was_closed)
     {
+        if (lib_card_ok && !pocket_save()) say(T(T_SAVE_FAILED));
         if (settings.lid == LID_PAUSE_SLEEP && playing)
         {
             player_pause();
@@ -674,6 +809,13 @@ static void lid_and_screens(bool lid, bool any_input)
     uint32_t limit = timeout[settings.screen_off % SCREEN_OFF_MODES];
     if (any_input)
         screens_power(true);
+    else if (saver && !page.mode && screens_on && now_ms()-last_input_ms>=30000)
+    {
+        page.mode=VIEW_SAVER;
+        page.option=saver;
+        force_all=true;
+    }
+    else if (page.mode==VIEW_SAVER || page.mode==VIEW_FILM || slides) return;
     else if (limit && playing && screens_on && now_ms() - last_input_ms > limit)
     {
         screens_power(false);
@@ -702,7 +844,14 @@ static void update_meters(bool playing)
 {
     static int16_t lr[2 * 1090];
     uint16_t pl = 0, pr = 0;
-    if (playing && audio_peek(lr, 1090))
+    bool have=playing && audio_peek(lr,1090);
+    if (page.mode==VIEW_SCOPE || (visual && !page.mode))
+    {
+        pocket_spectrum(have ? lr : NULL);
+        memcpy(snap.levels,levels,sizeof(levels));
+    }
+    else memset(snap.levels,0,sizeof(snap.levels));
+    if (have)
     {
         for (int i = 0; i < 1090; i++)
         {
@@ -729,6 +878,8 @@ static void build_snapshot(void)
     uint32_t t = now_ms();
 
     snap.api_version = UI_API_VERSION;
+    snap.page=&page;
+    snap.cover=pages_art(now.serial);
     snap.now_ms = t;
     static const uint8_t states[] = { UI_STATE_STOPPED, UI_STATE_BUFFERING, UI_STATE_PLAYING,
                                       UI_STATE_PAUSED, UI_STATE_STOPPED };
@@ -779,7 +930,9 @@ static void build_snapshot(void)
     snap.list_kind = lib.kind;
     snap.no_card = !lib_card_ok;
     snap.list_truncated = lib.truncated;
-    if (lib.kind == LIST_FOLDER)
+    if (lib.kind==LIST_PLAYLIST)
+        snprintf(folder_buf,sizeof(folder_buf),"%s",lib_playlist_name());
+    else if (lib.kind == LIST_FOLDER)
         snprintf(folder_buf, sizeof(folder_buf), "%s", lib.cwd);
     else
         snprintf(folder_buf, sizeof(folder_buf), "%s", T(lib.kind == LIST_FAVORITES ? T_FAVORITES : T_SETTINGS));
@@ -788,10 +941,16 @@ static void build_snapshot(void)
     snap.list_count = (uint16_t)total;
     snap.list_top = (uint16_t)lib.top;
     snap.cursor = (uint16_t)lib.cursor;
+    // A playlist can repeat a path. Use the original slot even in shuffle mode.
+    bool exact_row = lib.kind == LIST_PLAYLIST && from_playlist && now.count == lib.count &&
+                     now.index >= 0 && now.index < lib.count &&
+                     !strncmp(now.path, LIB_ROOT, sizeof(LIB_ROOT)-1) &&
+                     !strcmp(now.path+sizeof(LIB_ROOT)-1, lib.entries[now.index].name);
     snap.row_count = 0;
     for (int i = 0; i < UI_ROWS && lib.top + i < total; i++)
     {
-        lib_row(lib.top + i, &snap.rows[i], row_text[i], now.path);
+        lib_row(lib.top + i, &snap.rows[i], row_text[i],
+                exact_row && lib.top+i != now.index ? NULL : now.path);
         if (touch_ctl == UI_CTL_ROW0 + i && !touch_drag)
             snap.rows[i].flags |= UI_ROWF_PRESSED;
         snap.row_count++;
@@ -815,12 +974,13 @@ static void build_snapshot(void)
     {
         snap.hour = tm->tm_hour;
         snap.minute = tm->tm_min;
+        snap.second = tm->tm_sec;
     }
 
     // What changed.
     uint16_t c = 0;
     const ui_snapshot_t *p = &prev_snap;
-    if (now.serial != prev_track_serial || snap.rate != p->rate || snap.track_number != p->track_number ||
+    if (snap.cover!=p->cover || now.serial != prev_track_serial || snap.rate != p->rate || snap.track_number != p->track_number ||
         snap.track_count != p->track_count || snap.kbps != p->kbps)
         c |= UI_CHANGED_TRACK;
     if (snap.elapsed_ms / 100 != p->elapsed_ms / 100 || snap.duration_ms != p->duration_ms)
@@ -843,6 +1003,12 @@ static void build_snapshot(void)
         c |= UI_CHANGED_CLOCK;
     if (snap.palette != p->palette || snap.english != p->english)
         c |= UI_CHANGED_ALL;
+    if (memcmp(snap.levels,p->levels,sizeof(levels))) c|=UI_CHANGED_LEVEL;
+    if (page.mode==VIEW_SCOPE && (c&(UI_CHANGED_LEVEL|UI_CHANGED_TRACK|UI_CHANGED_STATE|UI_CHANGED_VOLUME))) page_dirty=true;
+    if (page.mode==VIEW_SAVER && (snap.second!=p->second || (c&UI_CHANGED_TRACK) ||
+        (page.option!=1 && t/125!=p->now_ms/125))) page_dirty=true;
+    if (page_dirty) c|=UI_CHANGED_PAGE;
+    page_dirty=false;
     if (force_all)
         c = UI_CHANGED_ALL;
     snap.changed = c;
@@ -856,6 +1022,34 @@ static void frame(void)
     uint32_t t = now_ms();
     if (t - last_ui_ms < UI_PERIOD_MS && !force_all)
         return;
+    // Limit view polling to LCD refreshes. player_now includes 64-bit division.
+    if (pocket_step(t)) force_all=true;
+    if (page.mode==VIEW_PHOTO && pages_animate(t)) page_dirty=true;
+    if (!scan.active && (page.mode==VIEW_FILM || !page.mode))
+    {
+        pl_now_t now;
+        player_now(&now);
+        if (page.mode==VIEW_FILM || (now.info && !strcmp(now.info->codec,"DPG")))
+        {
+            bool active=page.mode==VIEW_FILM;
+            if (film_frame(&now,pump)) page_dirty=true;
+            if (active && page.mode!=VIEW_FILM) force_all=true;
+        }
+    }
+    if (page.mode==VIEW_WORDS)
+    {
+        pl_now_t now;
+        player_now(&now);
+        if (pages_sync(&now)) page_dirty=true;
+    }
+    else if (!scan.active && !page.mode && !hold.active && !touch_ctl &&
+             (audio_level()>=2*LOW_LEVEL || !player_hungry()))
+    {
+        pl_now_t now;
+        player_now(&now);
+        if (now.state==PL_PAUSED || audio_level()>=2*LOW_LEVEL)
+            pages_cover(&now);
+    }
     build_snapshot();
     if (!snap.changed)
         return;
@@ -1077,7 +1271,7 @@ static void notices(void)
         "DS Music " NTR_VERSION "\n"
         "Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. "
         "All rights reserved.\n"
-        "RPSL 1.0 source: Source.zip in DSi Music " NTR_VERSION ", see LICENSE.txt";
+        "RPSL 1.0 source: Source.zip in DS Music " NTR_VERSION ", see LICENSE.txt";
     __asm__ volatile ("" : : "r"(notice));
 }
 
@@ -1121,6 +1315,7 @@ int main(int argc, char **argv)
 
     audio_init();
     player_init();
+    pages_init(pump);
     lib_init(pump, scan_progress);
     lib_card_ok = fatInitDefault();
 
@@ -1134,6 +1329,9 @@ int main(int argc, char **argv)
         fav_load();
     else
         say(T(T_NO_CARD));
+    themes_init(lib_card_ok);
+    theme_select(pump);
+    if (lib_card_ok) pocket_load();
     skin_init();
     ui_ready = true;
     lib_open_folder(LIB_ROOT, NULL);
@@ -1154,6 +1352,14 @@ int main(int argc, char **argv)
             down = keysDown();
             rep = keysDownRepeat();
             up = keysUp();
+            int irq=enterCriticalSection();
+            uint32_t missed=film_presses;
+            film_presses=0;
+            leaveCriticalSection(irq);
+            // The ARM7 report can trail the physical edge by a frame.
+            // Use a single source for transport edges to avoid two toggles.
+            if (page.mode==VIEW_FILM && !(keysHeld()&KEY_SELECT))
+                down=(down & ~(KEY_START|KEY_B)) | missed;
         }
         uint32_t held = keysHeld();
         bool lid = (held & KEY_LID) != 0;
@@ -1162,17 +1368,31 @@ int main(int argc, char **argv)
             last_input_ms = now_ms();
 
         // A press that only wakes the screens does nothing else.
-        if (!screens_on && any && !lid)
+        if (page.mode==VIEW_SAVER && any && !lid)
+        {
+            if (down & (KEY_LEFT|KEY_RIGHT))
+            {
+                page.option=(page.option+((down&KEY_RIGHT) ? 0 : 1))%3+1;
+                page_dirty=true;
+            }
+            else close_page();
+            select_used=true;
+            touch_ctl=UI_CTL_NONE;
+            screens_power(true);
+        }
+        else if (!screens_on && any && !lid)
         {
             screens_power(true);
+            select_used=true;
             down = rep = 0;
             up &= ~KEY_TOUCH;
             touch_ctl = UI_CTL_NONE;
         }
         else
         {
+            bool keyboard=page.mode==VIEW_FIND;
             keys_input(down, held, rep, up, lid);
-            if (!lid)
+            if (!lid && !keyboard && page.mode!=VIEW_FIND)
                 touch_input(down, held, up);
         }
         hold_update();
@@ -1183,9 +1403,24 @@ int main(int argc, char **argv)
         if (m)
             say(m);
 
+        if (sleep_choice && (int32_t)(now_ms()-sleep_end)>=0)
+        {
+            sleep_choice=0;
+            player_pause();
+            save_wanted=true;
+            say(settings.english ? "Sleep timer" : "취침 예약 종료");
+        }
         if (audio_level() >= LOW_LEVEL || !player_hungry())
+        {
             frame();
+        }
 
+        static uint32_t pocket_due;
+        if (lib_card_ok && (int32_t)(now_ms()-pocket_due)>=0 && (audio_level()>=LOW_LEVEL || !player_hungry()))
+        {
+            pocket_due=now_ms()+2000;
+            if (!pocket_save()) { say(T(T_SAVE_FAILED)); pocket_due+=30000; }
+        }
         housekeeping();
         update_probe();
         ntr_probe.lid = lid;

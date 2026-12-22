@@ -141,6 +141,15 @@ pub unsafe extern "C" fn mq_build(
         return 0;
     }
     let entries = slice::from_raw_parts(entries, n as usize);
+    // DPG is a single, explicit selection. Never auto-play movies between songs.
+    let skip = |e: &Entry| {
+        if cfg!(feature = "ntr") && n == 1 && e.dir == 0 && !e.name.is_null()
+            && CStr::from_ptr(e.name.cast()).to_bytes().rsplit(|&c| c == b'.').next()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case(b"dpg")) {
+            return false;
+        }
+        skip(e)
+    };
     if skip(&entries[selected as usize]) {
         return 0;
     }

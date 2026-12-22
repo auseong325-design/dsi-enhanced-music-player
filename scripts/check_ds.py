@@ -93,7 +93,7 @@ def main():
         raise SystemExit(__doc__.split("\n\n")[1])
     version = sys.argv[2] if len(sys.argv) == 3 else re.search(
         r'^#define APP_VERSION "([0-9][0-9.a-z-]+)"$',
-        (Path(__file__).resolve().parents[1] / "player/arm9/source/app.h").read_text("utf8"), re.M)[1]
+        (Path(__file__).resolve().parents[1] / "player/ntr/version.h").read_text("utf8"), re.M)[1]
     verify(Path(sys.argv[1]).read_bytes(), version)
     print(f"OK: DS Music {version} NTR ROM with a 32 KiB DLDI stub")
 

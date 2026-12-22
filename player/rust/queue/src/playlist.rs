@@ -11,7 +11,11 @@ struct Line {
 
 fn media(name: &str) -> bool {
     name.rsplit_once('.')
-        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("flac") || ext.eq_ignore_ascii_case("mp3"))
+        .is_some_and(|(_, ext)| {
+            ext.eq_ignore_ascii_case("flac")
+                || ext.eq_ignore_ascii_case("mp3")
+                || (cfg!(feature = "ntr") && ["wav", "mod", "xm", "s3m", "nsf", "gbs", "vgm"].iter().any(|s| ext.eq_ignore_ascii_case(s)))
+        })
 }
 
 // Canonicalize in the output buffer. Only local FAT / SD drives are valid.
@@ -288,6 +292,12 @@ unsafe extern "C" fn music_playlist_line(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn wav_only_in_ds_playlists() {
+        assert_eq!(media("disc/Track.WaV"), cfg!(feature = "ntr"));
+        assert!(!media("disc/cover.jpg"));
+    }
+
     #[test]
     fn local_only() {
         let mut buf = [0; 512];

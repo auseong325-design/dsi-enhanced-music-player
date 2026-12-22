@@ -26,12 +26,15 @@ gcc -std=gnu11 -O1 -g $san -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
     "$player/engine/resampler.c" "$player/ntr/arm9/src_tables_ntr.c" "$out/font12_bin.c" \
     -lm -o "$out/host_ntr"
 "$out/host_ntr"
+gcc -std=gnu11 -O1 -g $san -Wall -Wextra -Werror -I"$player/engine" \
+    "$here/host_wav.c" "$player/ntr/arm9/wav.c" -o "$out/host_wav"
+"$out/host_wav"
 # Storage core: settings record, favourites, folder lists, text and scroll
 # helpers. rename/remove/malloc are wrapped to follow FAT rules and to fail
 # or stop at every step.
 gcc -std=gnu11 -O1 -g $san -Wall -Wextra -Werror -Wno-unused-parameter \
     -I"$player/ntr" -I"$player/ntr/arm9" -I"$player/engine" \
-    "$here/host_core.c" "$player/ntr/arm9/library.c" "$player/ntr/arm9/settings.c" \
+    -ffunction-sections -Wl,--gc-sections "$here/host_core.c" "$player/ntr/arm9/library.c" "$player/ntr/arm9/settings.c" \
     "$player/ntr/arm9/util.c" "$player/ntr/arm9/lang.c" \
     -Wl,--wrap=rename,--wrap=remove,--wrap=malloc -o "$out/host_core"
 "$out/host_core"

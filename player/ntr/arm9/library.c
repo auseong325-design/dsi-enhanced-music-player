@@ -9,6 +9,7 @@
 #include "decoder.h"
 #include "lang.h"
 #include "library.h"
+#include "pocket.h"
 #include "settings.h"
 #include "util.h"
 
@@ -166,6 +167,65 @@ static void select_name(const char *name)
         }
 }
 
+static ui_row_kind_t file_kind(const char *name)
+{
+    const char *ext=strrchr(name,'.');
+    if (!ext) return UI_ROW_INFO;
+    if (!strcasecmp(ext,".mp3")) return UI_ROW_MP3;
+    if (!strcasecmp(ext,".flac")) return UI_ROW_FLAC;
+    if (!strcasecmp(ext,".wav")) return UI_ROW_WAV;
+    if (!strcasecmp(ext,".dpg")) return UI_ROW_FILM;
+    if (decoder_supported(name)) return UI_ROW_RETRO;
+    if (!strcasecmp(ext,".m3u") || !strcasecmp(ext,".m3u8")) return UI_ROW_LIST;
+    if (!strcasecmp(ext,".txt") || !strcasecmp(ext,".md")) return UI_ROW_TEXT;
+    if (!strcasecmp(ext,".jpg") || !strcasecmp(ext,".jpeg") || !strcasecmp(ext,".bmp") ||
+        !strcasecmp(ext,".png") || !strcasecmp(ext,".gif"))
+        return UI_ROW_PHOTO;
+    return UI_ROW_INFO;
+}
+
+// Paths in an M3U can span folders. Store them relative to the card root
+// like favourites, but preserve duplicates and the original line order.
+static char playlist_path[512];
+const char *lib_playlist_name(void) { return strrchr(playlist_path,'/')+1; }
+
+typedef struct { char text[512]; uint32_t a,b; } parsed_line_t;
+extern int music_playlist_line(parsed_line_t *,const void *,size_t,const char *,int,int,
+                               const uint16_t *,char *);
+extern const uint16_t cp949_table[];
+
+bool lib_playlist(const char *path,char *text)
+{
+    static parsed_line_t line;
+    static char scratch[4097];
+    list_t next={.kind=LIST_PLAYLIST,.cwd=LIB_ROOT};
+    size_t bytes=0;
+    int cap=0;
+    for (unsigned i=0;*text;i++)
+    {
+        if (!(i%16) && pump) pump();
+        char *end=strchr(text,'\n');
+        size_t n=end ? (size_t)(end-text) : strlen(text);
+        int kind=music_playlist_line(&line,text,n,lib.cwd,1,0,cp949_table,scratch);
+        text+=n+(end!=NULL);
+        if (kind==7 || kind==-2) { free_names(&next); return false; } // no CUE boundaries
+        if (kind<0 || (kind==1 && strncmp(line.text,LIB_ROOT,sizeof(LIB_ROOT)-1)))
+        {
+            next.truncated=true;
+            continue;
+        }
+        if (kind==1 && add(&next,&cap,&bytes,line.text+sizeof(LIB_ROOT)-1,false)!=ADD_OK)
+        {
+            next.truncated=true;
+            break;
+        }
+    }
+    if (!next.count) { free_names(&next); return false; }
+    strcpy(playlist_path,path);
+    list_replace(&next);
+    return true;
+}
+
 bool lib_open_folder(const char *path, const char *select)
 {
     list_t next = { .kind = LIST_FOLDER };
@@ -217,7 +277,7 @@ bool lib_open_folder(const char *path, const char *select)
             if (!dir && !S_ISREG(st.st_mode))
                 continue;
         }
-        if (!dir && !decoder_supported(e->d_name))
+        if (!dir && file_kind(e->d_name)==UI_ROW_INFO)
             continue;
         add_t r = add(&next, &cap, &bytes, e->d_name, dir);
         if (r == ADD_OK)
@@ -309,6 +369,16 @@ static void parent(const char *cwd, char *out, size_t n, char *child, size_t cn)
 
 void lib_up(void)
 {
+    if (lib.kind==LIST_PLAYLIST)
+    {
+        static char dir[512];
+        const char *name=lib_playlist_name();
+        size_t n=name-playlist_path;
+        memcpy(dir,playlist_path,n);
+        dir[n]=0;
+        if (!lib_open_folder(dir,name)) lib_open_folder(LIB_ROOT,NULL);
+        return;
+    }
     if (lib.kind != LIST_FOLDER)
     {
         int row = lib.kind == LIST_FAVORITES ? 0 : 1;
@@ -384,14 +454,15 @@ ui_row_kind_t lib_row_kind(int i)
         return UI_ROW_INFO;
     if (lib.entries[i].dir)
         return UI_ROW_FOLDER;
-    const char *dot = strrchr(lib.entries[i].name, '.');
-    return dot && !strcasecmp(dot, ".flac") ? UI_ROW_FLAC : UI_ROW_MP3;
+    return file_kind(lib.entries[i].name);
 }
 
 static void setting_text(int i, char *buf)
 {
     const char *k = "", *v = "";
+#ifndef MUSIC_NTR
     char num[16];
+#endif
     switch (i)
     {
     case SET_LANGUAGE: k = T(T_SET_LANGUAGE); v = T(T_V_LANGUAGE); break;
@@ -417,8 +488,12 @@ static void setting_text(int i, char *buf)
     }
     case SET_PALETTE:
         k = T(T_SET_PALETTE);
+#ifdef MUSIC_NTR
+        v = theme_title();
+#else
         snprintf(num, sizeof(num), "%u / %d", settings.palette + 1, skin_palette_count());
         v = num;
+#endif
         break;
     case SET_SHUFFLE: k = T(T_SET_SHUFFLE); v = settings.shuffle ? T(T_V_ON) : T(T_V_OFF); break;
     case SET_REPEAT:
@@ -426,6 +501,18 @@ static void setting_text(int i, char *buf)
         v = settings.repeat == UI_REPEAT_ALL ? T(T_V_REPEAT_ALL) :
             settings.repeat == UI_REPEAT_ONE ? T(T_V_REPEAT_ONE) : T(T_V_OFF);
         break;
+#ifdef MUSIC_NTR
+    case SET_SAVER:
+        k=settings.english ? "Screen saver" : "화면 보호기";
+        v=settings.english ? (const char *[]){"Off","Station clock","Vinyl","Starlight"}[saver] :
+                             (const char *[]){"끔","벽시계","레코드","별밤"}[saver];
+        break;
+    case SET_VISUAL:
+        k=settings.english ? "Visualizer" : "시각화";
+        v=visual ? (settings.english ? "Spectrum" : "스펙트럼") : (settings.english ? "Stereo" : "좌우 레벨");
+        break;
+    case SET_FIND: k=settings.english ? "Find in folder" : "폴더 검색"; v="SELECT + UP"; break;
+#endif
     case SET_INFO_CPU: snprintf(buf, 128, "%s", lib_info_cpu); return;
     case SET_INFO_MEMORY: snprintf(buf, 128, "%s", lib_info_memory); return;
     case SET_INFO_VERSION: snprintf(buf, 128, "%s %s (DS)", T(T_INFO_VERSION), NTR_VERSION); return;
@@ -458,7 +545,7 @@ void lib_row(int i, ui_row_t *row, char *buf, const char *audible)
     if (i - lib.virt >= lib.count)
         return;
     const entry_t *e = &lib.entries[i - lib.virt];
-    row->name = lib.kind == LIST_FAVORITES ? base_name(e->name) : e->name;
+    row->name = lib.kind != LIST_FOLDER ? base_name(e->name) : e->name;
     if (e->dir)
         return;
     if (audible && audible[0])

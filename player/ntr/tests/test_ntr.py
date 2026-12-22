@@ -7,6 +7,9 @@ fixtures (FFmpeg tones; no personal files), drives buttons, touch and the lid,
 then checks the audio output, the player probe and the card afterwards.
 
 Every boot is a cold start of the harness. Scenarios with their own card:
+  covers    MP3 artwork, folder cover, 8-bit and 32-bit PCM
+  media     mixed folders, text and photo views, lyrics and playlist playback
+  timer     full 15-minute sleep timer when NTR_LONG_TESTS=1
   main      one long session: playback, formats, transport, browser, touch
   persist   five power cycles: settings edited while idle, paused and
             stopped, resume point, favourites, lid sleep, screen blanking
@@ -452,7 +455,7 @@ def group_main(work, album, check):
     check("native DS mode (isDSiMode() == 0)", all(r["dsi_mode"] == 0 for r in rows))
     check("DLDI card mounted", first["card_ok"] == 1)
     root = at(rows, seq.shots["root"])
-    check("root list: 2 virtual rows + Big + Music", root["list_count"] == 4, str(root["list_count"]))
+    check("root list: 2 virtual rows + Big + Music + notes", root["list_count"] == 5, str(root["list_count"]))
 
     # Main album run: 440 -> 1000 -> 660 -> 1500 -> 300 Hz.
     w = windows(pcm, frames, seq.marks["play"] + 40, seq.marks["ended"])
@@ -1082,13 +1085,392 @@ def group_nocard(work, album, check):
           f'{end["saves"]} written, {end["save_failures"]} failed')
 
 
+def group_pocket(work, album, check):
+    sd = work / "pocket" / "sd"
+    skins = sd / "_dsmusic" / "skins"
+    skins.mkdir(parents=True)
+    names = ["lagoon", "classicamp", "tape", "luna"]
+    for skin in sorted((Path(__file__).resolve().parents[1]/"skins").glob("*.dsk")):
+        if skin.stem not in names:
+            shutil.copyfile(skin, skins/skin.name)
+            names.append(skin.stem)
+    (skins/"zz-broken.dsk").write_bytes(b"DSK1"+bytes(96))
+    tone(sd/"01 바다.mp3", 520, 44100, 80, "libmp3lame",
+         meta={"title":"저녁의 파도", "artist":"DS Music", "album":"Summer Mix 2007"})
+    tone(sd/"02 달빛.mp3", 740, 44100, 80, "libmp3lame",
+         meta={"title":"달빛", "artist":"DS Music", "album":"Summer Mix 2007"})
+    (sd/"03 Letter.txt").write_text("".join(f"{i} 포구에서 온 편지\n" for i in range(1, 51)), encoding="utf8")
+    Image.new("RGB", (240, 180), (239, 96, 24)).save(sd/"04 Sunset.png")
+    Image.new("RGB", (190, 130), (38, 96, 236)).save(sd/"05 Ocean.jpg")
+    s=Seq()
+    s.wait(175)
+    s.press(DOWN)
+    s.press(DOWN)
+    s.press(A)
+    s.wait(118)
+    for i,name in enumerate(names):
+        if i:
+            s.combo(Y)
+            s.wait(20)
+        s.shot(name)
+    s.combo(Y)
+    s.wait(35)
+    s.shot("fallback")
+    s.combo(UP)
+    s.wait(25)
+    s.tap(64,78)   # initial ㄷ
+    s.tap(15,78)   # initial ㅂ
+    s.wait(12)
+    s.shot("find")
+    s.press(Y)
+    s.press(Y)
+    for x,y in [(64,78),(189,108),(89,108),(15,78),(215,108),(65,140)]:
+        s.tap(x,y)
+    s.wait(15)
+    s.shot("typed")
+    s.press(A)
+    s.wait(95)
+    s.shot("hit")
+    s.combo(RIGHT)
+    s.wait(60)
+    s.shot("scope")
+    s.press(B)
+    s.combo(START)
+    s.wait(70)
+    s.shot("clock")
+    s.press(RIGHT)
+    s.wait(24)
+    s.shot("vinyl")
+    s.press(RIGHT)
+    s.wait(25)
+    s.shot("stars")
+    s.press(B)
+    s.press(DOWN)
+    s.press(A)
+    s.wait(35)
+    s.press(RIGHT)
+    s.combo(X)
+    s.wait(19)
+    s.shot("mark")
+    s.press(RIGHT)
+    s.wait(18)
+    s.shot("third")
+    s.press(B)
+    s.wait(132)
+    s.press(A)
+    s.wait(36)
+    s.shot("reopen")
+    s.combo(A)
+    s.wait(20)
+    s.shot("recall")
+    s.press(B)
+    s.press(DOWN)
+    s.press(A)
+    s.wait(40)
+    s.combo(START)
+    s.wait(42)
+    s.shot("first")
+    s.wait(315)
+    s.shot("second")
+    s.press(B)
+    s.combo(LEFT)
+    s.wait(1860)
+    s.shot("automatic")
+    s.press(START)
+    s.wait(30)
+    s.shot("awake")
+    b=check.boot(work,"pocket","desk",s)
+    def pix(name):
+        raw=(b.out/f"shot-{s.shots[name]}.raw").read_bytes()
+        return np.frombuffer(raw,dtype=np.uint8).reshape(384,256,4)[:192,:,2::-1]
+    check("all skins", len(names)==22 and all(b.shot(n)["palette"]==i for i,n in enumerate(names)),
+          [b.shot(n)["palette"] for n in names])
+    check("invalid skin falls back", b.shot("fallback")["palette"]==0 and
+          np.array_equal(pix("fallback")[24:120,8:104],pix("lagoon")[24:120,8:104]))
+    check("initial and composed result", np.array_equal(pix("find")[42:],pix("typed")[42:]) and "달빛" in b.shot("hit")["path"], b.shot("hit")["path"])
+    check("scope response", np.count_nonzero(pix("scope")[54:154,:,1]>140)>130)
+    check("saver change", all(np.count_nonzero(pix(x)!=pix(y))>5000
+          for x,y in [("clock","vinyl"),("vinyl","stars")]))
+    check("page recall and mark", np.array_equal(pix("mark"),pix("recall")) and
+          np.array_equal(pix("third"),pix("reopen")) and not np.array_equal(pix("mark"),pix("third")))
+    check("slides", pix("first")[96,120,0]>215 and pix("second")[96,120,2]>210)
+    check("idle clock and wake", np.count_nonzero(pix("automatic")!=pix("clock"))<7000 and
+          b.shot("awake")["state"]==2)
+    check("pocket ring", b.rows[-1]["underruns"]==0, b.rows[-1]["underruns"])
+    s2=Seq()
+    s2.wait(200)
+    s2.press(DOWN)
+    s2.press(A)
+    s2.wait(44)
+    s2.shot("restored")
+    next_boot=check.boot(work,"pocket","boot",s2)
+    raw=(next_boot.out/f"shot-{s2.shots['restored']}.raw").read_bytes()
+    check("bookmark survives restart",np.array_equal(pix("mark"),np.frombuffer(raw,dtype=np.uint8).reshape(384,256,4)[:192,:,2::-1]))
+
+
+def group_synth(work, album, check):
+    import extras
+    sd = work / "synth" / "sd"
+    extras.synth_files(sd)
+    s = Seq()
+    s.wait(160)
+    s.press(DOWN)
+    formats = ["mod", "xm", "s3m", "nsf", "gbs", "vgm"]
+    for name in formats:
+        s.press(DOWN)
+        s.press(A)
+        s.wait(150)
+        s.shot(name)
+    b = check.boot(work, "synth", "music", s)
+    for name in formats:
+        r = b.shot(name)
+        t = s.shots[name]
+        w = b.windows(t-56, t)
+        peak = max((v[2] for v in w), default=0)
+        check(name+" sound", r["path"].endswith("."+name) and r["state"] == 2 and peak>20,
+              (r["path"], r["state"], r["elapsed_ms"], round(peak)))
+    check("synthesis heap stays within main RAM", max(r["heap_peak"] for r in b.rows) < 2*1024*1024)
+    check("synthesis ring", b.rows[-1]["underruns"]==0, b.rows[-1]["underruns"])
+
+
+def group_cinema(work, album, check):
+    import extras
+    extras.cinema(work / "cinema" / "sd")
+    s = Seq()
+    s.wait(160)
+    s.press(DOWN)
+    s.press(DOWN)
+    s.press(A)
+    s.wait(120)
+    s.shot("movie")
+    s.wait(95)
+    s.shot("next")
+    s.press(B)
+    s.press(DOWN)
+    s.press(A)
+    s.wait(90)
+    s.shot("png")
+    s.press(B)
+    s.press(DOWN)
+    s.press(A)
+    s.wait(23)
+    for i in range(5):
+        s.shot("gif"+str(i))
+        s.wait(16)
+    b = check.boot(work, "cinema", "view", s)
+    def pix(name):
+        data = (b.out / f"shot-{s.shots[name]}.raw").read_bytes()
+        return np.frombuffer(data, dtype=np.uint8).reshape(384, 256, 4)[:192,:,2::-1]
+    check("DPG motion", np.count_nonzero(pix("movie")[40:150,48:208]!=pix("next")[40:150,48:208])>4000)
+    check("DPG audio", b.tones(s.shots["movie"], s.shots["next"], [620]) == [620])
+    c = pix("png")[95,128]
+    check("PNG colors", c[0]>200 and c[2]<60, c)
+    colors = [int(pix("gif"+str(i))[95,128,0]) for i in range(5)]
+    check("GIF motion", max(colors)>210 and min(colors)<60, colors)
+    check("movie ring", b.rows[-1]["underruns"]==0, b.rows[-1]["underruns"])
+
+
+def group_convert(work, album, check):
+    sd = work / "convert" / "sd"
+    sd.mkdir(parents=True)
+    source = sd.parent / "clip.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                    "testsrc2=size=240x160:rate=25:duration=7", "-f", "lavfi", "-i",
+                    "sine=frequency=700:duration=7", "-c:v", "mpeg4", "-c:a", "aac",
+                    "-shortest", str(source)], check=True)
+    subprocess.run([sys.executable, str(Path(__file__).resolve().parents[1]/"tools/to_dpg.py"),
+                    str(source), str(sd/"Film.dpg")], check=True)
+    s = Seq()
+    s.wait(175)
+    s.press(DOWN)
+    s.press(DOWN)
+    s.press(A)
+    s.wait(100)
+    s.shot("first")
+    s.wait(65)
+    s.shot("second")
+    s.press(START)
+    s.wait(30)
+    s.shot("paused")
+    s.press(START)
+    s.wait(65)
+    s.shot("again")
+    b = check.boot(work, "convert", "play", s)
+    def frame(name):
+        return (b.out / f"shot-{s.shots[name]}.raw").read_bytes()[:192*256*4]
+    check("converted movie motion", frame("first")!=frame("second") and frame("second")!=frame("again"))
+    check("converted MP2", b.tones(s.shots["first"], s.shots["second"], [700]) == [700])
+    check("pause and resume", b.shot("paused")["state"]==3 and b.shot("again")["state"]==2)
+    check("movie ring", b.rows[-1]["underruns"]==0, b.rows[-1]["underruns"])
+
+
+def group_timer(work, album, check):
+    sd = work / "timer" / "sd"
+    tone(sd / "Radio.wav", 480, 16000, 924, "pcm_u8", channels=1)
+    s = Seq()
+    s.wait(150)
+    s.press(DOWN)
+    s.press(DOWN)
+    s.press(A)
+    s.wait(130)
+    s.mark("timer")
+    s.combo(DOWN)
+    s.wait(20)
+    s.shot("armed")
+    s.wait(54100)
+    b = check.boot(work, "timer", "sleep", s)
+    start = s.marks["timer"] + 3
+    paused = next((r["frame"] for r in b.rows if r["frame"] > start and r["state"] == 3), 0)
+    seconds = (paused-start)/59.826
+    check("15 minute automatic pause", 899 <= seconds <= 901 and b.rows[-1]["state"] == 3,
+          f"{seconds:.2f} seconds, final state {b.rows[-1]['state']}")
+    check("audible before and quiet after", b.tones(start+53500, start+53700, [480]) == [480] and
+          np.abs(b.pcm[-32768:].astype(float)).mean() < SILENT_RMS)
+    check("no underruns during 15 minutes", b.rows[-1]["underruns"] == 0)
+
+
+def group_covers(work, album, check):
+    sd = work / "covers" / "sd"
+    sd.mkdir(parents=True)
+    # Different sleeves, with a solid central patch for the pixel probes.
+    from PIL import ImageDraw
+    for dest, size, color in [(sd / "cover.jpg", 390, (16, 198, 77)), (work / "art.jpg", 401, (205, 19, 25))]:
+        sleeve = Image.new("RGB", (size, size), color)
+        draw = ImageDraw.Draw(sleeve)
+        draw.ellipse((240, 42, 346, 148), fill=(255, 240, 168))
+        draw.polygon([(0, 125), (220, 295), (size, 185), (size, size), (0, size)], fill=(19, 58, 74))
+        draw.polygon([(0, 270), (115, 305), (size, 254), (size, size), (0, size)], fill=(23, 32, 56))
+        sleeve.save(dest)
+    tone(work / "test.mp3", 450, 44100, 12, "libmp3lame")
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(work / "test.mp3"), "-i", str(work / "art.jpg"),
+                    "-map", "0:a", "-map", "1:v", "-c", "copy", "-id3v2_version", "3",
+                    "-disposition:v", "attached_pic", str(sd / "01 Photo.mp3")], check=True)
+    tone(sd / "02 Mono.wav", 700, 32000, 9, "pcm_u8", channels=1)
+    tone(sd / "03 Studio.wav", 920, 44100, 9, "pcm_s32le")
+    s = Seq()
+    s.wait(150)
+    s.press(DOWN)
+    s.press(DOWN)
+    s.press(A)
+    for i, name in enumerate(("id3", "folder", "studio")):
+        if i:
+            s.press(R)
+        s.wait(170)
+        s.shot(name)
+    s.combo(DOWN)
+    s.wait(20)
+    s.shot("sleep")
+    b = check.boot(work, "covers", "player", s)
+    def rgb(name):
+        raw = (b.out / f"shot-{s.shots[name]}.raw").read_bytes()
+        return np.frombuffer(raw, dtype=np.uint8).reshape(384, 256, 4)[72, 56, 2::-1]
+    check("ID3 JPEG before folder cover", rgb("id3")[0] > 175 and rgb("id3")[1] < 60, rgb("id3"))
+    check("cover.jpg on WAV", rgb("folder")[1] > 170 and rgb("folder")[0] < 60, rgb("folder"))
+    heard = b.tones(210, s.frame-1, [450, 700, 920])
+    check("MP3, 8-bit mono and 32-bit stereo WAV", heard == [450, 700, 920], heard)
+    check("no underruns during cover reads", b.rows[-1]["underruns"] == 0)
+
+
+def group_media(work, album, check):
+    # The browser and play queue share an entry array. Only sound files
+    # may reach the queue, even when pictures sort between two tracks.
+    sd = work / "media" / "sd"
+    sd.mkdir(parents=True)
+    tone(sd / "01 Radio.wav", 550, 44100, 30, "pcm_s16le")
+    (sd / "01 Radio.lrc").write_text("[00:00.00]우리 동네 라디오\n[00:02.00]창문을 열면\n"
+                                       "[00:05.00]여름이 들려온다\n", encoding="utf8")
+    (sd / "02 편지.txt").write_bytes(("7월 19일, 맑음\r\n\r\n"
+                                       "오랜만에 서랍에서 꺼낸 라디오.\r\n"
+                                       "주파수를 조금씩 돌리다 보니\r\n"
+                                       "그 여름에 듣던 노래가 나왔다.\r\n\r\n"
+                                       "테이프 맨 끝에 녹음해 뒀는데\r\n"
+                                       "마지막 소절이 잘려서 늘 거기서\r\n"
+                                       "다시 처음으로 감곤 했지.\r\n\r\n"
+                                       "두 번째 쪽\r\n" + "가나다 ABC " * 90).encode("cp949"))
+    pic = Image.new("RGB", (799, 501), (8, 48, 145))
+    for y in range(501):
+        pic.paste((20, 57 + y//4, 148 + y//5), (0, y, 799, y+1))
+    from PIL import ImageDraw
+    pen = ImageDraw.Draw(pic)
+    pen.ellipse((475, 54, 601, 180), fill=(255, 236, 163))
+    pen.polygon([(0, 380), (245, 197), (560, 460), (799, 295), (799, 501), (0, 501)], fill=(24, 89, 82))
+    pic.save(sd / "03 Hill.jpg")
+    pic.transpose(Image.Transpose.FLIP_LEFT_RIGHT).save(sd / "04 Hill.bmp")
+    (sd / "05 Mix.m3u8").write_text("#EXTM3U\n../outside.wav\n02 편지.txt\n06 Sea.wav\n"
+                                     "01 Radio.wav\n06 Sea.wav\n", encoding="utf-8-sig")
+    tone(sd / "06 Sea.wav", 890, 48000, 5, "pcm_s24le", channels=1)
+    src = {p.name: p.read_bytes() for p in sd.iterdir()}
+    s = Seq()
+    s.wait(145)
+    # Two virtual rows, then Rust places playlists ahead of normal files.
+    for _ in range(3):
+        s.press(DOWN)
+    s.press(A)
+    s.wait(42)
+    s.shot("wav")
+    s.press(SELECT)
+    s.wait(20)
+    s.shot("early")
+    s.wait(91)
+    s.shot("lyrics")
+    s.press(B)
+    for label in ("book", "jpeg", "bmp", "playlist"):
+        if label == "playlist":
+            for _ in range(4):
+                s.press(UP)
+        else:
+            s.press(DOWN)
+        s.press(A)
+        s.wait(108)
+        s.shot(label)
+        if label == "book":
+            s.press(RIGHT)
+            s.wait(20)
+            s.shot("next")
+        if label != "playlist":
+            s.press(B)
+    s.press(A)
+    s.wait(92)
+    s.shot("mono")
+    s.press(R)
+    s.wait(80)
+    s.shot("again")
+    s.press(B)
+    s.wait(42)
+    s.shot("back")
+    b = check.boot(work, "media", "views", s)
+    def pixels(key):
+        data = (b.out / f"shot-{s.shots[key]}.raw").read_bytes()
+        return np.frombuffer(data, dtype=np.uint8).reshape(384, 256, 4)[:192, :, :3]
+    check("non-audio entries excluded", b.shot("wav")["count"] == 2)
+    check("lyrics advance", np.count_nonzero(pixels("early")[22:165] != pixels("lyrics")[22:165]) > 400)
+    check("CP949 page turn", np.count_nonzero(pixels("book")[22:165] != pixels("next")[22:165]) > 900)
+    for name, x in (("jpeg", 170), ("bmp", 85)):
+        rgb = pixels(name)[54, x, ::-1]
+        check(name + " centered and scaled", rgb[0] > 230 and rgb[1] > 200 and
+              np.all(pixels(name)[0] == 0), str(rgb))
+    w = b.windows(s.shots["wav"], s.shots["playlist"])
+    check("continuous audio while reading", w and min(x[2] for x in w) > TONE_RMS and
+          b.shot("playlist")["underruns"] == 0)
+    check("M3U8 duplicates, filtering, relative paths", b.shot("playlist")["list_kind"] == 3 and
+          b.shot("playlist")["list_count"] == 3 and b.shot("mono")["count"] == 3)
+    flags = b.shot("mono")["row_flags"]
+    check("only the audible duplicate marked", bits(flags, 0) & 2 and not bits(flags, 2) & 2, hex(flags))
+    heard = b.tones(s.shots["wav"], s.shots["back"], [550, 890])
+    check("16-bit stereo and 24-bit mono WAV", heard == [550, 890, 550], str(heard))
+    check("playlist back", b.shot("back")["list_kind"] == 0 and b.shot("back")["cursor"] == 2)
+    check("all media unchanged", all((sd / key).read_bytes() == data for key, data in src.items()))
+
+
 def main():
     work, evidence = Path(sys.argv[1]), Path(sys.argv[2])
     evidence.mkdir(parents=True, exist_ok=True)
     album = work / "tones" / "Album"
     make_album(album)
-    groups = [("main", group_main), ("persist", group_persist), ("scan", group_scan), ("load", group_load),
+    groups = [("convert", group_convert), ("pocket", group_pocket), ("synth", group_synth), ("cinema", group_cinema), ("covers", group_covers), ("media", group_media), ("main", group_main), ("persist", group_persist), ("scan", group_scan), ("load", group_load),
               ("longpath", group_longpath), ("readonly", group_readonly), ("nocard", group_nocard)]
+    if os.environ.get("NTR_LONG_TESTS") == "1":
+        groups.append(("timer", group_timer))
     only = os.environ.get("NTR_TEST_GROUPS")        # debugging aid: "scan,nocard"
     if only:
         groups = [g for g in groups if g[0] in only.split(",")]

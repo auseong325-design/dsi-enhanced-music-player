@@ -1,5 +1,7 @@
 # DSi Music · 0.54.0-alpha.7
 
+**[DS Music · DS / DS Lite · 0.54.0-alpha.10](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.10)**
+
 **개발 중인 알파판**　·　[한국어](README.md)　·　[English](README.en.md)　·　[다운로드](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/tag/v0.54.0-alpha.7)　·　[빠른 시작](distribution/QuickStart.ko.md)
 
 위 화면에는 가사나 스펙트럼을 띄우고, 아래 화면에서는 다음 곡을 고르세요. DSi Music은 Nintendo DSi용 MP3·FLAC 플레이어입니다. Windows 앱과 22가지 테마를 공유하고, 음악을 듣던 기기에서 책과 사진, 짧은 영상도 열 수 있습니다. DS·DS Lite에서는 [DS Music 경량판](docs/DSi-Music/DS.md)으로 같은 음악을 들을 수 있습니다.
@@ -14,11 +16,11 @@
 
 | 기기 | 받을 파일 | 실행할 파일 |
 |---|---|---|
-| DS·DS Lite, DS 모드 | [**DS-Music-0.54.0-alpha.7-NTR.zip**](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/DS-Music-0.54.0-alpha.7-NTR.zip) · [경량판 사용법](docs/DSi-Music/DS.md) | `roms/ds_music.nds` |
+| DS·DS Lite, DS 모드 | [**DS-Music-0.54.0-alpha.10-NTR.zip**](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.10/DS-Music-0.54.0-alpha.10-NTR.zip) · [경량판 사용법](docs/DSi-Music/DS.md) | `roms/ds_music.nds` |
 | DSi 모드 | [**DSi-Music-0.54.0-alpha.7-SD.zip**](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/DSi-Music-0.54.0-alpha.7-SD.zip) | `roms/dsi_music.nds` |
 | DSi 모드와 Windows x64 | [**DSi-Music-0.54.0-alpha.7.zip**](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/DSi-Music-0.54.0-alpha.7.zip) | 위 DSi판과 `PC/DSi-Music.exe` |
 
-**DS·DS Lite에서 듣기**　카드를 백업하고 경량판의 `roms/ds_music.nds`와 음악을 복사하세요. DLDI 드라이버로 카드에 접근할 수 있는 홈브루 런처에서 실행합니다. 폴더 안에서 **A**로 재생하고 **START**로 멈추거나 이어 듣습니다. 즐겨찾기, 셔플·반복, 구간 탐색, 이어 듣기와 네 가지 색상을 지원합니다. 카트리지별 실기 호환성은 확인 전입니다.
+**DS·DS Lite에서 듣기**　카드를 백업하고 경량판의 `roms/ds_music.nds`와 음악을 복사하세요. DLDI 드라이버로 카드에 접근할 수 있는 홈브루 런처에서 실행합니다. 폴더 안에서 **A**로 재생하고 **START**로 멈추거나 이어 듣습니다. 즐겨찾기, 셔플·반복, 구간 탐색, 이어 듣기와 22가지 테마을 지원합니다. 카트리지별 실기 호환성은 확인 전입니다.
 
 | 아쿠아 · MP3 재생 | 그래파이트 · 즐겨찾기 | 라임 · FLAC 재생 |
 |:---:|:---:|:---:|
@@ -40,7 +42,7 @@
 |---|---|---|
 | DSpico에서 DSi 모드로 실행 | 사용 가능 | 호환 DSpico에서 PC 연결 메뉴로 선택 |
 | TWiLight Menu++ 등에서 DSi 모드로 실행 | 시험 지원. TWL 모드로 저장 장치에 접근할 수 있어야 합니다. | DSpico가 없으면 꺼짐 |
-| DS·DS Lite 또는 DS 모드 | 별도 `ds_music.nds`로 MP3·FLAC 재생 | 미지원 |
+| DS·DS Lite 또는 DS 모드 | 별도 `ds_music.nds`로 MP3·FLAC·WAV 및 레트로 음악 재생 | 미지원 |
 
 DSi판은 DSi의 확장 메모리와 134 MHz CPU를 사용하고 Wi-Fi는 고급 연결 설정을 사용합니다. USB 오디오는 실제 DSpico와 PC에서 확인했습니다. 런처별 실기 호환성과 실제 무선 연결은 확인이 필요합니다.
 

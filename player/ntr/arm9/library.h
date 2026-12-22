@@ -4,7 +4,7 @@
 // a notice) and LIB_MAX_FAVORITES favourites. A list also stops, marked the
 // same way, before it takes the memory its own play queue and the decoders
 // need, and when the card fails in the middle of a folder: what was read
-// stays listed and playable. Only folders, .mp3 and .flac are listed. Reading a folder calls the
+// stays listed and playable. Viewer and playlist entries stay outside music queues. Reading a folder calls the
 // pump every few entries, so audio keeps flowing while a large folder
 // loads, and reports its progress for the display.
 #ifndef NTR_LIBRARY_H__
@@ -22,11 +22,11 @@
 #define LIB_HEAP_RESERVE    (256u * 1024)   // kept free for the decoders while listing
 
 typedef enum { LIST_FOLDER = UI_LIST_FOLDER, LIST_FAVORITES = UI_LIST_FAVORITES,
-               LIST_SETTINGS = UI_LIST_SETTINGS } list_kind_t;
+               LIST_SETTINGS = UI_LIST_SETTINGS, LIST_PLAYLIST = UI_LIST_PLAYLIST } list_kind_t;
 
 // Settings page rows (order as shown).
 enum { SET_LANGUAGE, SET_RESUME, SET_LID, SET_SOUND, SET_SCREEN, SET_PALETTE, SET_SHUFFLE,
-       SET_REPEAT, SET_INFO_CPU, SET_INFO_MEMORY, SET_INFO_VERSION, SET_ROWS };
+       SET_REPEAT, SET_SAVER, SET_VISUAL, SET_FIND, SET_INFO_CPU, SET_INFO_MEMORY, SET_INFO_VERSION, SET_ROWS };
 
 typedef struct {
     list_kind_t kind;
@@ -55,6 +55,8 @@ int lib_total(void);
 bool lib_open_folder(const char *path, const char *select);
 void lib_open_favorites(const char *select);
 void lib_open_settings(void);
+bool lib_playlist(const char *path, char *text);
+const char *lib_playlist_name(void);
 // Opens the folder 'dir', or the favourites, with the cursor on the file
 // 'name' (the resume point). False if the folder cannot be read or the list
 // does not hold that file; the list may then be another one than before.

@@ -1,19 +1,31 @@
-DS Music 0.54.0-alpha.7  /  DS · DS Lite  /  공개 테스트판  /  Public alpha
+DS Music 0.54.0-alpha.10  /  DS · DS Lite  /  공개 알파판  /  Public alpha
 Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.
-RPSL 1.0  /  Source.zip  /  LICENSE.txt  /  NOTICE.txt
+RPSL 1.0  /  LICENSE.txt  /  NOTICE.txt
 
 DS와 DS Lite에서 음악 듣기
 
   1. 메모리 카드의 파일을 PC에 백업하세요.
   2. 압축을 풀고 roms/ds_music.nds 한 파일을 런처에서 실행할 수 있는 위치에 복사하세요.
-     글꼴과 네 가지 색상은 내장되어 있습니다. 음악은 카드의 Music 같은 폴더에 넣으세요.
+     글꼴과 네 가지 테마는 내장되어 있습니다. 음악은 카드의 Music 같은 폴더에 넣으세요.
+     나머지 테마 18개는 ZIP의 _dsmusic/skins 폴더만 카드의 같은 위치에 합치세요.
   3. 카드를 안전하게 제거한 뒤 기기에서 DS Music을 실행하세요.
      홈브루에서 카드 파일을 읽고 쓸 수 있는 DLDI 드라이버가 필요합니다.
      카트리지별 실기 호환성은 확인 중입니다. 펌웨어 변경은 필요 없습니다.
 
   방향키로 곡을 고르고 A를 누르세요. 터치할 때는 선택한 줄을 다시 누르면 됩니다.
   B 상위 폴더    START 일시정지·재생    X·Y 음량    L·R 이전·다음 곡    L·R 길게 탐색
-  SELECT를 누른 채 A 현재 곡 찾기, B 최상위, X 즐겨찾기, Y 색상, L 셔플, R 반복
+  SELECT를 누른 채 A 현재 곡 찾기, B 최상위, X 즐겨찾기, Y 테마, L 셔플, R 반복
+
+  MP3·FLAC·정수 PCM WAV 또는 M3U·M3U8을 A로 엽니다.
+  SELECT 짧게  같은 이름의 .lrc 가사 열기·닫기    SELECT + ↓  취침 예약 15·30·60분·해제
+  TXT·MD와 JPEG·BMP는 A로 열고 B로 닫습니다. 문서는 방향키로 쪽을 넘깁니다.
+  작은 JPEG 표지를 곡에 넣거나 앨범 폴더에 cover.jpg로 저장해 두세요.
+
+  SELECT + ↑ 폴더 검색    SELECT + → 스펙트럼    SELECT + ← 자동 보호기 선택
+  SELECT + START 보호기 미리 보기 · 사진에서는 5초 간격 슬라이드 쇼
+  문서에서 SELECT + X 책갈피 설정·해제, SELECT + A 책갈피로 이동
+  작은 PNG와 GIF, MOD·XM·S3M, NSF·GBS·VGM, 저해상도 DPG도 A로 엽니다.
+  PC용 변환 도구와 지원 범위는 DS-Music.md를 참고하세요.
 
   이어 들을 때는 START로 먼저 일시정지하고 저장이 끝난 뒤 전원을 끄세요.
   카드의 _dsmusic 폴더에 설정·이어 듣기·즐겨찾기를 저장합니다.
@@ -23,8 +35,9 @@ DS와 DS Lite에서 음악 듣기
 Listening on a DS or DS Lite
 
   1. Back up your card. Extract the ZIP and copy roms/ds_music.nds to a folder your
-     launcher can open. Fonts and four color schemes are built into the .nds file.
-  2. Put your MP3 and FLAC files in a folder such as Music. Eject the card safely.
+     launcher can open. Fonts and four themes are built into the .nds file.
+     For 18 more themes merge _dsmusic/skins into the same path at the card root.
+  2. Put your MP3, FLAC and PCM WAV files in a folder such as Music. Eject the card safely.
   3. Start DS Music using a homebrew launcher with a working DLDI storage driver.
      At the root, open 설정 and press A on 언어 to select English.
      Individual cartridges still need hardware tests. No firmware update is needed.
@@ -32,7 +45,16 @@ Listening on a DS or DS Lite
   Use the D-pad and A or tap a selected row again to play. B goes up one folder.
   START pauses or plays. X and Y adjust volume. Tap L or R to skip, hold to seek.
   Hold SELECT and press A to locate the song, B to go to the root, X for favorites,
-  Y to change color, L to toggle shuffle or R to change repeat mode.
+  Y to change themes, L to toggle shuffle or R to change repeat mode.
+
+  Tap SELECT for matching .lrc lyrics. SELECT + Down cycles 15/30/60 minutes and off.
+  Open M3U/M3U8 lists, TXT/MD documents and JPEG/BMP pictures with A. B closes the view.
+  Turn pages with the D-pad. Embed a small JPEG cover or use cover.jpg in the album folder.
+
+  SELECT + Up searches the current list. SELECT + Right opens the spectrum.
+  SELECT + Left chooses a saver. SELECT + START previews it or toggles a photo slideshow.
+  In a book, SELECT + X sets or clears a bookmark. SELECT + A returns to it.
+  See DS-Music.md for PNG/GIF, MOD/XM/S3M, NSF/GBS/VGM and DPG limits and conversion.
 
   To save your position, press START to pause and let the write finish before powering off.
   The player stores preferences, resume data and favorites in _dsmusic on the card.
@@ -41,5 +63,3 @@ Listening on a DS or DS Lite
 
 상세 조작 / Illustrated guide     DS-Music.md
 제작 도움 / Credits               CREDITS.md
-소스 / Corresponding source
-https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.7/Source.zip
