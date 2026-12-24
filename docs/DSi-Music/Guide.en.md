@@ -16,7 +16,7 @@ Tap **MENU** during playback. Spin the wheel to highlight an item on the upper s
 
 | A note on the player | Drawer | Notes |
 |:---:|:---:|:---:|
-| ![Sticky note on the player](images/en-drawer-play.png) | ![Drawer](images/en/drawer.png) | ![Typing a note](images/en-drawer-memo.png) |
+| ![Drawing a sticky note for the song](images/en/sticky.png) | ![Drawer](images/en/drawer.png) | ![Typing a note](images/en-drawer-memo.png) |
 
 Tap the **pencil** beside the song title to stick a note on the song. **Drawer** in the X menu has notes, paint, a picture diary, flipbooks, mixtapes, voice notes, photo booth and a desk calendar. The bottom drawer holds [thirteen toys](Toys.md#toy-box) to fiddle with while you listen. Take a page out later and press **A** to hear the song that was playing. See the [drawer guide](Drawer.md#drawer).
 

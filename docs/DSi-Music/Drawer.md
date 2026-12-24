@@ -168,7 +168,7 @@ Write or draw while you listen. The drawer remembers which song was playing, and
 
 | Drawer | A note on a song | Notes |
 |:---:|:---:|:---:|
-| ![Drawer](images/en/drawer.png) | ![Sticky note on the player](images/en-drawer-play.png) | ![Typing a note](images/en-drawer-memo.png) |
+| ![Drawer](images/en/drawer.png) | ![Drawing a sticky note for the song](images/en/sticky.png) | ![Typing a note](images/en-drawer-memo.png) |
 
 These console pictures come from the real screen code running on a PC. Up to 0.61.0-alpha.2 the drawer mostly worked well on a real DSi, though not every page was measured on its own. The toys, photos from the camera, reading QR codes and Songs of the month came later and have only run in an emulator.
 

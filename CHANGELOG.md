@@ -147,7 +147,7 @@ DSpico를 USB로 꽂고 **PC 소리를 DSi로 듣기**를 고르면 됩니다. �
 
 | Drawer | A note on a song | Notes |
 |:---:|:---:|:---:|
-| ![Drawer](docs/DSi-Music/images/en/drawer.png) | ![Sticky note on the player](docs/DSi-Music/images/en-drawer-play.png) | ![Typing a note](docs/DSi-Music/images/en-drawer-memo.png) |
+| ![Drawer](docs/DSi-Music/images/en/drawer.png) | ![Drawing a sticky note for the song](docs/DSi-Music/images/en/sticky.png) | ![Typing a note](docs/DSi-Music/images/en-drawer-memo.png) |
 
 **Toys in the bottom drawer.** A cassette, two phones, key ring, capsule machine, snow globe, film camera, music box, pinwheel, floppy disk, CD and its case, water rings and a rainbow spring. There is no score and no end. Turning the cassette or the CD winds the song you hear, and its title and cover are on them. Set pins in the music box to make tunes, saved as TXT in `Drawer/Musicbox`. The toys stay where you left them. START changes the floor and the volume of their sounds.
 
