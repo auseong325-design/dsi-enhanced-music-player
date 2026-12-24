@@ -9,7 +9,7 @@
     <DebugType>none</DebugType>
     <AssemblyName>DSi-WiFi</AssemblyName>
     <RootNamespace>DsiMusic.Wifi</RootNamespace>
-    <Product>DSi Music Wi-Fi</Product>
+    <Product>DSi Fliptune Wi-Fi</Product>
     <Version>0.52.0</Version>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <Deterministic>true</Deterministic>

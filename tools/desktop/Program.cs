@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace DsiMusic.Desktop;
 
-internal enum Sheet { Music, Send, Receive, Convert, Devices, Themes }
+internal enum Sheet { Music, Send, Receive, Convert, Devices, Themes, Drawer }
 internal enum Source { Local, Wifi, Usb }
 internal sealed class Preferences
 {
@@ -23,6 +23,9 @@ internal sealed class Preferences
     public Sheet LastPage { get; set; } = Sheet.Themes;
     public string Inbox { get; set; } = "";
     public string Export { get; set; } = "";
+    public string Drawer { get; set; } = "";       // the drawer opened last, chosen by the user
+    public string DrawerCopy { get; set; } = "";
+    public string DrawerBackup { get; set; } = "";
     public string Preset { get; set; } = "balanced";
     public int Minutes { get; set; } = 20;
     public int Width { get; set; }
@@ -40,6 +43,11 @@ internal sealed class Preferences
     public int? LyricY { get; set; }
     public bool DeskLyrics { get; set; }        // one lyric line over the desktop
     public bool Bubble { get; set; } = true;    // song change notice while the window is away
+    public bool Icon { get; set; } = true;      // the small music box beside the wordmark
+    public bool SongLink { get; set; }          // the song of this PC goes to the DSi
+    public bool SongHistory { get; set; }       // songs heard on this PC are written down, on this PC only
+    public string LyricFolder { get; set; } = ""; // .lrc files beside those of the library
+    public int SlipColor { get; set; }
 
     public static Preferences Read(string? path)
     {
@@ -52,9 +60,13 @@ internal sealed class Preferences
             p.Theme ??= "crystal";
             p.Inbox ??= "";
             p.Export ??= "";
+            p.Drawer ??= "";
+            p.DrawerCopy ??= "";
+            p.DrawerBackup ??= "";
             p.Preset ??= "balanced";
             p.LastFolder ??= "";
             p.UsbOutput ??= "";
+            p.LyricFolder ??= "";
             p.Migrate();
             if (!Enum.IsDefined(p.LastPage)) p.LastPage = Sheet.Themes;
             p.Minutes = Math.Clamp(p.Minutes, 1, 20);
@@ -156,7 +168,7 @@ internal static class Program
         catch (Exception error)
         {
             if (command) Console.Error.WriteLine(error.Message);
-            else MessageBox.Show(error.Message, "DSi Music", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            else MessageBox.Show(error.Message, Brand.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return error switch { CryptographicException => 3, IOException => 4, UnauthorizedAccessException => 5, _ => 1 };
         }
     }

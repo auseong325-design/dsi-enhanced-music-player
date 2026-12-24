@@ -92,7 +92,8 @@ void SetBitstreamPointer(BitStreamInfo *bsi, int nBytes, unsigned char *buf)
     bsi->bytePtr = buf;
     bsi->iCache = 0;        /* 4-byte unsigned int */
     bsi->cachedBits = 0;    /* i.e. zero bits in cache */
-    bsi->nBytes = nBytes;
+    bsi->nBytes = nBytes > 0 ? nBytes : 0;
+    bsi->bad = 0;
 }
 
 /**************************************************************************************
@@ -168,6 +169,10 @@ unsigned int GetBits(BitStreamInfo *bsi, int nBits)
 
         bsi->cachedBits -= lowBits;         /* how many bits have we drawn from the cache so far */
         bsi->iCache <<= lowBits;            /* left-justify cache */
+        if (bsi->cachedBits < 0) {
+            bsi->cachedBits = 0;            /* from here on only zeros */
+            bsi->bad = 1;
+        }
     }
 
     return data;
@@ -240,6 +245,11 @@ void AdvanceBitstream(BitStreamInfo *bsi, int nBits)
     }
     bsi->iCache <<= nBits;
     bsi->cachedBits -= nBits;
+    if (bsi->cachedBits < 0) {
+        bsi->iCache = 0;
+        bsi->cachedBits = 0;
+        bsi->bad = 1;
+    }
 }
 
 /**************************************************************************************

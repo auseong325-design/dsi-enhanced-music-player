@@ -11,7 +11,10 @@ internal static class TransferPaths
 {
     internal const int MaxName = 240, MaxPath = 460;
     internal static readonly UTF8Encoding Utf8 = new(false, true);
-    internal static readonly string[] Roots = ["music","photo","video","books","documents","inbox"];
+    internal const string Drawer = "Drawer";
+    internal static readonly string[] Roots = ["music","photo","video","books","documents","inbox",Drawer];
+    // Below the drawer: a folder for each month, these, and two lists beside them.
+    private static readonly string[] drawerFolders = ["undated","Stickers","Mixtapes","GIF"], drawerLists = ["Todo.txt","Days.txt"];
 
     internal static bool Name(string name)
     {
@@ -40,13 +43,83 @@ internal static class TransferPaths
         return path;
     }
 
+    private static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
+
+    // The folder of the drawer with this name. Not the bin: only the console fills that.
+    private static string? DrawerFolder(string? name) => name is { Length: 7 } && name[4] == '-' &&
+        name.Remove(4,1).All(char.IsAsciiDigit) ? name : drawerFolders.FirstOrDefault(f => name != null && Same(f,name));
+
+    /// <summary>Where the player takes a new file: directly in a root, in the drawer in one of its folders.</summary>
+    internal static bool Writable(string path)
+    {
+        var parts = path.Split('/');
+        if (parts.Length < 2 || !Valid(path)) return false;
+        if (!Same(parts[0],Drawer)) return parts.Length == 2;
+        // Names of an unfinished save on the console
+        if (parts[^1].EndsWith(".dsnew",StringComparison.OrdinalIgnoreCase) || parts[^1].EndsWith(".dsold",StringComparison.OrdinalIgnoreCase)) return false;
+        return parts.Length == 2 ? drawerLists.Any(f => Same(f,parts[1])) : parts.Length == 3 && DrawerFolder(parts[1]) != null;
+    }
+
+    /// <summary>Where a file goes that is kept the same on both sides: also in folders of folders.</summary>
+    internal static bool Matched(string path)
+    {
+        var parts = path.Split('/');
+        // The list of a month changes entry by entry, never as a file.
+        return parts.Length is >= 2 and <= 8 && Valid(path) && (!Same(parts[0],Drawer) || Writable(path) && !Same(parts[^1],"month.ini"));
+    }
+
+    // Beside the media folders only what was heard in a month can be read.
+    internal const string Heard = "_dsimusic/heard";
+    internal static bool Readable(string path)
+    {
+        if (!path.StartsWith(Heard+"/",StringComparison.Ordinal)) return path.Contains('/') && Valid(path);
+        string name = path[(Heard.Length+1)..];
+        return name.Length is 11 or 15 && name[4]=='-' && name[7..11]==".dat" && (name.Length==11 || name[11..] is ".tmp" or ".bak") &&
+               name[..7].Remove(4,1).All(char.IsAsciiDigit);
+    }
+
+    /// <summary>The place of a local file below a root. Files of a drawer or of its backup keep their folder.</summary>
+    internal static string Place(string root, string file)
+    {
+        string name = Path.GetFileName(file);
+        if (root != Drawer) return Join(root,name);
+        string? folder = drawerLists.Any(f => Same(f,name)) ? "" : DrawerFolder(Path.GetFileName(Path.GetDirectoryName(file)));
+        // Without its folder nobody knows whose list this is.
+        if (folder == null && Same(name,"month.ini")) throw new IOException("지원하지 않는 파일 이름이나 경로입니다.");
+        folder ??= Path.GetExtension(name).ToLowerInvariant() is ".m3u8" or ".m3u" ? "Mixtapes" : "undated";
+        string path = folder == "" ? Join(Drawer,name) : Join(Drawer+"/"+folder,name);
+        // The console does not list a note with a longer name.
+        if (!Writable(path) || folder != "Mixtapes" && Utf8.GetByteCount(path) > Drawer.Length + 80) throw new IOException("지원하지 않는 파일 이름이나 경로입니다.");
+        return path;
+    }
+
+    // "Drawer/2026-12/1223-2114.txt" on a card or a PC, also in a backup ("Drawer 2026-12-23 2130").
+    private static bool InDrawer(string file)
+    {
+        string? folder = Path.GetDirectoryName(Path.GetFullPath(file)), above = Path.GetDirectoryName(folder);
+        static bool Is(string? path) => Path.GetFileName(path) is { } name && (Same(name,Drawer) ||
+            name.StartsWith(Drawer+" 20",StringComparison.OrdinalIgnoreCase));
+        return DrawerFolder(Path.GetFileName(folder)) != null ? Is(above) :
+            Is(folder) && drawerLists.Any(f => Same(f,Path.GetFileName(file)));
+    }
+
+    // This program's own player
     internal static bool Audio(string path) => Path.GetExtension(path).ToLowerInvariant() is ".mp3" or ".flac";
+
+    // The player on the console (player/rust/queue/src/formats.rs)
+    private static readonly HashSet<string> formats = new(
+        ("mp3 flac mp2 mp1 mpa m2a m1a wav wave aif aiff aifc au snd caf voc ogg oga m4a m4b alac aac adts tta wv " +
+         "wma asf mid midi rmi kar rcp r36 g36 g18 mod xm s3m it mtm 669 med stm amf gdm ult uni asy imf okt stx " +
+         "far ptm dbm mmd mmd0 mmd1 mmd2 mmd3 nst wow psm mdl umx rtm liq sfx dsm nsf nsfe gbs spc hes ay sap kss " +
+         "gym sid psid rsid vgm vgz brstm bcstm bfstm brwav bcwav bfwav dsp strm swav adx vag bwav ast sdat sseq w64 opus ape " +
+         "mac mt2 ncsf minincsf 2sf mini2sf gsf minigsf psf minipsf").Split(' '));
+    internal static bool Playable(string path) => formats.Contains(Path.GetExtension(path).TrimStart('.').ToLowerInvariant());
 
     // Automatic placement mirrors the player's reader extensions. It does
     // not imply that a codec or every file in a container can be decoded.
-    internal static string Classify(string file) => Path.GetExtension(file).ToLowerInvariant() switch
+    internal static string Classify(string file) => Playable(file) ? "music" : Path.GetExtension(file).ToLowerInvariant() switch
     {
-        ".mp3" or ".flac" or ".m3u" or ".m3u8" or ".lrc" or ".cue" or ".wav" or ".m4a" or ".opus" or ".aac" or ".mid" => "music",
+        ".m3u" or ".m3u8" or ".wpl" or ".asx" or ".pls" or ".lrc" or ".cue" => "music",
         ".jpg" or ".jpeg" or ".jpe" or ".jfif" or ".mpo" or ".png" or ".apng" or ".gif" or ".bmp" or ".webp" or ".tga" or
         ".icb" or ".vda" or ".vst" or ".qoi" or ".wbmp" or ".ico" or ".cur" or ".tif" or ".tiff" or ".pcx" or ".psd" or
         ".dds" or ".ppm" or ".pgm" or ".pbm" or ".pnm" or ".xbm" or ".xpm" or ".sgi" or ".rgb" or ".rgba" or ".bw" or
@@ -56,29 +129,42 @@ internal static class TransferPaths
         ".mp4" or ".mov" or ".m4v" or ".3gp" or ".3g2" or ".f4v" or ".xvid" or ".divx" or ".dpg" or ".mkv" or ".flv" or
         ".mpg" or ".mpeg" or ".m1v" or ".m2v" or ".vob" or ".ts" or ".mts" or ".m2ts" or ".h264" or ".264" or ".avc" or
         ".webm" or ".ivf" or ".y4m" or ".avi" or ".wmv" or ".ogv" or ".asf" or ".mxf" or ".ogg" or ".rm" or ".rmvb" or
-        ".dv" or ".h265" or ".hevc" or ".av1" or ".srt" or ".vtt" or ".ass" => "video",
+        ".dv" or ".h265" or ".hevc" or ".av1" or ".srt" or ".vtt" or ".ass" or ".ssa" or ".smi" => "video",
         ".epub" or ".kepub" or ".fb2" or ".fbz" or ".mobi" or ".prc" or ".azw" or ".azw3" or ".kf8" or ".pdb" or ".tcr" or
         ".cbz" or ".zip" or ".cbt" or ".tar" or ".cbr" or ".rar" or ".cb7" or ".7z" or ".pdf" or ".djvu" or ".dspg" => "books",
         ".txt" or ".text" or ".log" or ".nfo" or ".csv" or ".tsv" or ".ini" or ".json" or ".xml" or ".yaml" or ".yml" or
-        ".toml" or ".rst" or ".md" or ".markdown" or ".mdown" or ".docx" or ".odt" or ".fodt" or ".hwpx" or ".hml" or
-        ".htm" or ".html" or ".xhtml" or ".xht" or ".rtf" => "documents",
+        ".toml" or ".rst" or ".md" or ".markdown" or ".mdown" or ".docx" or ".odt" or ".fodt" or ".hwp" or ".hwt" or ".hwpx" or ".hml" or
+        ".pptx" or ".pptm" or ".ppsx" or ".xlsx" or ".xlsm" or ".htm" or ".html" or ".xhtml" or ".xht" or ".rtf" => "documents",
         _ => "inbox"
     };
 
     internal static IEnumerable<string> PhotoStems(IEnumerable<string> files) =>
         files.Where(path=>Classify(path)=="photo").Select(path=>Path.ChangeExtension(Path.GetFullPath(path),null)!);
 
-    internal static string Destination(string file, HashSet<string> photos) =>
+    internal static string Destination(string file, HashSet<string> photos) => InDrawer(file) ? Drawer :
         Path.GetExtension(file).Equals(".dspg",StringComparison.OrdinalIgnoreCase) &&
         photos.Contains(Path.ChangeExtension(Path.GetFullPath(file),null)!) ? "photo" : Classify(file);
 
 }
 
-internal enum Op : byte { Info = 1, List, More, Control, Put, Send, Finish, Get, Read, Digest, Cancel, Play, Enqueue, Theme }
+internal enum Op : byte { Info = 1, List, More, Control, Put, Send, Finish, Get, Read, Digest, Cancel, Play, Enqueue, Theme,
+                          // Since 0.62, experiments/wifi/match.twl.c
+                          Hello, Folder, Open, Trash, Sum, Resume, Heard, Note,
+                          // The song this PC plays, experiments/wifi/song_link.twl.c
+                          Song,
+                          // Again match.twl.c: which PC sends which folder of the music
+                          Book }
+/// <summary>What a console that can match its card with the PC says about itself.</summary>
+internal sealed record CardHello(byte Version, bool Counts, uint Card, uint Minutes, long Free);
+/// <summary>Time: seconds since 1970 as the card's own clock showed them.</summary>
+internal sealed record CardEntry(string Name, bool Directory, long Size, uint Time);
+/// <summary>The song in the console's player.</summary>
+internal sealed record CardSong(uint Ms, uint Seconds, string Path, string Title, string Artist);
 internal sealed class DeviceError(string message, bool cancelQueue=false, byte status=0) : Exception(message)
 {
     internal bool CancelQueue { get; } = cancelQueue;
     internal bool Invalid => status == 2; // an older player doesn't know the request
+    internal byte Status => status;
 }
 internal sealed record Playback(byte State, byte Repeat, bool Shuffle, sbyte Volume, uint Position,
                                 uint Duration, string Title, string Artist);
@@ -118,7 +204,7 @@ internal sealed class Wire(SslStream stream, CancellationToken stop)
         await stream.WriteAsync(tx.AsMemory(0,n+4), timeout.Token).ConfigureAwait(false);
         await stream.ReadExactlyAsync(rx.AsMemory(0,4), timeout.Token).ConfigureAwait(false);
         count = BinaryPrimitives.ReadUInt16LittleEndian(rx.AsSpan(2));
-        if (rx[0] != tx[0] || count > Chunk || (Status == 1 && operation is not (Op.List or Op.More)))
+        if (rx[0] != tx[0] || count > Chunk || (Status == 1 && operation is not (Op.List or Op.More or Op.Folder or Op.Open)))
             throw new InvalidDataException("잘못된 응답입니다.");
         await stream.ReadExactlyAsync(rx.AsMemory(4,count), timeout.Token).ConfigureAwait(false);
         if (Status >= 2)
@@ -179,7 +265,7 @@ internal sealed class Wire(SslStream stream, CancellationToken stop)
     internal async Task Track(Op action, string path)
     {
         if (action is not (Op.Play or Op.Enqueue) || !TransferPaths.Valid(path) ||
-            !path.Contains('/') || !TransferPaths.Audio(path)) throw new DeviceError("MP3 또는 FLAC 파일을 선택해 주세요.");
+            !path.Contains('/') || !TransferPaths.Playable(path)) throw new DeviceError("음악 파일을 선택해 주세요.");
         await Exchange(action,TransferPaths.Utf8.GetBytes(path,tx.AsSpan(4)));
     }
 
@@ -242,7 +328,7 @@ internal sealed class Wire(SslStream stream, CancellationToken stop)
 
     internal async Task Send(string file, string path, Func<bool> cancelled, Action<long,long,long> progress)
     {
-        if (!TransferPaths.Valid(path) || path.Split('/').Length != 2)
+        if (!TransferPaths.Writable(path))
             throw new DeviceError("잘못된 전송 경로입니다.");
         using var source = Local(() => new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read,Chunk,FileOptions.SequentialScan));
         long length = Local(() => source.Length);
@@ -267,6 +353,161 @@ internal sealed class Wire(SslStream stream, CancellationToken stop)
         await Check(!cancelled(), "보내기를 취소했습니다.");
         sum.GetHashAndReset(tx.AsSpan(4,32));
         await Exchange(Op.Finish,32);
+    }
+
+    // ---- Matching the card with this PC ---------------------------------------
+
+    /// <summary>Null: a player from before 0.62.</summary>
+    internal async Task<CardHello?> Hello()
+    {
+        tx[4] = 1;
+        try { await Exchange(Op.Hello,1); }
+        catch (DeviceError e) when (e.Invalid) { return null; }
+        if (count < 16 || Body[0] == 0) throw new InvalidDataException("잘못된 응답입니다.");
+        return new(Body[0], (Body[1] & 1) != 0, BinaryPrimitives.ReadUInt32LittleEndian(Body[4..]),
+            BinaryPrimitives.ReadUInt32LittleEndian(Body[8..]), BinaryPrimitives.ReadUInt32LittleEndian(Body[12..])*1024L);
+    }
+
+    internal async Task<IReadOnlyList<CardEntry>> Folder(string folder)
+    {
+        if (folder != TransferPaths.Heard && !TransferPaths.Valid(folder)) throw new DeviceError("폴더 이름을 확인해 주세요.");
+        await Exchange(Op.Folder, TransferPaths.Utf8.GetBytes(folder,tx.AsSpan(4)));
+        List<CardEntry> entries = [];
+        for (int page=0;;page++)
+        {
+            for (int pos=0; pos<count;)
+            {
+                if (count-pos < 11 || entries.Count >= 50000 || Body[pos] > 1)
+                    throw new InvalidDataException("폴더 항목이 너무 많거나 잘못된 응답입니다.");
+                bool directory = Body[pos] == 1;
+                uint size = BinaryPrimitives.ReadUInt32LittleEndian(Body[(pos+1)..]), time = BinaryPrimitives.ReadUInt32LittleEndian(Body[(pos+5)..]);
+                ushort bytes = BinaryPrimitives.ReadUInt16LittleEndian(Body[(pos+9)..]);
+                pos += 11;
+                if (bytes > count-pos || bytes > TransferPaths.MaxName) throw new InvalidDataException("잘못된 응답입니다.");
+                string name = TransferPaths.Utf8.GetString(Body.Slice(pos,bytes));
+                pos += bytes;
+                // A name that Windows cannot have is no business of a list from here.
+                if (TransferPaths.Name(name)) entries.Add(new(name,directory,size,time));
+            }
+            if (Status != 1) return entries;
+            if (page >= 4096) throw new InvalidDataException("폴더가 너무 큽니다.");
+            await Exchange(Op.More);
+        }
+    }
+
+    /// <summary>Sends a file. What an earlier try left on the card is not sent again.</summary>
+    /// <param name="sha">SHA-256 of the whole file.</param>
+    /// <returns>The date of the file on the card.</returns>
+    internal async Task<uint> SendOn(Stream source, long length, byte[] sha, string path, bool replace, bool keep,
+                                     Func<bool> cancelled, Action<long,long,long> progress)
+    {
+        if (!TransferPaths.Matched(path) || sha.Length != 32) throw new DeviceError("잘못된 전송 경로입니다.");
+        if (length > int.MaxValue) throw new DeviceError("파일당 최대 크기는 2 GiB 미만입니다.");
+        BinaryPrimitives.WriteUInt32LittleEndian(tx.AsSpan(4),(uint)length);
+        tx[8] = (byte)((replace?1:0)|(keep?2:0));
+        sha.CopyTo(tx,9);
+        await Exchange(Op.Open,37+TransferPaths.Utf8.GetBytes(path,tx.AsSpan(41)));
+        uint Four() => count == 4 ? BinaryPrimitives.ReadUInt32LittleEndian(Body) : throw new InvalidDataException("잘못된 응답입니다.");
+        while (Status == 1)
+        {
+            await Check(!cancelled(), "보내기를 취소했습니다.");
+            progress(Four(),length,0);
+            await Exchange(Op.More);
+        }
+        long sent = Four(), had = sent;
+        if (sent > length) throw new InvalidDataException("잘못된 응답입니다.");
+        await FileBlock(() => source.Position = sent);
+        var watch = Stopwatch.StartNew();
+        progress(sent,length,0);
+        while (sent < length)
+        {
+            await Check(!cancelled(), "보내기를 취소했습니다.");
+            int size = (int)Math.Min(length-sent, Chunk);
+            await FileBlock(() => source.ReadExactly(tx.AsSpan(4,size)));
+            await Exchange(Op.Send,size);
+            sent += size;
+            progress(sent,length,(sent-had)*1000/Math.Max(1,watch.ElapsedMilliseconds));
+        }
+        await Check(!cancelled(), "보내기를 취소했습니다.");
+        await Exchange(Op.Finish);
+        return Four();
+    }
+
+    /// <summary>Into _dsimusic/trash on the card, under the same path. A page of the drawer goes to the drawer's own trash, whole.</summary>
+    internal async Task Trash(string path)
+    {
+        if (!TransferPaths.Matched(path)) throw new DeviceError("잘못된 전송 경로입니다.");
+        await Exchange(Op.Trash,TransferPaths.Utf8.GetBytes(path,tx.AsSpan(4)));
+    }
+
+    /// <summary>Size and SHA-256 over the size and the first, middle and last 64 KiB.</summary>
+    internal async Task<(long Size, byte[] Sum)> Sum(string path)
+    {
+        if (!TransferPaths.Readable(path)) throw new DeviceError("잘못된 전송 경로입니다.");
+        await Exchange(Op.Sum,TransferPaths.Utf8.GetBytes(path,tx.AsSpan(4)));
+        if (count != 36) throw new InvalidDataException("잘못된 응답입니다.");
+        return (BinaryPrimitives.ReadUInt32LittleEndian(Body), Body[4..].ToArray());
+    }
+
+    /// <summary>Null: nothing in the player.</summary>
+    internal async Task<CardSong?> Resume()
+    {
+        try { await Exchange(Op.Resume); }
+        catch (DeviceError e) when (e.Status == 9) { return null; }
+        string[] text = count < 8 ? [] : Encoding.UTF8.GetString(Body[8..]).Split('\0');
+        if (text.Length != 3) throw new InvalidDataException("잘못된 응답입니다.");
+        return new(BinaryPrimitives.ReadUInt32LittleEndian(Body), BinaryPrimitives.ReadUInt32LittleEndian(Body[4..]), text[0], text[1], text[2]);
+    }
+
+    private async Task Record(Op op, byte[] data)
+    {
+        if (data.Length is 0 or > Chunk) throw new InvalidDataException();
+        data.CopyTo(tx,4);
+        await Exchange(op,data.Length);
+    }
+    internal Task Leave(byte[] resume) => Record(Op.Resume,resume);
+    internal Task Heard(byte[] rows) => Record(Op.Heard,rows);
+    /// <summary>One or several entries of the same month.</summary>
+    internal Task Note(byte[] entries) => Record(Op.Note,entries);
+    /// <summary>_dsimusic/sync.dat, empty if there is none.</summary>
+    internal async Task<byte[]> Book() { await Exchange(Op.Book); return Body.ToArray(); }
+    internal Task Book(byte[] text) => Record(Op.Book,text);
+
+    /// <summary>Messages of 63 bytes about the song of this PC, answered with messages of 15. None only asks.</summary>
+    internal async Task<byte[]> Song(ReadOnlyMemory<byte> reports)
+    {
+        if (reports.Length > Chunk || reports.Length % 63 != 0) throw new InvalidDataException();
+        reports.CopyTo(tx.AsMemory(4));
+        await Exchange(Op.Song,reports.Length);
+        if (count % 15 != 0) throw new InvalidDataException("잘못된 응답입니다.");
+        return Body.ToArray();
+    }
+
+    /// <summary>A file of the card. Null: longer than `most`.</summary>
+    internal async Task<bool> Fetch(string path, Stream output, long most, Func<bool> cancelled, Action<long,long,long> progress)
+    {
+        if (!TransferPaths.Readable(path)) throw new DeviceError("잘못된 전송 경로입니다.");
+        await Exchange(Op.Get, TransferPaths.Utf8.GetBytes(path,tx.AsSpan(4)));
+        if (count != 4) throw new InvalidDataException("잘못된 응답입니다.");
+        long length = BinaryPrimitives.ReadUInt32LittleEndian(Body), done = 0;
+        if (length > most) { await Exchange(Op.Cancel); return false; }
+        using var sum = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var watch = Stopwatch.StartNew();
+        progress(0,length,0);
+        while (done < length)
+        {
+            await Check(!cancelled(), "받기를 취소했습니다.");
+            await Exchange(Op.Read);
+            if (count <= 0 || count > length-done) throw new InvalidDataException("잘못된 응답입니다.");
+            sum.AppendData(Body);
+            await FileBlock(() => output.Write(Body));
+            done += count;
+            progress(done,length,done*1000/Math.Max(1,watch.ElapsedMilliseconds));
+        }
+        await Exchange(Op.Digest);
+        if (!CryptographicOperations.FixedTimeEquals(sum.GetHashAndReset(), Body))
+            throw new DeviceError("파일 내용이 일치하지 않아 저장하지 않았습니다.");
+        return true;
     }
 
     internal async Task Receive(string path, string output, long expected, Func<bool> cancelled,

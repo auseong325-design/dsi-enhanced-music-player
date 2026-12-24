@@ -1,0 +1,8 @@
+resume=1
+when=14183934
+at=192400
+len=251
+done=0
+song=Music/a.mp3
+title=가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가
+artist=The Low Tide

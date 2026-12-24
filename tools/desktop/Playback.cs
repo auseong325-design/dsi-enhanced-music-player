@@ -79,6 +79,8 @@ internal sealed partial class StudioForm
         if (!File.Exists(path) || !TransferPaths.Audio(path))
             throw new IOException(T("MP3 또는 FLAC 파일을 확인해 주세요.", "Check the MP3 or FLAC file."));
         source = Source.Local;
+        startAt = 0;
+        CloseVoice();
         player?.Close();
         var next = player = new MediaPlayer();
         currentSong = path;
@@ -98,7 +100,14 @@ internal sealed partial class StudioForm
             if (closing || next != player) return;
             loading = false;
             if (!next.HasAudio) PlaybackFailed();
-            else if (source == Source.Local && !USB) { next.Play(); playing = true; SongStarted(); }
+            else if (source == Source.Local && !USB)
+            {
+                if (startAt > 0) next.Position = TimeSpan.FromSeconds(startAt);
+                startAt = 0;
+                next.Play();
+                playing = true;
+                SongStarted();
+            }
             fileList.Invalidate(); Invalidate();
         };
         next.MediaEnded += (_, _) =>

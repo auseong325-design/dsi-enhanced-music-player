@@ -2,8 +2,8 @@
 //! Files and allocations stay on the C side of the storage boundary.
 use core::{ffi::c_void, slice, str};
 
-type Pump = Option<extern "C" fn() -> bool>;
-type Link = unsafe extern "C" fn(*mut c_void, u32, *const u8, usize, *const u8, usize) -> bool;
+pub(crate) type Pump = Option<extern "C" fn() -> bool>;
+pub(crate) type Link = unsafe extern "C" fn(*mut c_void, u32, *const u8, usize, *const u8, usize) -> bool;
 
 fn eq(x: &[u8], y: &[u8]) -> bool {
     x.eq_ignore_ascii_case(y)
@@ -27,17 +27,24 @@ fn token(s: &[u8]) -> (&[u8], &[u8]) {
     (&s[..n], trim(&s[n..]))
 }
 
-struct Tag<'a> {
-    name: &'a [u8],
+pub(crate) struct Tag<'a> {
+    pub name: &'a [u8],
     attrs: &'a [u8],
-    end: bool,
-    single: bool,
+    pub end: bool,
+    pub single: bool,
 }
 impl<'a> Tag<'a> {
-    fn is(&self, s: &[u8]) -> bool {
+    pub fn is(&self, s: &[u8]) -> bool {
         eq(self.name, s)
     }
-    fn attr(&self, name: &[u8]) -> Option<&'a [u8]> {
+    pub fn attr(&self, name: &[u8]) -> Option<&'a [u8]> {
+        self.find(|key| eq(local(key), name))
+    }
+    /// An id with a prefix. Office parts have a plain id next to it.
+    pub fn relation(&self) -> Option<&'a [u8]> {
+        self.find(|key| key.len() > 3 && eq(&key[key.len() - 3..], b":id"))
+    }
+    fn find(&self, test: impl Fn(&[u8]) -> bool) -> Option<&'a [u8]> {
         let mut s = self.attrs;
         while !s.is_empty() {
             let (key, rest) = token(s);
@@ -46,7 +53,7 @@ impl<'a> Tag<'a> {
             }
             s = rest;
             if s.first() != Some(&b'=') {
-                if eq(local(key), name) {
+                if test(key) {
                     return Some(b"");
                 }
                 continue;
@@ -66,27 +73,27 @@ impl<'a> Tag<'a> {
                 s = trim(&s[n..]);
                 t
             };
-            if eq(local(key), name) {
+            if test(key) {
                 return Some(val);
             }
         }
         None
     }
 }
-enum Item<'a> {
+pub(crate) enum Item<'a> {
     Text(&'a [u8]),
     Tag(Tag<'a>),
     Skip,
 }
 
-struct Parser<'a> {
-    input: &'a [u8],
+pub(crate) struct Parser<'a> {
+    pub input: &'a [u8],
     check: usize,
-    pump: Pump,
+    pub pump: Pump,
 }
 
 impl<'a> Parser<'a> {
-    fn new(input: &'a [u8], pump: Pump) -> Self {
+    pub fn new(input: &'a [u8], pump: Pump) -> Self {
         Self {
             input,
             check: input.len(),
@@ -102,7 +109,7 @@ impl<'a> Parser<'a> {
         }
         Some(())
     }
-    fn next(&mut self) -> Option<Item<'a>> {
+    pub fn next(&mut self) -> Option<Item<'a>> {
         self.progress()?;
         let s = self.input;
         if !s.starts_with(b"<")
@@ -159,7 +166,7 @@ impl<'a> Parser<'a> {
     }
 
     // Skip raw text including '<' in JavaScript, without interpreting its tags.
-    fn skip(&mut self, name: &[u8]) -> Option<()> {
+    pub fn skip(&mut self, name: &[u8]) -> Option<()> {
         while !self.input.is_empty() {
             let i = self.input.iter().position(|b| *b == b'<')?;
             let s = &self.input[i..];
@@ -182,11 +189,7 @@ impl<'a> Parser<'a> {
 fn titles(data: &[u8], ctx: *mut c_void, call: Link, pump: Pump) -> Option<()> {
     let mut p = Parser::new(data, pump);
     let mut label = [0u8; 160];
-    let mut out = Output {
-        buf: &mut label,
-        n: 0,
-        space: false,
-    };
+    let mut out = Output::new(&mut label);
     let mut to = None;
     let mut text = false;
     let mut toc = false;
@@ -334,7 +337,7 @@ pub unsafe extern "C" fn music_ebook_links(
         .is_some()
 }
 
-fn entity(b: &[u8]) -> Option<char> {
+pub(crate) fn entity(b: &[u8]) -> Option<char> {
     Some(match b {
         b"amp" | b"AMP" => '&',
         b"lt" | b"LT" => '<',
@@ -370,44 +373,63 @@ fn entity(b: &[u8]) -> Option<char> {
     })
 }
 
-struct Output<'a> {
-    buf: &'a mut [u8],
-    n: usize,
-    space: bool,
+/// Text written into a buffer of the C side. Without a buffer only the
+/// length is counted.
+pub(crate) struct Output<'a> {
+    pub buf: &'a mut [u8],
+    pub n: usize,
+    pub space: bool,
+    last: u8,
 }
 
-impl Output<'_> {
-    fn raw(&mut self, bytes: &[u8]) -> Option<()> {
-        self.buf
-            .get_mut(self.n..self.n + bytes.len())?
-            .copy_from_slice(bytes);
+impl<'a> Output<'a> {
+    pub fn new(buf: &'a mut [u8]) -> Self {
+        Self {
+            buf,
+            n: 0,
+            space: false,
+            last: b'\n',
+        }
+    }
+    pub fn raw(&mut self, bytes: &[u8]) -> Option<()> {
+        if !self.buf.is_empty() {
+            self.buf
+                .get_mut(self.n..self.n + bytes.len())?
+                .copy_from_slice(bytes);
+        }
         self.n += bytes.len();
+        self.last = *bytes.last().unwrap_or(&self.last);
         Some(())
     }
-    fn start(&self) -> bool {
-        self.n == 0 || self.buf[self.n - 1] == b'\n'
+    /// Takes back everything after the start of a line.
+    pub fn cut(&mut self, n: usize) {
+        self.n = n;
+        self.last = b'\n';
     }
-    fn line(&mut self) -> Option<()> {
+    pub fn start(&self) -> bool {
+        self.n == 0 || self.last == b'\n'
+    }
+    pub fn line(&mut self) -> Option<()> {
         self.space = false;
         if !self.start() {
             self.raw(b"\n")?;
         }
         Some(())
     }
-    fn put(&mut self, c: char) -> Option<()> {
+    pub fn put(&mut self, c: char) -> Option<()> {
         if c <= ' ' || c == '\u{a0}' {
             self.space = !self.start();
             return Some(());
         }
         if self.space {
-            if self.n != 0 && self.buf[self.n - 1] != b' ' {
+            if self.n != 0 && self.last != b' ' {
                 self.raw(b" ")?;
             }
             self.space = false;
         }
         self.raw(c.encode_utf8(&mut [0; 4]).as_bytes())
     }
-    fn text(&mut self, mut data: &[u8], pre: bool, pump: Pump) -> Option<()> {
+    pub fn text(&mut self, mut data: &[u8], pre: bool, pump: Pump) -> Option<()> {
         let mut check = data.len();
         while !data.is_empty() {
             if check - data.len() >= 8192 {
@@ -718,11 +740,7 @@ pub unsafe extern "C" fn music_ebook_text(
     }
     let data = unsafe { slice::from_raw_parts(src, n) };
     let buf = unsafe { slice::from_raw_parts_mut(dst, cap) };
-    let mut w = Output {
-        buf,
-        n: 0,
-        space: false,
-    };
+    let mut w = Output::new(buf);
     let result = if kind == 5 {
         rtf(
             data,
@@ -961,11 +979,7 @@ pub unsafe extern "C" fn music_palm_read(
         return 0;
     }
     let memory = unsafe { slice::from_raw_parts_mut(mem, 131072) };
-    let mut out = Output {
-        buf: unsafe { slice::from_raw_parts_mut(dst, cap) },
-        n: 0,
-        space: false,
-    };
+    let mut out = Output::new(unsafe { slice::from_raw_parts_mut(dst, cap) });
     let result = palm(size as usize, memory, &mut out, pump, |at, s| {
         unsafe { read(ctx, at as u32, s.as_mut_ptr(), s.len()) }.then_some(())
     });
@@ -1014,11 +1028,7 @@ pub unsafe extern "C" fn music_pocket_text(
         return 0;
     }
     let data = unsafe { slice::from_raw_parts(src, n) };
-    let mut out = Output {
-        buf: unsafe { slice::from_raw_parts_mut(dst, cap) },
-        n: 0,
-        space: false,
-    };
+    let mut out = Output::new(unsafe { slice::from_raw_parts_mut(dst, cap) });
     let result = if data.starts_with(b"!!8-Bit!!") {
         tcr(
             data,
@@ -1048,11 +1058,7 @@ mod tests {
     #[test]
     fn markup_and_palm() {
         let mut buf = [0u8; 256];
-        let mut w = Output {
-            buf: &mut buf,
-            n: 0,
-            space: false,
-        };
+        let mut w = Output::new(&mut buf);
         markup(
             br#"<head><script>if(a < b){}</script></head><h2>Star</h2>
             <!--not--><p> A &amp; &#xD55C; <b>DS</b></p><style>hidden</style>"#,
@@ -1070,11 +1076,7 @@ mod tests {
     #[test]
     fn malformed_input() {
         let mut buf = [0u8; 16];
-        let mut w = Output {
-            buf: &mut buf,
-            n: 0,
-            space: false,
-        };
+        let mut w = Output::new(&mut buf);
         for s in [b"abc<!--oops".as_slice(), b"<aa xyz='>", b"<script>"] {
             w.n = 0;
             assert_eq!(markup(s, &mut w, 1, None), None);

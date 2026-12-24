@@ -84,7 +84,7 @@ fn less(a: &Entry, b: &Entry, feed: &mut Feed) -> bool {
     if files {
         let music = |name: &[u8]| {
             let ext = name.rsplit(|&b| b == b'.').next().unwrap_or_default();
-            [b"mp3" as &[u8], b"flac", b"m3u", b"m3u8", b"cue"]
+            crate::formats::music(ext) || [b"m3u" as &[u8], b"m3u8", b"cue", b"wpl", b"asx", b"pls"]
                 .iter()
                 .any(|s| ext.eq_ignore_ascii_case(s))
         };

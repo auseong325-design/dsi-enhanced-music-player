@@ -31,11 +31,44 @@ pub unsafe extern "C" fn music_zip_read(
     src: *mut c_void,
     read: Read,
     mem: *mut u8,
-    mut at: u32,
+    at: u32,
     compressed: u32,
     out: *mut u8,
     size: usize,
     expected: u32,
+    deflate: bool,
+) -> bool {
+    unsafe { unzip(src, read, mem, at, compressed, out, size, Some(expected), deflate) }
+}
+
+/// The first bytes of a member that is longer than the buffer. Without the
+/// rest there is no checksum to compare.
+/// # Safety
+/// As music_zip_read().
+#[no_mangle]
+pub unsafe extern "C" fn music_zip_start(
+    src: *mut c_void,
+    read: Read,
+    mem: *mut u8,
+    at: u32,
+    compressed: u32,
+    out: *mut u8,
+    size: usize,
+    deflate: bool,
+) -> bool {
+    unsafe { unzip(src, read, mem, at, compressed, out, size, None, deflate) }
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn unzip(
+    src: *mut c_void,
+    read: Read,
+    mem: *mut u8,
+    mut at: u32,
+    compressed: u32,
+    out: *mut u8,
+    size: usize,
+    expected: Option<u32>,
     deflate: bool,
 ) -> bool {
     if size == 0
@@ -50,7 +83,7 @@ pub unsafe extern "C" fn music_zip_read(
     let dst = unsafe { slice::from_raw_parts_mut(out, size) };
     let mut crc = !0u32;
     if !deflate {
-        if compressed as usize != size {
+        if (compressed as usize) < size || (expected.is_some() && compressed as usize != size) {
             return false;
         }
         for piece in dst.chunks_mut(16384) {
@@ -60,7 +93,7 @@ pub unsafe extern "C" fn music_zip_read(
             at += piece.len() as u32;
             crc = crate::png::crc(crc, piece);
         }
-        return !crc == expected;
+        return expected.is_none_or(|e| !crc == e);
     }
     let w = unsafe { &mut *mem.cast::<Work>() };
     let mut offset = 0;
@@ -95,8 +128,10 @@ pub unsafe extern "C" fn music_zip_read(
         lo += used;
         match status {
             TINFLStatus::Done => {
-                return at == end && lo == hi && offset == size && !crc == expected
+                return offset == size
+                    && expected.is_none_or(|e| at == end && lo == hi && !crc == e)
             }
+            TINFLStatus::HasMoreOutput if offset == size && expected.is_none() => return true,
             TINFLStatus::NeedsMoreInput if at < end && lo == hi => (),
             TINFLStatus::HasMoreOutput if (n != 0 || used != 0) && offset < size => {
                 if !unsafe { read(src, at, w.input.as_mut_ptr(), 0) } {

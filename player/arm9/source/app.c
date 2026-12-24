@@ -13,10 +13,14 @@
 #endif
 #include "reader.h"
 #include "movie.h"
+#include "memo_ppm.h"
+#include "film_text.h"
 #ifdef MUSIC_USB
 #include "pico.h"
+#include "pc_desk.h"
 #endif
 #include "config.h"
+#include "cover_cache.h"
 #include "decoder.h"
 #include "eq.h"
 #include "tone.h"
@@ -25,15 +29,24 @@
 #include "diagnostics.h"
 #include "skin.h"
 #include "session.h"
+#include "heard_now.h"
 #include "storage.h"
 #include <sys/stat.h>
 #include "ui.h"
+#include "studio/studio.h"
+#include "studio/desk.h"
+#include "studio/wall.h"
+#include "media.h"
+#include "../../studio.twl/notes.h"
 
 static browser_t br;
 static bool collection_dirty;
 static int history_delay;
 static void pump_storage(void)
 {
+#ifdef MUSIC_USB
+    if (pico_usb_speaker()) { pico_usb_pump(); return; }
+#endif
     if (player_playing() && audio_fifo_level() < 48000)
         for (int i = 0; i < 8 && player_pump(); i++) {}
 }
@@ -85,7 +98,8 @@ static time_t sleep_deadline;       // 0 = off
 static bool locked;
 static int queue_cursor, queue_top;
 static bool queue_edit;
-static menu_item_t menu_items[8];
+enum { MENU_PAGE = 8 };
+static menu_item_t menu_items[2 * MENU_PAGE];
 static int menu_count, menu_cursor, notice_time;
 static bool pod_home;
 static char notice_text[96];
@@ -115,7 +129,7 @@ static bool settings_dirty;
 static int save_timer, retry_delay;
 static bool power_changed;
 static bool economy, save_failed, collection_failed;
-static preferences_t prefs = { .effects = FX_IDLE, .top_cycle = ALL_VIEWS };
+static preferences_t prefs = { .effects = FX_IDLE, .top_cycle = ALL_VIEWS, .start_sound = 1 };
 static int settings_page, saver;
 static int bind_slot = -1, bind_choice = -1, cycle_row = -1;
 static int settings_row, idle, idle_elapsed;
@@ -127,16 +141,33 @@ static const int32_t headroom_steps[] = { 32768, 29205, 23198 };  // 0, -1, -3 d
 
 const char *app_launch_drive;
 
+static const char *settings_drive(int turn)
+{
+    // Settings and themes live on the drive the player was started from:
+    // the internal SD for a homebrew menu there, the cartridge otherwise.
+    const bool internal = app_launch_drive && !strncmp(app_launch_drive, "sd:", 3);
+    return internal == !turn ? "sd:/" : "fat:/";
+}
+
+bool app_start_sound(void)
+{
+    bool found = false;
+    for (int i = 0; i < 2 && !found; i++)
+    {
+        config_set_root(settings_drive(i));
+        found = config_load(&saved);
+    }
+    config_set_root("fat:/");
+    return saved.prefs.start_sound;
+}
+
 bool app_init(bool fat_ok)
 {
     // Start from the brightness the system is set to.
     int bl = audio_backlight_level();
     if (bl >= 0)
         brightness = bl + 1 > 5 ? 5 : bl + 1;
-    // Settings and themes live on the drive the player was started from:
-    // the internal SD for a homebrew menu there, the cartridge otherwise.
-    bool internal = app_launch_drive && !strncmp(app_launch_drive, "sd:", 3);
-    const char *first = internal ? "sd:/" : "fat:/", *second = internal ? "fat:/" : "sd:/";
+    const char *first = settings_drive(0), *second = settings_drive(1);
     if (browser_open(&br, first))
         config_set_root(first);
     else if (browser_open(&br, second))
@@ -156,6 +187,7 @@ bool app_init(bool fat_ok)
         int t = skin_find(skin_selected(config_root()));
         theme = t >= 0 ? t : skin_find("crystal") >= 0 ? skin_find("crystal") : 0;
     }
+    studio_begin(config_root());
     return true;
 }
 
@@ -261,12 +293,50 @@ static void enter_saver(int style)
     saver = style;
 }
 
+#ifdef MUSIC_USB
+#define USB_CODE __attribute__((section(".twl.text.usb"), noinline))
+USB_CODE unsigned app_usb_memory(void) { return prefs.usb; }
+
+USB_CODE void app_usb_remember(unsigned bits)
+{
+    if (prefs.usb == bits) return;
+    prefs.usb = (uint8_t)bits;
+    settings_dirty = true;
+}
+
+USB_CODE const int8_t *app_usb_sound(uint8_t *choice)
+{
+    const unsigned eq = USB_EQ(prefs.usb_sound);
+    *choice = prefs.usb_sound;
+    return !eq ? NULL : (int)eq < eq_preset_count ? eq_presets[eq].gain : eq_custom;
+}
+
+USB_CODE void app_usb_choose(unsigned sound)
+{
+    if (prefs.usb_sound == sound) return;
+    prefs.usb_sound = (uint8_t)sound;
+    settings_dirty = true;
+    pico_usb_tune();
+}
+
+USB_CODE void app_say(const char *s) { notice(s); }
+
+USB_CODE bool app_rest(void)
+{
+    if (!screens_on || lid_closed) return false;
+    screens_on = false;
+    set_screens(false);
+    return true;
+}
+#endif
+
 void app_lid(bool closed)
 {
     if (closed == lid_closed)
         return;
     lid_closed = closed;
     if (closed && mode == MODE_MOVIE) movie_pause();
+    if (closed) studio_rest();
     if (closed && mode == MODE_READER && player_background_ready()) reader_checkpoint(true);
     app_activity();
     set_screens(!closed && screens_on);
@@ -430,9 +500,13 @@ bool app_reader_tick(void)
     return reader_tick(dt>250 ? 16 : dt);
 }
 
+// Animated memos share an extension with pictures. Consoles name them
+// A1B2C3_0A1B2C3D4E5F6_000.ppm: that saves a look into every file.
 static bool photo_entry(int i)
 {
-    return !br.entries[i].dir && music_view_kind(br.entries[i].name)==FILE_PICTURE;
+    const char *name=br.entries[i].name;
+    return !br.entries[i].dir && music_view_kind(name)==FILE_PICTURE &&
+           !(strlen(name)==28 && name[6]=='_' && name[20]=='_' && !strcasecmp(name+24,".ppm"));
 }
 
 // Fallback files are used only if the selected original cannot be read.
@@ -447,6 +521,7 @@ static const char *view_alternative(const char *path, int kind)
     return n>0 && n<(int)sizeof(alternate) && file_exists(alternate) ? alternate : NULL;
 }
 
+static char reading[256];           // the open book
 static void open_entry(int index, enum movie_mode force)
 {
     if (br.count == 0)
@@ -493,8 +568,12 @@ static void open_entry(int index, enum movie_mode force)
                 return;
             }
         }
+        // An animated memo has the extension of a picture
+        const bool memo=kind==FILE_PICTURE && ppm_is_file(path);
+        if (memo) kind=FILE_MOVIE;
         bool video=kind==FILE_AVI || kind==FILE_MOVIE;
         begin_view();
+        cover_drop();           // the viewers need the memory
         opening_view=true;
         const char *err = force ? movie_force(path,pump_view,force==MOVIE_NO_SOUND) : video ? movie_open(path, pump_view) :
                                   reader_open(path, kind, pump_view);
@@ -508,10 +587,12 @@ static void open_entry(int index, enum movie_mode force)
                 err=reader_open(alternate,kind,pump_view);
             }
         }
+        if (video && !err && !view_cancelled()) film_text_open(path,pump_view);
         opening_view=false;
         if (view_cancelled())
         {
             view_set_cancelled(false);
+            if (video) film_text_close();
             if (!err)
             {
                 if (video) movie_close();
@@ -520,7 +601,7 @@ static void open_entry(int index, enum movie_mode force)
             notice(TX("열기 취소","Opening cancelled"));
             return;
         }
-        if (err) { notice(video && !force ? TX("X 강제 재생 또는 PC 변환","X Force play or convert") : err); return; }
+        if (err) { notice(video && !force && !memo ? TX("X 강제 재생 또는 PC 변환","X Force play or convert") : err); return; }
         ui_cancel_touch();
         notice_time = 0;
         if (kind==FILE_PICTURE)
@@ -535,6 +616,7 @@ static void open_entry(int index, enum movie_mode force)
         }
         reader_time=cpuGetTiming();
         mode = video ? MODE_MOVIE : MODE_READER;
+        if ((size_t)snprintf(reading, sizeof(reading), "%s", path) >= sizeof(reading)) *reading = 0;
         ui_repaint();
         return;
     }
@@ -621,12 +703,13 @@ static int step(int value, int dir, int count)
 static void setting_change(int dir, int option)
 {
     #define PICK(current, n) (option >= 0 ? option : step((current), dir, (n)))
-    int item = settings_page * PREF_ROWS + settings_row;
+    int item = page_item(settings_page, settings_row);
     switch (item)
     {
     case ROW_HEADROOM: app_do(ACT_HEADROOM_SET, PICK(headroom_step(), 3)); break;
     case ROW_GAIN: app_do(ACT_REPLAYGAIN, PICK(player_get_replaygain(), 3)); break;
     case ROW_EFFECTS: app_do(ACT_EFFECTS, PICK(prefs.effects, FX_COUNT)); break;
+    case ROW_START: app_do(ACT_START_SOUND, PICK(prefs.start_sound, 2)); break;
     case ROW_SLEEP:
     {
         static const int times[] = {0, 15, 30, 60};
@@ -660,17 +743,17 @@ static void setting_change(int dir, int option)
     case ROW_TIMEOUT: app_do(ACT_IDLE, PICK(idle, 5)); break;
     case ROW_DRIVES: if (!dir) app_do(ACT_DRIVES, 0); break;
     case ROW_BLOCK: app_do(ACT_BLOCK, PICK(decoder_get_block(), 5)); break;
-    case ROW_CHECK: if (!dir) app_do(ACT_READ_CHECK, 0); break;
+    case ROW_CHECK: app_do(option == 1 || dir > 0 ? ACT_CARD_TEST : ACT_READ_CHECK, 0); break;
     }
     #undef PICK
 }
 
 static void menu_add(const char *text, action_t action, int arg)
 {
-    if (menu_count < 8) menu_items[menu_count++] = (menu_item_t){text, action, arg};
+    if (menu_count < 2 * MENU_PAGE) menu_items[menu_count++] = (menu_item_t){text, action, arg};
 }
 
-static void menu_open(void)
+static void menu_first(void)
 {
     menu_count = menu_cursor = 0;
     notice_time = 0;
@@ -745,6 +828,322 @@ static void menu_open(void)
     menu_add(TX("즐겨찾기 전환","Favorite +/-"), ACT_FAVORITE, 0);
 }
 
+// Everything about the drawer that needs the state of this file. DSi-only
+// area: the main one has little room left.
+#define DRAWER_CODE __attribute__((section(".twl.text.drawer"), noinline))
+
+// The speed of the card the music comes from, with the music going on.
+static const char *tested;
+DRAWER_CODE static void card_sound(card_sound_t *now)
+{
+    audio_status_t st;
+    audio_inspect(&st);
+    now->on = player_playing();
+    now->waiting = (st.fifo_level + st.out_level) * 1000 / 47605;
+    now->gaps = (uint32_t)st.underruns + st.hw_empty;
+}
+
+DRAWER_CODE static bool card_step(unsigned percent)
+{
+    static uint32_t last;
+    const uint32_t now = cpuGetTiming();
+    pump_storage();
+    if (!percent || now - last >= BUS_CLOCK / 8)
+    {
+        ui_card_progress(tested, percent);
+        last = now;
+    }
+    scanKeys();
+    return !(keysHeld() & (KEY_B | KEY_LID));
+}
+
+DRAWER_CODE static void card_test(void)
+{
+    static now_playing_t np;
+    static char path[512];
+    static card_report_t result;
+    player_now(&np);
+    if (np.valid && np.path) snprintf(path, sizeof(path), "%s", np.path);
+    else if (br.count && !br.entries[br.cursor].dir) snprintf(path, sizeof(path), "%s", browser_path(&br, br.cursor));
+    else { notice(TX("곡을 하나 재생하고 재세요","Play a track first")); return; }
+    const bool cart = !strncmp(path, "fat:", 4);
+#ifdef MUSIC_USB
+    if (cart && pico_usb_reserved()) { notice(TX("PC 연결을 끝내고 재세요","End the PC connection first")); return; }
+#endif
+    tested = cart ? TX("카트리지","Cartridge") : TX("본체 SD 카드","SD card of the console");
+    for (bool again = true; again; )
+    {
+        // Both screens stay as they are while the queue of the sound fills.
+        for (int i = 0; i < 90 && player_playing() && audio_fifo_level() < 40000; i++) { swiWaitForVBlank(); pump_storage(); }
+        cardtest_run(path, &result, card_sound, card_step);
+        ui_card_result(tested, &result);
+        for (again = false; ; )
+        {
+            swiWaitForVBlank();
+            pump_storage();
+            scanKeys();
+            const unsigned key = keysDown();
+            if ((keysHeld() & KEY_LID) || (key & KEY_B)) break;
+            if (key & KEY_A) { again = true; break; }
+            if (!(key & KEY_TOUCH)) continue;
+            touchPosition touch;
+            touchRead(&touch);
+            if (touch.py < 158 || touch.py > 187 || touch.px < 8 || touch.px >= 248) continue;
+            again = touch.px < 124;
+            if (again || touch.px >= 132) break;
+        }
+    }
+    ui_repaint();
+}
+static app_mode_t drawer_from = MODE_PLAYER;
+static bool shot, leaving;
+
+DRAWER_CODE static bool cursor_file(char *path, size_t size)
+{
+    return br.count && !br.entries[br.cursor].dir &&
+           snprintf(path, size, "%s", browser_path(&br, br.cursor)) < (int)size;
+}
+
+DRAWER_CODE bool app_editable(const char *path)
+{
+    static const char *const ends[] = {".txt", ".md", ".lrc", ".srt", ".csv", ".m3u8"};
+    const char *dot = strrchr(path, '.');
+    for (unsigned i = 0; dot && i < sizeof(ends) / sizeof(*ends); i++) if (!strcasecmp(dot, ends[i])) return true;
+    return false;
+}
+
+// The second page of the menu, the same places in every mode.
+DRAWER_CODE static void menu_open(void)
+{
+    static char path[512];
+    menu_first();
+    while (menu_count < MENU_PAGE) menu_add(NULL, ACT_NONE, 0);
+    menu_add(TX("서랍","Drawer"), ACT_STUDIO, STUDIO_HOME);
+    if (mode == MODE_BROWSER && cursor_file(path, sizeof(path)))
+    {
+        menu_add(TX("스티커 메모","Sticky note"), ACT_STUDIO_FILE, STUDIO_STICKY);
+        if (app_editable(path)) menu_add(TX("글 고치기","Edit text"), ACT_STUDIO_FILE, STUDIO_MEMO);
+        if (photo_entry(br.cursor) && !ppm_is_file(path)) menu_add(TX("배경으로 쓰기","Use as backdrop"), ACT_WALL, -1);
+        menu_add(TX("이름 바꾸기","Rename"), ACT_STUDIO_FILE, STUDIO_RENAME);
+        if (!strncmp(path, config_root(), strlen(config_root()))) menu_add(TX("휴지통으로","Into the bin"), ACT_TRASH, 0);
+    }
+    else menu_add(TX("스티커 메모","Sticky note"), ACT_STUDIO, STUDIO_STICKY);
+    menu_add(TX("메모장","Notes"), ACT_STUDIO, STUDIO_MEMO);
+    if (mode == MODE_PLAYER && wall_on()) menu_add(TX("배경 떼기","Remove backdrop"), ACT_WALL_OFF, 0);
+    else if (menu_count < 2 * MENU_PAGE - 2) menu_add(TX("그림판","Paint"), ACT_STUDIO, STUDIO_PAINT);
+    if (menu_count < 2 * MENU_PAGE - 3) menu_add(TX("믹스테이프","Mixtape"), ACT_STUDIO, STUDIO_TAPE);
+    if (mode == MODE_PLAYER) menu_add(TX("가사 맞추기","Time lyrics"), ACT_STUDIO, STUDIO_SYNC);
+    menu_add(TX("탁상","Desk"), ACT_STUDIO, STUDIO_DESK);
+    menu_add(TX("화면 저장","Screenshot"), ACT_SCREENSHOT, 0);
+}
+
+DRAWER_CODE static int menu_step(int by)
+{
+    if (menu_count <= MENU_PAGE || pod_home)
+    {
+        int next = menu_cursor + by;
+        return pod_home ? (next < 0 ? 0 : next >= menu_count ? menu_count-1 : next)
+                        : (next % menu_count + menu_count) % menu_count;
+    }
+    int page = menu_cursor / MENU_PAGE, row = menu_cursor % MENU_PAGE / 2, col = menu_cursor % 2;
+    #define THERE(p, r, c) ((p) * MENU_PAGE + (r) * 2 + (c) < menu_count && menu_items[(p) * MENU_PAGE + (r) * 2 + (c)].name)
+    if (by == 1 || by == -1)
+    {
+        if (by > 0 ? col == 0 && THERE(page, row, 1) : col == 1) col ^= 1;
+        else { page ^= 1; col = by < 0; }           // past the edge: the other page
+    }
+    else if (by == MENU_PAGE || by == -MENU_PAGE) page ^= 1;
+    else
+        do row = (row + (by > 0 ? 1 : 3)) % 4; while (!THERE(page, row, 0));
+    while (row && !THERE(page, row, 0)) row--;
+    if (!THERE(page, row, col)) col = 0;
+    #undef THERE
+    return page * MENU_PAGE + row * 2 + col;
+}
+
+DRAWER_CODE static bool drawer_ready(void)
+{
+#ifdef MUSIC_USB
+    if (pico_usb_reserved() && !strncmp(config_root(), "fat:", 4))
+    {
+        notice(TX("PC 연결을 끝내면 쓸 수 있어요","Ends with the PC connection."));
+        return false;
+    }
+#endif
+    if (*config_root()) return true;
+    notice(TX("저장할 카드가 없어요","No card to write to."));
+    return false;
+}
+
+DRAWER_CODE static void drawer_open(int page, const char *path)
+{
+    static app_model_t now __attribute__((section(".twl.bss.drawer")));
+    if (mode == MODE_STUDIO || mode == MODE_MOVIE) return;
+#ifdef MUSIC_USB
+    const char *closed = pico_usb_closed(page);
+    if (closed) { notice(closed); return; }
+    if (!pico_usb_shut())       // a page that needs no card
+#endif
+    if (!drawer_ready()) return;
+    app_model(&now, false);
+    menu_count = notice_time = 0;
+    queue_edit = false;
+    // A button of the screen may answer when the stylus has left it.
+    const uint32_t by = keysHeld();
+    letters_pressed((by & KEY_TOUCH) || !(by & 0xfff) ? KEY_TOUCH : by);
+    if (!studio_open(&now, page, path))
+    {
+        notice(TX("지금은 열 수 없어요","Cannot open it now."));
+        ui_repaint();
+        return;
+    }
+    ui_cancel_touch();
+    drawer_from = mode;
+    mode = MODE_STUDIO;
+    leaving = false;
+    ui_repaint();
+}
+
+// The file opens once the drawer is closed, from the list of its folder.
+static char show_path[256];
+static uint32_t show_at;
+DRAWER_CODE bool app_show(const char *path, uint32_t at)
+{
+    if ((size_t)snprintf(show_path, sizeof(show_path), "%s%s", config_root(), path) < sizeof(show_path) &&
+        file_exists(show_path)) { show_at = at; return true; }
+    *show_path = 0;
+    return false;
+}
+
+DRAWER_CODE static void show_file(void)
+{
+    static char dir[sizeof(br.cwd)];
+    const char *slash = strrchr(show_path, '/');
+    if (!slash || (size_t)(slash - show_path + 1) >= sizeof(dir)) return;
+    if (mode == MODE_READER) reader_close();
+    mode = MODE_BROWSER;
+    snprintf(dir, sizeof(dir), "%.*s", (int)(slash - show_path + 1), show_path);
+    if (!browser_open(&br, dir)) { notice(TX("폴더 열기 실패","Cannot open folder")); return; }
+    for (int i = 0; i < br.count; i++)
+        if (!br.entries[i].dir && !strcmp(br.entries[i].name, slash + 1))
+        {
+            br.cursor = i;
+            if (app_pin(show_path) == PIN_LIST) break;      // the list itself, not its songs
+            open_entry(i, MOVIE_NORMAL);
+            if (mode == MODE_READER && show_at != TIME_UNKNOWN) reader_go(show_at);
+            break;
+        }
+}
+
+DRAWER_CODE static bool drawer_close(void)
+{
+    // A page that cannot be saved stays, with the reason on it. Asked
+    // again, it is left anyway.
+    if (!studio_close(leaving)) { leaving = true; return false; }
+    mode = drawer_from;
+    if (*show_path) { show_file(); *show_path = 0; }
+    ui_repaint();
+    return true;
+}
+
+DRAWER_CODE int app_pin(const char *path)
+{
+    if (music_list_format(path) >= 0) return PIN_LIST;
+    switch (music_view_kind(path))
+    {
+    case 0: return PIN_SONG;
+    case FILE_PICTURE: case FILE_PHOTO_PC: return PIN_PHOTO;
+    default: return PIN_PAGE;
+    }
+}
+
+DRAWER_CODE int app_here(char *path, size_t size, uint32_t *from, uint32_t *to)
+{
+    static char file[512];
+    const char *full = reading;
+    int pin;
+    *from = TIME_UNKNOWN;
+    *to = 0;
+    if (mode == MODE_READER || (mode == MODE_STUDIO && drawer_from == MODE_READER))
+    {
+        pin = reader_state()->kind == FILE_PICTURE ? PIN_PHOTO : PIN_PAGE;
+        if (pin == PIN_PAGE && !reader_place(from, to)) return PIN_NONE;
+    }
+    else if (mode == MODE_BROWSER && cursor_file(file, sizeof(file))) { full = file; pin = app_pin(file); }
+    else return PIN_NONE;
+    const char *s = strchr(full, ':');
+    if (s && s[1] == '/') full = s + 2;
+    return *full && (size_t)snprintf(path, size, "%s", full) < size ? pin : PIN_NONE;
+}
+
+DRAWER_CODE unsigned app_gain(void) { return ui_gain; }
+DRAWER_CODE void app_tap(void) { effects_action(ACT_LIST_MOVE, 0, prefs.effects, ui_gain, theme); }
+
+DRAWER_CODE void app_files_changed(void)
+{
+    if (!*br.cwd) return;
+    static char cwd[sizeof(br.cwd)];
+    int cursor = br.cursor;
+    strcpy(cwd, br.cwd);
+    if (browser_open(&br, cwd)) br.cursor = cursor < br.count ? cursor : br.count ? br.count - 1 : 0;
+}
+
+DRAWER_CODE static void trash_file(void)
+{
+    static char path[512];
+    static now_playing_t np;
+    if (!cursor_file(path, sizeof(path)) || !drawer_ready()) return;
+    cover_drop();
+    player_now(&np);
+    if (np.valid && !strncmp(np.path, path, strlen(path)))
+        notice(TX("재생 중인 곡은 옮길 수 없어요","That song is playing now."));
+    else if (studio_trash(path))
+    {
+        notice(TX("서랍의 휴지통으로 옮겼어요","Moved to the drawer's bin."));
+        app_files_changed();
+    }
+    else notice(TX("옮기지 못했어요","Could not move it."));
+}
+
+// The upper screen of the picture viewer behind the player.
+static bool wall_wait;
+DRAWER_CODE static bool wall_hang(uint32_t what)
+{
+    const reader_t *r = reader_state();
+    if (mode != MODE_READER || r->kind != FILE_PICTURE || !r->gallery.pic.pixels.px) return false;
+    if (wall_is(what)) { wall_off(); return true; }
+    uint16_t *px = malloc(256 * 192 * 2);
+    if (!px) return false;
+    for (int i = 0; i < 256 * 192; i++) px[i] = 0x8000;
+    gallery_blit(&r->gallery, px, false, media_pump_audio);
+    const bool ok = wall_set(px, what);
+    free(px);
+    return ok;
+}
+
+DRAWER_CODE void app_drawn(const app_model_t *m)
+{
+    if (wall_wait && mode != MODE_BROWSER)
+    {
+        // Chosen in the list: the picture is open now.
+        static uint32_t count;
+        wall_wait = false;
+        const bool ok = wall_hang(0x57000000 + ++count);
+        app_do(ACT_VIEW_CLOSE, 0);
+        notice(ok ? TX("재생 화면의 배경으로 걸었어요","It is behind the player now.") : TX("배경으로 쓸 수 없는 그림이에요","Cannot use this picture."));
+    }
+    if (mode != MODE_STUDIO && mode != MODE_MOVIE) studio_song(m);
+    if (!shot || menu_count) return;
+    shot = false;
+    char name[96], line[112];
+    if (drawer_ready() && studio_screenshot(m, name, sizeof(name)))
+    {
+        snprintf(line, sizeof(line), TX("서랍에 저장: %s","Into the drawer: %s"), name);
+        notice(line);
+    }
+    else if (!notice_time) notice(TX("화면을 저장하지 못했어요","Could not save the screens."));
+}
+
 // The keyboard accepted a playlist name. On any error the name stays on
 // the keyboard to be corrected; nothing existing is replaced.
 __attribute__((noinline)) static void save_named(void)
@@ -802,7 +1201,7 @@ static void queue_add(bool next)
     song_t s;
     if (!focused_song(&s))
     {
-        notice(TX("MP3 또는 FLAC을 선택하세요","Select an MP3 or FLAC track."));
+        notice(TX("음악 파일을 선택하세요","Select a music file."));
         return;
     }
     if (player_add_song(&s, next))
@@ -828,6 +1227,8 @@ int app_wifi_volume(void) { return vol_db; }
 void app_wifi_refresh(void)
 {
     library_changed();
+    // Received notes belong to the drawer's lists as well.
+    if (mode != MODE_STUDIO) notes_open(config_root());
     if (mode == MODE_LIBRARY) library_sync();
     // browser_open replaces the listing only on success.
     if (*br.cwd)
@@ -840,6 +1241,9 @@ void app_wifi_refresh(void)
 
 void app_do(action_t act, int32_t arg)
 {
+#ifdef MUSIC_USB
+    if (pico_usb_act(act, arg)) return;     // the PC's music, while this console is its speaker
+#endif
     if (act != ACT_NONE && act != ACT_VOLUME && act != ACT_LOCK_TOGGLE &&
         act != ACT_SCREENS_TOGGLE && act != ACT_WAKE && player_loading())
         player_cancel_load();
@@ -860,7 +1264,7 @@ void app_do(action_t act, int32_t arg)
                 {
                     i=(i+step+br.count)%br.count;
                     if (i==br.cursor) break;
-                    if (!photo_entry(i)) continue;
+                    if (!photo_entry(i) || ppm_is_file(browser_path(&br,i))) continue;
                     bool dual=r->gallery.dual;
                     reader_close();
                     mode=MODE_BROWSER;
@@ -870,6 +1274,12 @@ void app_do(action_t act, int32_t arg)
                         reader_move(READ_DUAL);
                     break;
                 }
+                break;
+            }
+            if (r->menu==READ_TOOLS && (arg==READ_CHOOSE+TOOL_NOTE || (arg==READ_NEXT && r->cursor==TOOL_NOTE)))
+            {
+                reader_move(READ_CANCEL);
+                drawer_open(STUDIO_STICKY, NULL);
                 break;
             }
             begin_view();
@@ -884,9 +1294,33 @@ void app_do(action_t act, int32_t arg)
             movie_move(arg);
         }
         break;
+    case ACT_STUDIO: drawer_open(arg, NULL); break;
+    case ACT_STUDIO_CLOSE: drawer_close(); break;
+    case ACT_STUDIO_FILE:
+    {
+        static char path[512];
+        if (cursor_file(path, sizeof(path))) drawer_open(arg, path);
+        break;
+    }
+    case ACT_TRASH: trash_file(); break;
+    case ACT_SCREENSHOT: shot = true; break;
+    case ACT_WALL:
+        if (arg != -1) { wall_hang(arg); break; }
+        app_do(ACT_LIST_OPEN, -1);
+        wall_wait = mode == MODE_READER;
+        break;
+    case ACT_WALL_OFF:
+        wall_off();
+        notice(TX("테마의 배경으로 돌아왔어요","Back to the theme's own."));
+        break;
+    case ACT_FILM_TEXT:
+        if (mode != MODE_MOVIE || !film_text_any()) break;
+        if (arg) film_text_shift(arg);
+        else film_text_next();
+        break;
     case ACT_VIEW_CLOSE:
         if (mode == MODE_READER) reader_close();
-        else if (mode == MODE_MOVIE) movie_close();
+        else if (mode == MODE_MOVIE) { movie_close(); film_text_close(); }
         else break;
         mode = MODE_BROWSER;
         ui_repaint();
@@ -971,6 +1405,7 @@ void app_do(action_t act, int32_t arg)
         menu_add(TX("폴더","Folders"), ACT_SHOW_LIST, 0);
         menu_add(TX("검색","Search"), ACT_SEARCH, 0);
         menu_add(TX("설정","Settings"), ACT_SHOW_SETTINGS, 1);
+        menu_add(TX("서랍","Drawer"), ACT_STUDIO, STUDIO_HOME);
         menu_add(TX("지금 재생 중","Now Playing"), ACT_SHOW_PLAYER, 0);
         menu_cursor = arg >= 0 && arg < menu_count ? arg : 0;
         break;
@@ -982,15 +1417,13 @@ void app_do(action_t act, int32_t arg)
     case ACT_MENU_MOVE:
         if (menu_count)
         {
-            int next = menu_cursor + arg;
-            menu_cursor = pod_home ? (next < 0 ? 0 : next >= menu_count ? menu_count-1 : next)
-                                   : (next % menu_count + menu_count) % menu_count;
+            menu_cursor = menu_step(arg);
         }
         break;
     case ACT_MENU_GO:
     {
         int i = arg < 0 ? menu_cursor : arg;
-        if (i < 0 || i >= menu_count) break;
+        if (i < 0 || i >= menu_count || !menu_items[i].name) break;
         menu_count = 0;
         menu_item_t item = menu_items[i];
         app_do(item.act, item.arg);
@@ -1082,13 +1515,13 @@ void app_do(action_t act, int32_t arg)
         settings_row = 0;
         break;
     case ACT_SETTINGS_MOVE:
-        settings_row = step(settings_row, arg, PREF_ROWS);
+        settings_row = step(settings_row, arg, page_rows(settings_page));
         break;
     case ACT_SETTINGS_STEP:
         setting_change(arg, -1);
         break;
     case ACT_SETTINGS_TAP:
-        if ((unsigned)arg < PREF_STRIDE * PREF_ROWS && mode == MODE_SETTINGS)
+        if ((int)((unsigned)arg / PREF_STRIDE) < page_rows(settings_page) && mode == MODE_SETTINGS)
         {
             settings_row = arg / PREF_STRIDE;
             if (arg % PREF_STRIDE) setting_change(0, arg % PREF_STRIDE - 1);
@@ -1150,7 +1583,13 @@ void app_do(action_t act, int32_t arg)
     {
         int *cursor = bind_choice >= 0 ? &bind_choice : &bind_slot;
         int count = bind_choice >= 0 ? FN_COUNT - 1 : BIND_COUNT;
-        if (*cursor >= 0 && arg >= -4 && arg <= 4)
+        if (*cursor >= 0 && (arg == 4 || arg == -4))
+        {
+            // Up and down stay in the column; the last row is not full.
+            int column = *cursor % 4, tall = (count - column + 3) / 4;
+            *cursor = (*cursor / 4 + tall + arg / 4) % tall * 4 + column;
+        }
+        else if (*cursor >= 0 && (arg == 1 || arg == -1))
             *cursor = (*cursor + count + arg) % count;
         break;
     }
@@ -1187,6 +1626,10 @@ void app_do(action_t act, int32_t arg)
         break;
     case ACT_EFFECTS:
         if ((unsigned)arg < FX_COUNT) prefs.effects = arg;
+        settings_dirty = true;
+        break;
+    case ACT_START_SOUND:
+        prefs.start_sound = arg != 0;
         settings_dirty = true;
         break;
     case ACT_SAVER:
@@ -1279,6 +1722,9 @@ void app_do(action_t act, int32_t arg)
     }
     case ACT_READ_CHECK:
         read_check();
+        break;
+    case ACT_CARD_TEST:
+        card_test();
         break;
     case ACT_SHOW_SETTINGS:
         if (arg == -1)
@@ -1428,6 +1874,7 @@ void app_do(action_t act, int32_t arg)
             set_volume(unmuted_db);
         break;
     case ACT_EXIT:
+        if (mode == MODE_STUDIO && !drawer_close()) break;
         if (mode == MODE_READER || mode == MODE_MOVIE) app_do(ACT_VIEW_CLOSE,0);
         exit_requested = true;
         break;
@@ -1492,6 +1939,12 @@ void app_stats(uint32_t span, uint32_t ui_ticks)
 {
     stack_free = main_stack_free();
     if (notice_time > 0) notice_time--;
+    if (desk_tick())
+    {
+        // The alarm or the end of the timer: the desk with its bell.
+        app_do(ACT_WAKE, 0);
+        app_do(ACT_STUDIO, STUDIO_DESK);
+    }
     uint32_t dec, src;
     player_take_times(&dec, &src);
     cpu_dec = (uint64_t)dec * 1000 / span;
@@ -1504,6 +1957,9 @@ void app_stats(uint32_t span, uint32_t ui_ticks)
         sleep_deadline = 0;
         sleep_min = 0;
         if (mode == MODE_MOVIE) movie_pause();
+#ifdef MUSIC_USB
+        else if (pico_usb_speaker()) pico_usb_hush();
+#endif
         else if (player_playing()) player_toggle_pause();
         if (screens_on)
         {
@@ -1511,7 +1967,7 @@ void app_stats(uint32_t span, uint32_t ui_ticks)
             set_screens(false);
         }
     }
-    if (mode != MODE_MOVIE && mode != MODE_READER && screens_on && !lid_closed && (idle || prefs.saver))
+    if (mode != MODE_MOVIE && mode != MODE_READER && mode != MODE_STUDIO && screens_on && !lid_closed && (idle || prefs.saver))
     {
         if (idle_elapsed < 120) idle_elapsed++;
         if (idle && idle_elapsed >= idle_limits[idle])
@@ -1532,6 +1988,12 @@ void app_stats(uint32_t span, uint32_t ui_ticks)
     {
         diagnostics_sample(&audible, &window);
         collection_observe(&audible);
+#ifdef MUSIC_USB
+        const now_playing_t *pc = pico_usb_heard();     // it plays here as well
+        heard_observe(pc ? pc : &audible);
+#else
+        heard_observe(&audible);
+#endif
     }
     if (history_delay < 15) history_delay++;
     // The ARM7 switches the lights and drives the cartridge. Give it one job
@@ -1610,7 +2072,7 @@ void app_model(app_model_t *m, bool with_status)
     m->headroom_step = headroom_step();
     m->replaygain = player_get_replaygain();
     m->repeat = player_get_repeat();
-    m->msg = m->np.error ? m->np.error : backend_msg;
+    m->msg = m->np.error ? decoder_reason(m->np.error, language_en) : backend_msg;
     m->cpu_dec = cpu_dec;
     m->cpu_src = cpu_src;
     m->cpu_isr = cpu_isr;
@@ -1669,6 +2131,9 @@ void app_model(app_model_t *m, bool with_status)
     m->eq_sel = eq_sel;
     memcpy(m->eq_gain, eq_gains(), sizeof(m->eq_gain));
     m->tone = tone;
+#ifdef MUSIC_USB
+    pico_usb_model(m);
+#endif
 }
 
 void app_background(void)
@@ -1712,6 +2177,7 @@ void app_background(void)
     else if (found->phase == CAT_ERROR && previous != CAT_ERROR)
         notice(catalog_count() ? TX("찾기 실패 · 기존 목록 유지","Scan failed. Library kept.") :
                                  TX("찾기 실패 · 카드를 확인해 주세요","Scan failed. Check the card."));
+    if (cpuGetTiming() - start < BUS_CLOCK / 250) studio_background();
 }
 
 bool app_exit_requested(void)

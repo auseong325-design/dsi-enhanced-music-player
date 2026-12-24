@@ -215,29 +215,36 @@ class LocalArtifacts(unittest.TestCase):
 
 
 DS_VERSION = "9.8.7-alpha.3"
-DS_SHOTS = [f"images/ds-shot{i}.png" for i in range(1, 21)]
+DS_SHOTS = [f"images/ds-shot{i}.png" for i in range(1, 24)]
 DS_NOTICE_FILES = {  # source path: package path, or None when the DS edition must leave it out
     "distribution/licenses/toolchain/libnds-LICENSE.txt": "licenses/toolchain/libnds-LICENSE.txt",
     "distribution/licenses/toolchain/SOURCES.md": "licenses/toolchain/SOURCES.md",
     "player/fonts/Galmuri-OFL.txt": "licenses/fonts/Galmuri-OFL.txt",
     "player/codecs/helix/RPSL.txt": "licenses/codecs/helix/RPSL.txt",
     "player/codecs/drflac/LICENSE.txt": "licenses/codecs/drflac/LICENSE.txt",
-    "player/codecs/helix_aac/README.md": None,
+    "player/codecs/helix_aac/README.md": "licenses/codecs/helix_aac/README.txt",
     "player/codecs/vpx/LICENSE": None,
+    "player/codecs/opus/COPYING": "licenses/codecs/opus/COPYING",
     "distribution/licenses/TJpgDec.txt": "licenses/TJpgDec.txt",
     "distribution/licenses/kjmp2.txt": "licenses/kjmp2.txt",
     "player/codecs/kjmp2/README.md": "licenses/codecs/kjmp2/README.txt",
     "player/codecs/plmpeg/README.md": "licenses/codecs/plmpeg/README.txt",
     "player/codecs/wuffs/LICENSE-MIT": "licenses/codecs/wuffs/LICENSE-MIT",
+    **{f"player/formats.twl/{name}/LICENSE": f"licenses/formats.twl/{name}/LICENSE"
+       for name in ("alac", "ape", "gme", "midi", "vgm", "wma", "wv", "xmp")},
+    "player/formats.twl/sid/README.md": "licenses/formats.twl/sid/README.txt",
 }
 
 
+CODEC_FILES = {f"{name}.bin": b"DSC1\x12\x34\x56\x78" + name.encode() * 9 for name in check_ds.CODECS}
+
+
 def ds_rom(version=DS_VERSION, unit=0, area=15, name=b"Default (No interface)", io=b"DLDI",
-           stubs=1, title=("DS Music", "MP3 / FLAC"), notice=True):
+           stubs=1, title=("DS Fliptune", "Music player"), notice=True, codecs=None, icon=None):
     """A small header-valid NTR image with the fields the package check reads."""
     arm9, size = 0x4000, 0x200 + (1 << 15)
     banner = arm9 + size
-    rom = bytearray(banner + 0x840 + 0x200)
+    rom = bytearray(banner + 0x23C0 + 0x200)
     rom[:16] = b"HOMEBREW\0\0\0\0####"
     rom[0x12] = unit
     struct.pack_into("<4I", rom, 0x20, arm9, 0x02000800, 0x02000000, size)
@@ -247,16 +254,34 @@ def ds_rom(version=DS_VERSION, unit=0, area=15, name=b"Default (No interface)", 
     for i in range(stubs):
         at = arm9 + 0x100 + i * 0x1000
         rom[at:at + len(stub)] = stub
-    rom[banner:banner + 2] = b"\x01\x00"
-    for slot in range(6):
+    rom[banner:banner + 2] = b"\x01\x00" if icon == "still" else b"\x03\x01"
+    for slot in range(8):
         text = "\n".join((*title, "v" + version)).encode("utf-16le")
         at = banner + 0x240 + 256 * slot
         rom[at:at + len(text)] = text
-    struct.pack_into("<H", rom, banner + 2, check_ds.crc16(rom[banner + 0x20:banner + 0x840]))
-    tail = f"DS Music {version}\0".encode()
+    # Two pictures in turn, the first of them also as the still icon
+    rom[banner + 0x20:banner + 0x220] = rom[banner + 0x1240:banner + 0x1440] = b"\x11" * 512
+    rom[banner + 0x1440:banner + 0x1640] = b"\x22" * 512
+    steps = {"one": (0x000A, 0x000A), "other": (0x010A, 0x000A), "stop": (0x000A, 0x010A, 0x0100)}
+    struct.pack_into("<3H", rom, banner + 0x2340, *(steps.get(icon, (0x000A, 0x010A)) + (0,))[:3])
+    for place, start, end in (2, 0x20, 0x840), (4, 0x20, 0x940), (6, 0x20, 0xA40), (8, 0x1240, 0x23C0):
+        struct.pack_into("<H", rom, banner + place, check_ds.crc16(rom[banner + start:banner + end]))
+    if icon == "damaged":
+        rom[banner + 0x1500] ^= 1
+    tail = f"DS Fliptune {version}\0".encode()
     if notice:
-        tail += b"Helix DNA Client technology included.\0RPSL 1.0 source: Source.zip in DS Music\0"
-    rom[banner + 0x840:banner + 0x840 + len(tail)] = tail
+        tail += b"Helix DNA Client technology included.\0RPSL 1.0 source: Source.zip in DS Fliptune\0"
+    rom[banner + 0x23C0:banner + 0x23C0 + len(tail)] = tail
+    # A root folder with "codecs" in it, then the table of the files' places
+    codecs = CODEC_FILES if codecs is None else codecs
+    inner = b"".join(bytes([len(name)]) + name.encode() for name in codecs) + b"\0"
+    names = struct.pack("<IHHIHH", 16, 0, 2, 16 + 10, 0, 0xF000) + b"\x86codecs\x01\xF0\0" + inner
+    start, places, bodies = len(rom) + len(names) + 8 * len(codecs), b"", b"".join(codecs.values())
+    for body in codecs.values():
+        places += struct.pack("<2I", start, start + len(body))
+        start += len(body)
+    struct.pack_into("<4I", rom, 0x40, len(rom), len(names), len(rom) + len(names), len(places))
+    rom += names + places + bodies
     struct.pack_into("<H", rom, 0x15E, check_ds.crc16(rom[:0x15E]))
     return bytes(rom)
 
@@ -272,12 +297,12 @@ class DsPackage(unittest.TestCase):
         self.archive = self.out / ws.ds_name(DS_VERSION)
         files = {
             "player/ntr/version.h": f'#pragma once\n#define APP_VERSION "{DS_VERSION}"\n',
-            "distribution/DS-START.txt": f"DS Music {DS_VERSION}  /  DS · DS Lite\nRead DS-Music.md\n",
+            "distribution/DS-START.txt": f"DS Fliptune {DS_VERSION}  /  DS · DS Lite\nRead DS-Music.md\n",
             "distribution/CREDITS.md": "# Credits\n",
             "LICENSE": "RPSL test text\n",
             "NOTICE.txt": "Notice test text\n",
             "docs/DSi-Music/Guide.md": "DSi guide, not packaged\n",
-            "docs/DSi-Music/DS.md": f"# DS Music · DS / DS Lite · {DS_VERSION}\n\n"
+            "docs/DSi-Music/DS.md": f"# DS Fliptune · DS / DS Lite · {DS_VERSION}\n\n"
                                     "[Download](https://example.invalid/releases)\n\n" +
                                     "".join(f"![shot]({shot})\n" for shot in DS_SHOTS) +
                                     f"\nAgain: ![first]({DS_SHOTS[0]})\n",
@@ -304,8 +329,14 @@ class DsPackage(unittest.TestCase):
 
     def put_rom(self, data):
         self.write(self.out / "ds/ds_music.nds", data)
-        (self.out / "ds/ds_music.sha256").write_bytes(
-            f"{ws.digest_file(self.out / 'ds/ds_music.nds')}  ds_music.nds\n".encode())
+        for name, body in CODEC_FILES.items():
+            self.write(self.out / "ds/codecs" / name, body)
+        self.list_rom()
+
+    def list_rom(self):
+        (self.out / "ds/ds_music.sha256").write_bytes("".join(
+            f"{ws.digest_file(self.out / 'ds' / name)}  {name}\n"
+            for name in ("ds_music.nds", *(f"codecs/{file}" for file in CODEC_FILES))).encode())
 
     def refused(self, pattern=None):
         with self.assertRaisesRegex(SystemExit, pattern or ""):
@@ -328,6 +359,7 @@ class DsPackage(unittest.TestCase):
                          f"{ws.digest_file(self.archive)}  {self.archive.name}\n")
         notices = {dest: src for src, dest in DS_NOTICE_FILES.items() if dest}
         expect = {"roms/ds_music.nds": self.out / "ds/ds_music.nds",
+                  **{f"_dsmusic/codecs/{name}": self.out / "ds/codecs" / name for name in CODEC_FILES},
                   "START.txt": self.src / "distribution/DS-START.txt",
                   "DS-Music.md": self.src / "docs/DSi-Music/DS.md",
                   **{shot: self.src / "docs/DSi-Music" / shot for shot in DS_SHOTS},
@@ -363,8 +395,16 @@ class DsPackage(unittest.TestCase):
             (ds_rom(stubs=2), "exactly one DLDI"),
             (ds_rom(stubs=0), "exactly one DLDI"),
             (ds_rom(version="9.8.6"), "program version"),
-            (ds_rom(title=("DSi Music", "Player / USB / Wi-Fi")), "DS title"),
+            (ds_rom(title=("DSi Fliptune", "Player / USB / Wi-Fi")), "DS title"),
+            (ds_rom(icon="still"), "moving DS icon"),
+            (ds_rom(icon="damaged"), "DS icon CRC of 0x1240"),
+            (ds_rom(icon="one"), "does not move"),
+            (ds_rom(icon="other"), "not the first picture"),
+            (ds_rom(icon="stop"), "does not repeat"),
             (ds_rom(notice=False), "notice"),
+            (ds_rom(codecs={}), "decoder files"),
+            (ds_rom(codecs={k: v for k, v in CODEC_FILES.items() if k != "xmp.bin"}), "decoder files"),
+            (ds_rom(codecs={**CODEC_FILES, "wv.bin": b"DSC1other build"}), "different builds"),
             (ds_rom()[:0x100], "truncated"),
             (ds_rom()[:0x15E] + b"\0\0" + ds_rom()[0x160:], "header CRC"),
         ]:
@@ -377,8 +417,13 @@ class DsPackage(unittest.TestCase):
     def test_refuse_rom_manifest(self):
         good = (self.out / "ds/ds_music.sha256").read_bytes()
         digest = good.split()[0]
+        self.write(self.out / "ds/codecs/wv.bin", b"not the one in the ROM")
+        self.refused("changed")
+        self.list_rom()
+        self.refused("differs from the one in the ROM")
+        self.put_rom(ds_rom())
         for manifest in (b"", good * 2, good + digest + b"  ds_music2.nds\n",
-                         good.replace(b"ds_music.nds", b"../ds/ds_music.nds"), b"0" * 64 + b"  ds_music.nds\n"):
+                         good.replace(b"ds_music.nds", b"../ds/ds_music.nds"), good.replace(digest, b"0" * 64)):
             (self.out / "ds/ds_music.sha256").write_bytes(manifest)
             self.refused()
         (self.out / "ds/ds_music.sha256").unlink()
@@ -400,8 +445,8 @@ class DsPackage(unittest.TestCase):
             (guide, lambda b: b + b"[guide](Guide.md)\n", "Unexpected local link"),
             (guide, lambda b: b + b"![pc](images/pc-player.png)\n", "Unexpected local link"),
             (guide, lambda b: b + b"![up](../ds-shot1.png)\n", "Unexpected local link"),
-            (guide, lambda b: b + b"![more](images/ds-unused.png)\n", "20 DS screenshots"),
-            (guide, lambda b: b.replace(DS_SHOTS[5].encode(), DS_SHOTS[4].encode()), "20 DS screenshots"),
+            (guide, lambda b: b + b"![more](images/ds-unused.png)\n", "23 DS screenshots"),
+            (guide, lambda b: b.replace(DS_SHOTS[5].encode(), DS_SHOTS[4].encode()), "23 DS screenshots"),
             (shot, lambda b: b"GIF89a" + b, "Not a PNG"),
             (shot, None, "unsafe package input"),
             (self.src / "player/codecs/helix/RPSL.txt", lambda b: b + b"changed", "Upstream notice changed"),
@@ -463,11 +508,11 @@ class DsPackage(unittest.TestCase):
             self.assertTrue(any(name.startswith(prefix) for name in subset), prefix)
         self.assertTrue({"licenses/codecs/helix/RPSL.txt", "licenses/codecs/drflac/LICENSE.txt",
                          "licenses/fonts/Galmuri-OFL.txt", "licenses/toolchain/SOURCES.md"} <= set(subset))
-        self.assertFalse(any("/vpx/" in n or "/helix_aac/" in n for n in subset))
+        self.assertFalse(any("/vpx/" in n or "/h264bsd/" in n for n in subset))
         images = ws.ds_images((ws.VAULT / "DS.md").read_text("utf8"))
         self.assertEqual(len(images), ws.DS_SHOTS)
         self.assertTrue(all(re.fullmatch(r"images/ds-[a-z0-9-]+\.png", image) for image in images))
-        self.assertTrue((ws.DIST / "DS-START.txt").read_text("utf8").startswith(f"DS Music {ws.app_version()} "))
+        self.assertTrue((ws.DIST / "DS-START.txt").read_text("utf8").startswith(f"DS Fliptune {ws.app_version()} "))
 
 
 if __name__ == "__main__":

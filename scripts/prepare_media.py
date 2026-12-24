@@ -576,7 +576,7 @@ def main():
         from tkinter.filedialog import askopenfilenames
         win = tk.Tk()
         win.withdraw()
-        names = askopenfilenames(title="DSi Music · 동영상, 사진 또는 문서 선택", filetypes=[
+        names = askopenfilenames(title="DSi Fliptune · 동영상, 사진 또는 문서 선택", filetypes=[
             ("동영상 · 사진 · 문서", " ".join("*."+ext for ext in ["pdf", *FORMATS, *PHOTO, *COMIC, *VIDEO])),
             ("All", "*")])
         win.destroy()
@@ -591,7 +591,7 @@ def main():
         print("7 소형 MP4 224px 15fps H.264 + AAC    8 원본 영상 유지, 소리만 AAC로 (MKV)")
         args.preset = {"2": "compact", "3": "light", "4": "smooth", "5": "detail",
                        "6": "pocket", "7": "mp4", "8": "keep"}.get(input("1 ~ 8   ").strip(), "balanced")
-    print("DSi Music   |   PC 미디어 변환   |   " + args.preset, flush=True)
+    print("DSi Fliptune   |   PC 미디어 변환   |   " + args.preset, flush=True)
     errors = 0
     for src in args.files:
         print(f"\n{src}", flush=True)

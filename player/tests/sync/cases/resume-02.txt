@@ -1,0 +1,7 @@
+title=바다까지 걸어서
+resume=1
+at=5
+colour=red
+not a line
+done=1
+song=Music/바다.mp3

@@ -1,4 +1,4 @@
-// DSi Hi-Fi Player: MP3/FLAC -> ARM9 decode + 47.605 kHz resample -> NITRO
+// DSi Fliptune: MP3/FLAC -> ARM9 decode + 47.605 kHz resample -> NITRO
 // SPU (or Teak DSP) -> I2S. DSi (TWL) mode only.
 //
 // main.c: boot, the main loop and the key mapping. Keys and touches become
@@ -11,13 +11,17 @@
 #include <nds.h>
 
 #include "app.h"
+#include "studio/studio.h"
 #ifdef MUSIC_WIFI
 #include "pc_link.h"
 #endif
 #include "movie.h"
+#include "opening.h"
+#include "ui_text.h"
 #include "effects.h"
 #include "audio_out.h"
 #include "player.h"
+#include "presses.h"
 #include "ui.h"
 #ifdef MUSIC_USB
 #include "pico.h"
@@ -61,9 +65,20 @@ static volatile bool vblank_flag;
 static volatile bool scan_movie, movie_scanned;
 static volatile uint32_t movie_buttons;
 
+// Wakes the drawer's toys right after each position of the stylus, which the
+// ARM7 takes at 30, 96, 162 and 228 (pen.c), and after the VBlank.
+static void on_line(void)
+{
+    static const uint8_t lines[5] = {34, 100, 166, 196, 232};
+    static unsigned step;
+    step = (step + 1) % 5;
+    SetYtrigger(lines[step]);
+}
+
 static void on_vblank(void)
 {
     vblank_flag = true;
+    opening_vblank();
     if (!scan_movie) return;
     // A busy video frame may span several refreshes. Keep physical
     // transport presses until the foreground can act on them. The SDK's
@@ -84,6 +99,8 @@ static VoidFn crash_report;
 static void on_crash(void)
 {
     REG_POWERCNT |= (POWER_ALL_2D) & 0xFFFF;
+    REG_MASTER_BRIGHT = REG_MASTER_BRIGHT_SUB = 0;      // the opening picture may be on
+    REG_BLDCNT_SUB = 0;
     crash_report();
 }
 
@@ -98,10 +115,9 @@ int main(int argc, char **argv)
 {
     static const char source_notice[] =
         "Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved. "
-        "RPSL 1.0 source: Source.zip in DSi Music " APP_VERSION ", see LICENSE.txt";
+        "RPSL 1.0 source: Source.zip in DSi Fliptune " APP_VERSION ", see LICENSE.txt";
     __asm__ volatile ("" : : "r"(source_notice));
-    (void)argc;
-    (void)argv;
+    pack_rom = argc > 0 ? argv[0] : NULL;       // the toys lie inside this file
     // Full register dump on a crash (the release handler shows only a title).
     stack_paint();
     defaultExceptionHandler();
@@ -121,10 +137,13 @@ int main(int argc, char **argv)
 
     // No USB question at launch. A DSpico is only addressed from the PC
     // panel (X, then Y), and never unless the user starts a USB session.
-    ui_boot("DSi Hi-Fi Player v" APP_VERSION "\n\nMounting storage...\n");
+    irqSet(IRQ_VBLANK, opening_vblank);
+    irqEnable(IRQ_VBLANK);
+    audio_power();
     bool fat_ok = fatInitDefault();
+    app_launch_drive = fatGetDefaultDrive();
+    opening_begin(APP_VERSION, uit_top, app_start_sound());
 
-    ui_boot("Starting audio...\n");
     // The bus cycle counter (timers 0 + 1) runs from here on: the SPU
     // output counts its play position with it.
     cpuStartTiming(0);
@@ -133,18 +152,21 @@ int main(int argc, char **argv)
     player_init();
     disableSleep();   // Keep playing with the lid closed (screens go dark)
 
-    app_launch_drive = fatGetDefaultDrive();
     if (!app_init(fat_ok))
         ui_fatal("No storage found\n(fat:/ or sd:/).");
     static app_model_t m;
     app_restore();
     app_model(&m, false);
     ui_startup(&m);
+    opening_end(player_pump, presses_now);
+    scanKeys();       // a press that ended the picture is not for the player
     ui_repaint();
+    player_waiting = ui_seek_wait;
 
     keysSetRepeat(20, 5);
     irqSet(IRQ_VBLANK, on_vblank);
     irqEnable(IRQ_VBLANK);
+    irqSet(IRQ_VCOUNT, on_line);
     uint32_t window_start = cpuGetTiming();
     uint32_t time_ui = 0;
     uint32_t frame = 0;
@@ -159,26 +181,47 @@ int main(int argc, char **argv)
         bool playing = player_playing();
         bool low = playing && player_audio_low();
         uint32_t t_pump = cpuGetTiming();
+        const bool quick = app_mode() == MODE_STUDIO && studio_quick();
+        static bool lines_on;
+        if (quick != lines_on)
+        {
+            lines_on = quick;
+            if (quick) { SetYtrigger(34); irqEnable(IRQ_VCOUNT); }
+            else irqDisable(IRQ_VCOUNT);
+        }
         while ((!vblank_flag || (low && cpuGetTiming() - t_pump < BUS_CLOCK / 60)) && player_pump())
-            ;
+            if (quick) studio_quick();
 #ifdef MUSIC_USB
         // PC audio arrives every millisecond. Move it on at the 200 Hz of
         // the output interrupt for the rest of this frame, not once a frame.
         if (pico_usb_speaker())
             while (!vblank_flag)
             {
-                swiIntrWait(INTRWAIT_KEEP_FLAGS, IRQ_TIMER2 | IRQ_VBLANK);
+                swiIntrWait(INTRWAIT_KEEP_FLAGS, IRQ_TIMER2 | IRQ_VBLANK | (quick ? IRQ_VCOUNT : 0));
                 pico_usb_pump();
+                if (quick) studio_quick();
             }
 #endif
 #ifdef MUSIC_WIFI
         if (pc_waiting())
         {
             if (vblank_flag) cothread_yield();
-            else cothread_yield_irq(IRQ_VBLANK);
+            else if (!quick) cothread_yield_irq(IRQ_VBLANK);
+            else
+                while (!vblank_flag)
+                {
+                    cothread_yield_irq(IRQ_VCOUNT);
+                    studio_quick();
+                }
         }
         else
 #endif
+        if (quick)
+            while (!vblank_flag)
+            {
+                swiIntrWait(INTRWAIT_KEEP_FLAGS, IRQ_VCOUNT | IRQ_VBLANK);
+                studio_quick();
+            }
         if (!vblank_flag)
             swiWaitForVBlank();
         vblank_flag = false;
@@ -195,9 +238,18 @@ int main(int argc, char **argv)
         // Only one context scans keys at a time. Freeze the last snapshot
         // while the foreground is handling touch coordinates and chords.
         scan_movie = false;
-        if (!movie_scanned) scanKeys();
-        uint32_t down = keysDown() | movie_buttons, held = keysHeld(), up = keysUp();
-        uint32_t rep = keysDownRepeat() | movie_buttons;
+        uint32_t brief = 0, ended = 0;      // presses that came and went during a long turn
+        if (!movie_scanned)
+        {
+            static app_mode_t looked;
+            scanKeys();
+            if (app_mode() != looked) presses_forget();
+            looked = app_mode();
+            brief = presses_down();
+            ended = presses_up();
+        }
+        uint32_t down = keysDown() | movie_buttons | brief, held = keysHeld(), up = keysUp() | ended;
+        uint32_t rep = keysDownRepeat() | movie_buttons | brief;
         movie_buttons = 0;
         movie_scanned = false;
         app_lid(held & KEY_LID);
@@ -221,6 +273,12 @@ int main(int argc, char **argv)
             movie_tick();
         }
         bool reader_dirty = app_mode()==MODE_READER && app_reader_tick();
+        if (app_mode() == MODE_STUDIO)
+        {
+            reader_dirty = studio_tick();
+            if (studio_done()) app_do(ACT_STUDIO_CLOSE, 0);
+        }
+        else studio_frame();
 #ifdef MUSIC_USB
         pico_usb_poll();
 #endif
@@ -246,12 +304,18 @@ int main(int argc, char **argv)
         bool busy = ui_busy() && !(playing && player_audio_low() && (frame & 1));
         int interval = app_mode() == MODE_MOVIE ? 1 : m.saver ? 30 : m.economy || low ? 12 :
                        m.top_view == 3 && m.mode == MODE_PLAYER && playing ? 3 : 6;
-        if ((int)app_mode() != prev_mode || reader_dirty || down || up || rep || busy || frame % interval == 0)
+#ifdef MUSIC_USB
+        if (interval == 6 && pico_usb_meter()) interval = 3;
+#endif
+        static bool fresh;                  // a cover has come
+        if ((int)app_mode() != prev_mode || reader_dirty || down || up || rep || busy || fresh || frame % interval == 0)
         {
             prev_mode = app_mode();
             uint32_t t0 = cpuGetTiming();
             app_model(&m, true);
             ui_draw(&m);
+            app_drawn(&m);
+            opening_reveal();
 #ifdef MUSIC_USB
             pico_usb_pump();
 #endif
@@ -260,6 +324,9 @@ int main(int argc, char **argv)
             prof_peak(&prof_max_ui, elapsed);
             prof_peak(&prof_window_ui, elapsed);
         }
+        const uint32_t t_rest = cpuGetTiming();
+        fresh = ui_rest(&m);
+        time_ui += cpuGetTiming() - t_rest;
         if (app_mode()==MODE_MOVIE) movie_prepare();
     }
 

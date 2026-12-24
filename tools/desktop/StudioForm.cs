@@ -55,7 +55,7 @@ internal sealed partial class StudioForm : Form
         prefs.Theme = skin.Id;
         page = prefs.LastPage;
         AutoScaleMode = AutoScaleMode.None;
-        Text = "DSi Music";
+        Text = Brand.Name;
         Icon = bank.Icon;
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;
@@ -78,15 +78,17 @@ internal sealed partial class StudioForm : Form
             c.Mid(e.ToolTipText??"",box,skin.Ink,12);
         };
         InitFiles();
+        InitNotes();
         InitPlayback();
         LoadLibrary();
+        InitSong();
         if (prefs.Scale != 0 && !testing) FitScale();
         LayoutDesk();
         ShowFiles();
         link.Changed += RemoteChanged;
         timer.Tick += (_, _) => Tick();
         if (!testing) timer.Start();
-        Shown += (_, _) => { LayoutFiles(); if (!testing) RefreshInterfaces(); };
+        Shown += (_, _) => { LayoutFiles(); if (!testing) RefreshInterfaces(); if (page == Sheet.Drawer) EnterDrawer(); };
         AppDomain.CurrentDomain.ProcessExit += OnExit;
     }
 
@@ -154,6 +156,8 @@ internal sealed partial class StudioForm : Form
 
     private void Go(Sheet next)
     {
+        if (next != page && !LeaveText()) return;
+        if (next != Sheet.Drawer) { CloseVoice(); noteLarge = false; }
         if (mini) Mini();
         if (next != Sheet.Themes && Preview) bank.Set(prefs.Theme);
         page = prefs.LastPage = next;
@@ -163,11 +167,14 @@ internal sealed partial class StudioForm : Form
             Try(() => link.Browse(remote.Folder));
         LayoutDesk();
         ShowFiles();
+        if (next == Sheet.Drawer) EnterDrawer();
         Invalidate();
     }
 
     private void Mini()
     {
+        if (!mini && !LeaveText()) return;
+        if (!mini) CloseVoice();
         SetHover(null);
         focus = null;
         if (!mini)
@@ -242,7 +249,7 @@ internal sealed partial class StudioForm : Form
             ArgumentException or NotSupportedException or Win32Exception or COMException or DeviceError or
             System.Net.Sockets.SocketException or System.Security.Cryptography.CryptographicException)
         {
-            Notify(e.Message, 9000);
+            Notify(NoteError(e), 9000);
         }
     }
 
@@ -275,12 +282,14 @@ internal sealed partial class StudioForm : Form
         if(closing) return;
         long now=clock.ElapsedMilliseconds;
         bool moving=Moving;
-        int interval=moving || bubble?.Visible==true || deskLine?.Visible==true ? 40 : 100;
+        int interval=moving || NotesMove || bubble?.Visible==true || deskLine?.Visible==true ? 40 : 100;
         if(timer.Interval!=interval) timer.Interval=interval;
         ExtrasTick(now);
+        SongTick(now);
         if(WindowState==FormWindowState.Minimized) { motionAt=0; return; }
         if(messageUntil>0 && messageUntil<=now) { messageUntil=0; Invalidate(); }
         UpdateUsb(now);
+        NotesTick(now);
         FlushSlide();
         if(previousMeter!=ActiveMeter) ready=false;
         if(moving)
@@ -335,6 +344,14 @@ internal sealed partial class StudioForm : Form
             DrawDeck(c);
             return;
         }
+        // A page of a film or the place in a recording.
+        if (NotesMove && hits.Count > 0 && Parts() is var parts && Rect(RectangleF.Union(parts.View, parts.Tools)).Contains(e.ClipRectangle))
+        {
+            c.Fill(parts.Tools, skin.Panel);
+            DrawNoteView(c, parts);
+            DrawNoteTools(c, parts.Tools);
+            return;
+        }
         DrawFrame(c);
         DrawDeck(c);
         if (!mini)
@@ -344,6 +361,7 @@ internal sealed partial class StudioForm : Form
             {
                 case Sheet.Themes: DrawSkins(c); break;
                 case Sheet.Devices: DrawDevices(c); break;
+                case Sheet.Drawer: DrawNotes(c); break;
                 default: DrawFiles(c); break;
             }
             DrawFooter(c);
@@ -365,7 +383,11 @@ internal sealed partial class StudioForm : Form
         if (!testing && e.CloseReason == CloseReason.UserClosing && (remote.Busy || remote.Pending > 0) &&
             !ShowNotice(T("파일 전송을 중단하고 닫을까요?", "Stop transfers and close?"),true))
         { e.Cancel = true; return; }
+        if (!LeaveText()) { e.Cancel = true; return; }
+        noteWork?.Cancel();
+        EndSong();
         closing = true;
+        CloseVoice();
         FinishSlide();
         SaveLibrary();
         if (!mini && WindowState == FormWindowState.Normal)
@@ -390,6 +412,13 @@ internal sealed partial class StudioForm : Form
             bubble?.Dispose();
             converting?.Cancel();
             indexing?.Cancel();
+            noteReading?.Cancel();
+            noteWork?.Cancel();
+            CloseNote();
+            EndSong();
+            songCover?.Dispose();
+            slipFace?.Dispose();
+            ClearThumbs();
             audio?.Dispose();
             player?.Close();
             lyricRequest?.Cancel();

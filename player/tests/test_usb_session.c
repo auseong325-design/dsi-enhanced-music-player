@@ -12,6 +12,14 @@
 #include <unistd.h>
 #include <nds/arm9/dldi.h>
 #include "../experiments/usb/arm9/session.twl.c"
+#include "usb/pc_app.h"
+
+#include <math.h>
+// Whether a song has its memory, and a console that has none left.
+static bool pc_song_open_now,no_song;
+bool __real_pc_song_open(bool keeps); void __real_pc_song_close(void);
+bool __wrap_pc_song_open(bool keeps) { return no_song ? false : (pc_song_open_now=__real_pc_song_open(keeps)); }
+void __wrap_pc_song_close(void) { pc_song_open_now=false; __real_pc_song_close(); }
 
 // ---- cartridge and SDK ----
 unsigned REG_SCFG_MC=8;
@@ -81,24 +89,60 @@ static int32_t args[32];
 static unsigned nact,active,flushes;
 static bool can_borrow=true,borrowed;
 static const char *cache_path;
-static uint8_t *cache_bytes;
+static uint8_t *const *cache_bytes;
 static long cache_size;
 static unsigned cache_calls,reopens;
 static bool reopen_restart,reopen_closed,reopen_cached,reopen_clocked;
 static repeat_t repeating=REPEAT_ALL;
 static bool rx_ok=true;
-static unsigned rx_inits,rx_frees,rx_pumps;
+static unsigned rx_inits,rx_frees,rx_pumps,rx_assists;
 
 void player_now(now_playing_t *np) { *np=playing; }
 app_mode_t app_mode(void) { return mode; }
 int audio_get_backend(void) { return backend; }
 void audio_flush(void) { flushes++; }
 void audio_set_gain(uint16_t g) { gain=g; }
-void app_do(action_t a,int32_t v) { assert(nact<32); acts[nact]=a; args[nact++]=v; }
+static bool lit=true;
+void app_do(action_t a,int32_t v)
+{
+    if (a==ACT_WAKE) { lit=true; return; }
+    assert(nact<32); acts[nact]=a; args[nact++]=v;
+}
 void app_activity(void) { active++; }
+static unsigned memory,remembered;          // as the settings file keeps it
+static bool may_rest=true;
+static unsigned rests;
+unsigned app_usb_memory(void) { return memory; }
+void app_usb_remember(unsigned bits) { assert(!(bits&~15u)); memory=bits; remembered++; }
+static uint8_t chosen;                      // equalizer and sound mode
+static const int8_t curve[10]={3,2,1};
+const int8_t *app_usb_sound(uint8_t *choice) { *choice=chosen; return chosen&15 ? curve : NULL; }
+static bool keeps=true;
+bool pico_usb_keeps(void) { return keeps; }
+void pico_usb_attend(void) {}
+// What the drawer takes along (carry.twl.c): only while the card serves files.
+static bool packs;
+static unsigned to_pack,packed,unpacked;
+bool pico_usb_packs(void) { return packs; }
+bool pico_usb_pack(void)
+{
+    assert(packs && !pico_usb_reserved() && owner==1);
+    if (to_pack) { to_pack--; return true; }
+    packed++;
+    return false;
+}
+void pico_usb_unpack(void) { assert(!pico_usb_reserved() && owner==1); unpacked++; }
+static int tone_level;                      // of what audio_peek_stereo finds
+bool audio_peek_stereo(int16_t *out,int frames)
+{
+    for (int i=0;i<2*frames;i++) out[i]=(int16_t)tone_level;
+    return true;
+}
+bool app_rest(void) { if (!may_rest) return false; assert(lit); lit=false; rests++; return true; }
+bool app_screens_visible(void) { return lit; }
 bool player_borrow_output(void) { if (!can_borrow) return false; assert(!borrowed); borrowed=true; return true; }
 void player_return_output(void) { assert(borrowed); borrowed=false; }
-void decoder_cache_only(const char *p,uint8_t *b,long n) { cache_path=p; cache_bytes=b; cache_size=n; cache_calls++; }
+void decoder_cache_only(const char *p,uint8_t *const *b,long n) { cache_path=p; cache_bytes=b; cache_size=n; cache_calls++; }
 bool player_reopen(bool restart)
 {
     reopens++;
@@ -112,7 +156,14 @@ void player_set_repeat(repeat_t r) { repeating=r; }
 repeat_t player_get_repeat(void) { return repeating; }
 bool receiver_init(receiver_t *s) { if (!rx_ok) return false; rx_inits++; s->src.live=1; return true; }
 void resampler_free(resampler_t *r) { if (r->live) rx_frees++; r->live=0; }
+static const int8_t *tuned; static unsigned tuned_tone,tunes; static bool tuned_quick;
+void receiver_tune(receiver_t *s,const int8_t *gain,unsigned tone,bool quick)
+{
+    assert(s->src.live);
+    tuned=gain; tuned_tone=tone; tuned_quick=quick; tunes++;
+}
 void receiver_pump(receiver_t *s,const volatile usb_input_t *q) { assert(s->src.live && q); rx_pumps++; }
+void receiver_assist(receiver_t *s,const volatile usb_input_t *q) { assert(s->src.live && q); rx_assists++; }
 
 // ---- helpers ----
 static void keys(uint32_t down) { pico_usb_input(down,down); }
@@ -122,7 +173,7 @@ static void hear(uint32_t word) { arm7(word); poll(1); }
 static void idle_menu(void)
 {
     assert(view.step==USB_STEP_MENU && !pico_usb_busy() && !pico_usb_reserved() && owner==1);
-    assert(!lent && !borrowed && !receiving && !track && track_fd<0 && !cached && !cache_bytes);
+    assert(!pc_song_open_now && !mail && !lent && !borrowed && !receiving && !track[0] && track_fd<0 && !cached && !cache_bytes);
     assert(rx_inits==rx_frees && disk_read());
 }
 static void on_internal(void)
@@ -151,7 +202,7 @@ static void foreign(void)
             pick(row);
             keys(KEY_A);
             assert(view.note==USB_NOTE_NO_CART);
-            assert(pico_usb_touch(100,60+36*(int)row)==KEY_A);
+            assert(pico_usb_touch(100,56+28*(int)row)==KEY_A);
         }
         poll(400);
         pico_usb_stop();
@@ -184,9 +235,34 @@ static void refusals(void)
     keys(KEY_A);
     assert(view.note==USB_NOTE_NO_TRACK && !nout);
     // A tap selects, a tap on the selected row starts it.
-    assert(!pico_usb_touch(100,54+36+4) && view.row==1 && !view.note);
-    assert(pico_usb_touch(100,54+36+4)==KEY_A);
-    assert(!pico_usb_touch(100,53) && !pico_usb_touch(100,54+72));
+    assert(!pico_usb_touch(100,48+28+4) && view.row==1 && !view.note);
+    assert(pico_usb_touch(100,48+28+4)==KEY_A);
+    assert(!pico_usb_touch(100,47) && !pico_usb_touch(100,48+84));
+    // Three rows, in both directions. The third one is a switch and works
+    // with one tap or A, also when nothing could start.
+    pick(0);
+    keys(KEY_DOWN); assert(view.row==1);
+    keys(KEY_DOWN); assert(view.row==2);
+    keys(KEY_DOWN); assert(view.row==0);
+    keys(KEY_UP); assert(view.row==2 && view.remote && !memory);
+    unsigned saved=remembered;
+    keys(KEY_A);
+    assert(view.remote==USB_REMOTE_KEYS && memory==USB_PREF_KEYS && remembered==saved+1);
+    keys(KEY_A);
+    assert(!view.remote && memory==USB_PREF_PLAIN && remembered==saved+2 && view.step==USB_STEP_MENU);
+    pick(0);
+    assert(pico_usb_touch(100,48+56+4)==KEY_A && view.row==2);
+    keys(KEY_A);
+    assert(view.remote==USB_REMOTE_SONG && !memory && !nout);
+    // The short delay is remembered next to it, and stays what it is.
+    memory=USB_PREF_QUICK;
+    pico_usb_open();
+    assert(view.quick && view.remote==USB_REMOTE_SONG);
+    pick(2);
+    keys(KEY_A);
+    assert(memory==(USB_PREF_QUICK|USB_PREF_KEYS));
+    memory=0;
+    pico_usb_open();
     pick(1);
     can_borrow=false;
     keys(KEY_A);
@@ -309,7 +385,7 @@ static void send_cartridge(void)
     assert(view.note==USB_NOTE_READ);
     playing.path="fat:/Big.flac";
     keys(KEY_A);
-    assert(view.note==USB_NOTE_TOO_LARGE);
+    assert(view.note==USB_NOTE_TOO_LARGE && view.room==10240 && !track[0]);
     idle_menu();
 
     playing.path="fat:/Song.mp3";
@@ -328,7 +404,7 @@ static void send_cartridge(void)
     poll(1);
     assert(view.step==USB_STEP_STARTING && view.done==sizeof(song) && pico_usb_reserved() && track_fd<0);
     assert(cache_calls==1 && !strcmp(cache_path,"fat:/Song.mp3") && cache_size==(long)sizeof(song) &&
-           !memcmp(cache_bytes,song,sizeof(song)));
+           !memcmp(cache_bytes[0],song,sizeof(song)));
     assert(repeating==REPEAT_ONE && reopens==before+1 && reopen_cached && reopen_closed && reopen_restart);
     assert(nout==3 && outbox[0]==USB_QUIET && outbox[1]==USB_CLOCK && outbox[2]==USB_REQUEST);
     hear(says(USB_STREAM,9,0));
@@ -346,10 +422,13 @@ static void send_cartridge(void)
 }
 
 // PC audio borrows the output; a lost session can start again in place.
+// This is the plain speaker, with the switch off.
 static void speaker(void)
 {
     playing=(now_playing_t){true,"fat:/Song.mp3"};
+    memory=USB_PREF_PLAIN;
     pico_usb_open();
+    assert(!view.remote);
     pick(1);
     nout=nact=0;
     unsigned before=reopens,pumps=rx_pumps;
@@ -393,6 +472,456 @@ static void speaker(void)
     // The listening volume comes back with the output.
     assert(nact==1 && acts[0]==ACT_VOLUME && !args[0] && view.note==USB_NOTE_RELEASED);
     idle_menu();
+    // Chosen last, so selected next time. A PC that sleeps leaves the
+    // screens of the plain speaker alone, as before.
+    assert(memory==(USB_PREF_PLAIN|USB_PREF_SPEAKER) && !rests);
+    pico_usb_open();
+    assert(view.row==1 && !view.remote);
+    memory=0;
+    pico_usb_open();
+    assert(view.row==0 && view.remote);
+}
+
+// Started from the cartridge: the drawer comes along before the gate closes,
+// and what was written goes back as soon as it is open again.
+static void packing(void)
+{
+    static const uint8_t ways[]={0,1,2,3,4};
+    packs=true;
+    for (unsigned i=0;i<sizeof(ways);i++)
+    {
+        playing=(now_playing_t){true,"fat:/Song.mp3"};
+        pico_usb_open();
+        pick(1);
+        to_pack=20; packed=nout=0;
+        const unsigned back=unpacked;
+        keys(KEY_A);
+        assert(view.step==USB_STEP_LOADING && view.kind==USB_KIND_SPEAKER && !pico_usb_reserved() && !borrowed && !nout && pico_usb_busy());
+        poll(20);
+        assert(view.step==USB_STEP_LOADING && !packed && disk_read());
+        if (ways[i]==0)     // thought better of it
+        {
+            keys(KEY_B);
+            assert(view.step==USB_STEP_MENU && view.note==USB_NOTE_CANCELLED && unpacked==back+1 && !nout);
+            idle_menu();
+            continue;
+        }
+        if (ways[i]==1) can_borrow=false;
+        poll(1);
+        can_borrow=true;
+        assert(packed==1);
+        if (ways[i]==1)     // the output does not come
+        {
+            assert(view.step==USB_STEP_MENU && view.note==USB_NOTE_OUTPUT && unpacked==back+1);
+            idle_menu();
+            continue;
+        }
+        assert(view.step==USB_STEP_STARTING && pico_usb_reserved() && unpacked==back);
+        if (ways[i]==4)     // the application closes
+        {
+            vblanks=0; answer_at=3;
+            pico_usb_stop();
+            assert(unpacked>back && vblanks==3);
+            idle_menu();
+            continue;
+        }
+        hear(says(USB_STREAM,40,0));
+        assert(!disk_read() && unpacked==back);
+        if (ways[i]==3)     // the cartridge is silent until the second check
+        {
+            hear(lost(USB_LOST_CARD));
+            keys(KEY_B);
+            hear(lost(USB_LOST_CARD)|USB_LOST_FINAL);
+            assert(view.step==USB_STEP_DEAD && unpacked==back);
+            keys(KEY_A);
+        }
+        else keys(KEY_B);
+        assert(unpacked==back);
+        hear(ENDED);
+        assert(view.note==USB_NOTE_RELEASED && unpacked==back+1 && packed==1);
+        idle_menu();
+    }
+    packs=false;
+}
+
+// ---- the linked speaker ----
+static uint32_t word_of(int volume,unsigned bits,unsigned life,unsigned levels,unsigned mutes)
+{
+    return (uint32_t)USB_MIXER<<28 | (uint16_t)(int16_t)volume | bits | (life&7)<<21 | (levels&3)<<24 | (mutes&3)<<26;
+}
+static bool older;          // with the remote, without the PC application
+static void linked_start(void)
+{
+    playing=(now_playing_t){true,"sd:/Music/One.flac"};
+    pico_usb_open();
+    pick(1);
+    nout=nact=0;
+    keys(KEY_A);
+    assert(view.step==USB_STEP_STARTING && view.linked && nout==1);
+    assert((outbox[0]&0xff000000u)==(older?USB_LINKED:USB_TALKING) && !(outbox[0]&31) && view.app==!older);
+    assert(gain==(5*32768u+10)/20 && view.percent==25 && memory==(USB_PREF_SPEAKER|(older?USB_PREF_KEYS:0u)));
+    nout=0;
+}
+static uint32_t alive_with;
+static void pass(unsigned n) { while (n--) { if (!(n%30)) arm7(alive_with); poll(1); } }
+static void linked(void)
+{
+    enum { SET=USB_MIXER_READY|USB_MIXER_SET|USB_MIXER_MUTED };
+    const uint16_t quiet=(5*32768u+10)/20;
+    rests=0;
+    alive_with=says(USB_WAIT,0,0);
+    linked_start();
+    // Before the PC is there the DSi helps itself and sends nothing.
+    arm7(says(USB_WAIT,0,0));
+    hear(word_of(USB_DB_START,0,0,0,0));
+    assert(view.state==USB_WAIT && !view.ready && !strcmp(pico_usb_diagnostics(),"USB: waiting for PC"));
+    keys(KEY_L|KEY_START);
+    assert(!nout);
+    keys(KEY_UP);
+    pass(40);
+    assert(!nout && view.percent==30);
+    keys(KEY_DOWN);
+    poll(1);
+    assert(view.percent==25 && gain==quiet);
+    // Windows remembers full volume: nothing gets louder.
+    arm7(says(USB_READY,0,0));
+    hear(word_of(0,SET,1,1,1));
+    assert(view.ready && view.state==USB_READY);
+    for (int i=0;i<200;i++)
+    {
+        if (!(i%30)) arm7(says(USB_READY,0,0));     // twice a second, as service.c does
+        poll(1);
+        assert(gain==quiet && view.percent==25);
+    }
+    alive_with=says(USB_READY,0,0);
+    // The keys of the remote, also while the sound of the PC rests.
+    keys(KEY_L); keys(KEY_R); keys(KEY_START);
+    assert(nout==3 && outbox[0]==(USB_PRESS|USB_KEY_PREV) && outbox[1]==(USB_PRESS|USB_KEY_NEXT) &&
+           outbox[2]==(USB_PRESS|USB_KEY_PLAY) && !nact);
+    // Held keys repeat the volume and nothing else.
+    nout=0;
+    pico_usb_input(0,KEY_L|KEY_START|KEY_A|KEY_DOWN);
+    assert(nout==1 && outbox[0]==(USB_PRESS|USB_KEY_SOFTER));
+    // It answers with 0.8 dB less. The DSi, far below, goes along in proportion.
+    hear(word_of(-205,SET,1,2,1));
+    pass(60);
+    assert(view.percent==23 && gain<quiet && gain>quiet*9/10);
+    // At full there is nothing to answer: the DSi goes on by itself.
+    hear(word_of(0,SET,1,3,1));
+    pass(60);
+    nout=0;
+    uint32_t shown=view.revision;
+    unsigned was=view.percent;
+    keys(KEY_UP);
+    pass(60);
+    assert(!nout && view.percent>was && view.percent<=was+6 && view.revision==shown+1);
+    // Mute goes to the PC and comes back from it, once.
+    nout=0;
+    keys(KEY_A);
+    assert(nout==1 && outbox[0]==(USB_PRESS|USB_KEY_MUTE) && !view.muted);
+    hear(word_of(0,SET|USB_MIXER_MUTE,1,3,2));
+    assert(view.muted && !gain);
+    pass(60);
+    hear(word_of(0,SET,1,3,3));
+    poll(1);
+    assert(!view.muted && gain && gain<1200);
+    pass(60);
+    assert(gain>5000);
+    // No answer at all: the DSi acts after 0.3 s.
+    nout=0;
+    keys(KEY_A);
+    pass(VOLUME_WAIT-1);
+    assert(nout==1 && !view.muted);
+    poll(1);
+    assert(view.muted && !gain);
+    keys(KEY_A);
+    pass(60);
+    assert(nout==1 && !view.muted && gain>5000);
+
+    // The volume buttons of the console are two keys each, once the ARM7 has
+    // found them. At the maximum of the PC they belong to the amplifier.
+    assert(!view.knob);
+    nout=0;
+    hear((uint32_t)USB_KNOB<<28);
+    assert(view.knob && !nout);
+    hear(word_of(-2560,SET,1,1,3));
+    pass(60);
+    nout=0;
+    hear((uint32_t)USB_KNOB<<28|USB_KNOB_LOUDER);
+    assert(nout==2 && outbox[0]==(USB_PRESS|USB_KEY_LOUDER) && outbox[1]==outbox[0]);
+    nout=0;
+    hear((uint32_t)USB_KNOB<<28|USB_KNOB_SOFTER);
+    assert(nout==2 && outbox[0]==(USB_PRESS|USB_KEY_SOFTER) && outbox[1]==outbox[0]);
+    pass(200);
+    nout=0;
+    unsigned sent=2;
+    for (int i=0;i<40 && mix.level<VOLUME_FULL;i++) { hear(word_of(-2560+i*64,SET,1,sent++,3)); pass(60); }
+    hear(word_of(0,SET,1,sent++,3));
+    pass(60);
+    for (int i=0;i<30 && mix.level<VOLUME_FULL;i++) { keys(KEY_UP); pass(60); }
+    bool told=false;
+    for (unsigned i=0;i<nout;i++) told|=outbox[i]==(USB_TOP|1);
+    assert(mix.level==VOLUME_FULL && told);
+    nout=0;
+    pass(300);
+    assert(!nout);
+    hear(word_of(-256,SET,1,sent++,3));
+    assert(nout==1 && outbox[0]==USB_TOP);
+    pass(60);
+
+    // The PC sleeps. Its cable may only have been pulled: a moment first.
+    hear(says(USB_STREAM,9,0));
+    assert(pico_usb_meter() && view.heard);
+    arm7(says(USB_SLEEP,9,0));
+    hear(word_of(0,(SET&~USB_MIXER_READY)|USB_MIXER_ROUSE,1,3,3));
+    assert(view.rouse && !view.ready && !pico_usb_meter() && lit);
+    alive_with=says(USB_SLEEP,9,0);
+    pass(115);
+    assert(lit && !rests);
+    pass(6);
+    assert(!lit && rests==1 && pico_usb_resting());
+    for (int i=0;i<20;i++) { poll(100); hear(says(USB_SLEEP,9,0)); }
+    assert(!lit && rests==1 && view.step==USB_STEP_LIVE);
+    // It comes back: so do the screens.
+    arm7(says(USB_STREAM,9,0));
+    hear(word_of(0,SET,1,3,3));
+    assert(lit && !pico_usb_resting() && view.ready);
+    // Sleeping again. A key brings the screens back for half a minute, and
+    // START calls the PC. Nothing else is sent to one that sleeps.
+    arm7(says(USB_SLEEP,9,0));
+    hear(word_of(0,(SET&~USB_MIXER_READY)|USB_MIXER_ROUSE,1,3,3));
+    for (int i=0;i<13;i++) { poll(10); hear(says(USB_SLEEP,9,0)); }
+    assert(!lit && rests==2);
+    lit=true;                                   // what controls.c does with any key
+    nout=0;
+    keys(KEY_L|KEY_R);
+    assert(!nout);
+    keys(KEY_START);
+    assert(nout==1 && outbox[0]==USB_WAKE);
+    for (int i=0;i<17;i++) { poll(100); hear(says(USB_SLEEP,9,0)); }
+    assert(lit && rests==2 && !pico_usb_resting());
+    for (int i=0;i<3;i++) { poll(100); hear(says(USB_SLEEP,9,0)); }
+    assert(!lit && rests==3);
+    // It never asked to be woken: START does nothing.
+    lit=true;
+    hear(word_of(0,SET&~USB_MIXER_READY,1,3,3));
+    nout=0;
+    keys(KEY_START);
+    assert(!nout && !view.rouse);
+    // The end turns them on as well, and gives the output back.
+    for (int i=0;i<20;i++) { poll(100); hear(says(USB_SLEEP,9,0)); }
+    assert(!lit && rests==4);
+    lit=true;
+    keys(KEY_B);
+    hear(ENDED);
+    assert(lit && !view.linked && view.note==USB_NOTE_RELEASED);
+    assert(nact==1 && acts[0]==ACT_VOLUME && !args[0]);
+    poll(200);
+    assert(lit && rests==4);
+    idle_menu();
+
+    // A fault while the screens are off is shown, not hidden.
+    linked_start();
+    arm7(says(USB_SLEEP,9,0));
+    hear(word_of(0,SET&~USB_MIXER_READY,1,1,1));
+    for (int i=0;i<13;i++) { poll(10); hear(says(USB_SLEEP,9,0)); }
+    assert(!lit);
+    hear(lost(USB_LOST_CARD));
+    assert(lit && view.step==USB_STEP_FAULT && !pico_usb_resting());
+    // Starting over keeps the volume of the DSi and forgets that of the PC.
+    unsigned percent=view.percent;
+    nout=0;
+    keys(KEY_A);
+    hear(ENDED);
+    assert(view.step==USB_STEP_STARTING && nout==2 && (outbox[1]&0xff000000u)==(older?USB_LINKED:USB_TALKING));
+    assert(view.percent==percent && mix.host==-1);
+    // A word that was still on its way after the end does no harm.
+    keys(KEY_B);
+    arm7(word_of(0,SET,2,2,2));
+    hear(ENDED);
+    arm7(word_of(0,SET,3,3,3));
+    poll(1);
+    assert(view.percent==percent);
+    idle_menu();
+    // The player may refuse to rest: then the screens stay on.
+    may_rest=false;
+    linked_start();
+    arm7(says(USB_SLEEP,9,0));
+    for (int i=0;i<30;i++) { poll(10); hear(says(USB_SLEEP,9,0)); }
+    assert(lit && !pico_usb_resting());
+    keys(KEY_B);
+    hear(ENDED);
+    may_rest=true;
+    // Somebody writes in the drawer meanwhile: the screens stay on.
+    linked_start();
+    mode=MODE_STUDIO;
+    arm7(says(USB_SLEEP,9,0));
+    for (int i=0;i<30;i++) { poll(10); hear(says(USB_SLEEP,9,0)); }
+    assert(lit && !pico_usb_resting());
+    mode=MODE_PLAYER;
+    for (int i=0;i<13;i++) { poll(10); hear(says(USB_SLEEP,9,0)); }
+    assert(!lit && pico_usb_resting());
+    lit=true;
+    keys(KEY_B);
+    hear(ENDED);
+    idle_menu();
+    memory=0;
+}
+
+// ---- the PC application ----
+static app_t pc_app;
+// What the ARM7 would do with the reports of a frame.
+static void carry(unsigned reports)
+{
+    uint8_t report[64];
+    while (reports-- && mail->in_put-mail->in_got<MAIL_WAITING && app_piece(&pc_app,report))
+    {
+        for (unsigned i=0;i<MAIL_IN;i++) mail->in[mail->in_put%MAIL_WAITING][i]=report[1+i];
+        mail->in_put++;
+    }
+    while (mail->out_got!=mail->out_put)
+    {
+        uint8_t letter[MAIL_OUT];
+        for (unsigned i=0;i<MAIL_OUT;i++) letter[i]=mail->out[mail->out_got%MAIL_ANSWERS][i];
+        mail->out_got++;
+        app_told(&pc_app,letter);
+    }
+}
+static void talk(unsigned n) { while (n--) { carry(4); pass(1); } carry(0); }
+
+static void talking(void)
+{
+    enum { SET=USB_MIXER_READY|USB_MIXER_SET|USB_MIXER_MUTED };
+    memset(&pc_app,0,sizeof(pc_app));
+    linked_start();
+    assert(!pc_song() && !pico_usb_key(USB_KEY_NEXT) && !pico_usb_seek(1));
+    // Before the PC listens nothing is said, and what was meant for then is
+    // not said later.
+    alive_with=says(USB_READY,0,0);
+    app_hello(&pc_app);
+    talk(40);
+    assert(pc_song() && !pc_app.hellos);
+    hear(word_of(-2560,SET,1,1,1));
+    assert(pico_usb_key(USB_KEY_NEXT) && outbox[nout-1]==(USB_PRESS|USB_KEY_NEXT));
+    app_hello(&pc_app);
+    talk(40);
+    assert(pc_app.hellos==1 && pc_app.flags==1);
+    app_song(&pc_app,"Quiet Harbour","The Lamplighters","North","Player");
+    app_state(&pc_app,1,15,61000,185000);
+    app_cover(&pc_app,3);
+    talk(100);
+    const pc_song_t *song=pc_song();
+    assert(song->known && song->cover && !strcmp(song->title,"Quiet Harbour") && song->length==185000);
+    // The mock's clock runs 3.3 ms each time it is asked, once a frame.
+    assert(song->position>=61000 && song->position<62000);
+    nout=0;
+    keys(KEY_RIGHT);
+    talk(3);
+    assert(pc_app.seeks==1 && pc_app.seek>=71000 && pc_app.seek<72000 && !nout);
+    pico_usb_input(0,KEY_LEFT);
+    talk(3);
+    assert(pc_app.seeks==2 && pc_app.seek<62000);
+    // The song forbids it.
+    app_state(&pc_app,1,14,5000,185000);
+    talk(3);
+    assert(!pico_usb_seek(1000) && pc_app.seeks==2);
+    keys(KEY_LEFT);
+    talk(3);
+    assert(pc_app.seeks==2);
+
+    // Whether sound flows, for the media key that must not start it.
+    assert(!view.sounding);
+    alive_with=says(USB_STREAM,20,0);
+    hear(alive_with);
+    tone_level=0;
+    talk(100);
+    assert(!view.sounding);
+    tone_level=900;
+    talk(10);
+    assert(view.sounding);
+    tone_level=0;
+    talk(30);
+    assert(view.sounding);
+    talk(60);
+    assert(!view.sounding);
+    tone_level=900;
+    talk(10);
+    alive_with=says(USB_READY,20,0);
+    hear(alive_with);
+    talk(1);
+    assert(!view.sounding);
+
+    // The volume bar: one key and its answer after the other, two percent
+    // each like Windows, until it is there. 61 percent would pass it.
+    unsigned level=2,scale=30;
+    #define SLIDER(p) (int)lround(5120*log10((p)/100.0))
+    pass(200);
+    hear(word_of(SLIDER(scale),SET,1,level++,1));
+    pass(60);
+    for (int i=0;i<40 && view.percent<scale;i++) { keys(KEY_UP); scale+=2; hear(word_of(SLIDER(scale),SET,1,level++,1)); pass(60); }
+    assert(view.percent==scale);
+    for (int target=61;target>=9;target-=26)
+    {
+        nout=0;
+        pico_usb_aim(target);
+        unsigned done=0;
+        for (int i=0;i<900;i++)
+        {
+            pass(1);
+            for (;done<nout;done++)
+            {
+                if (outbox[done]==(USB_PRESS|USB_KEY_LOUDER)) scale+=2;
+                else { assert(outbox[done]==(USB_PRESS|USB_KEY_SOFTER)); scale-=2; }
+                hear(word_of(SLIDER(scale),SET,1,level++,1));
+            }
+        }
+        assert(abs((int)view.percent-target)<=1 && aimed<0 && nout<40);
+    }
+    // Nobody answers: it ends all the same.
+    nout=0;
+    pico_usb_aim(100);
+    pass(3000);
+    assert(aimed<0 && nout<=60);
+
+    // Equalizer, sound mode and delay go to the receiver.
+    unsigned before=tunes;
+    chosen=0x23; memory|=USB_PREF_QUICK;
+    pico_usb_tune();
+    assert(tunes==before+1 && tuned==curve && tuned_tone==2 && tuned_quick && view.quick && view.sound==0x23);
+    chosen=0; memory&=~USB_PREF_QUICK;
+    // A lost session starts over without the song: the PC says it again.
+    hear(lost(USB_LOST_CARD));
+    keys(KEY_A);
+    hear(ENDED);
+    assert(view.step==USB_STEP_STARTING && view.app && !pc_song() && tuned==NULL && !tuned_quick);
+    // The console's card is the cartridge: notes cannot be kept.
+    keys(KEY_B);
+    hear(ENDED);
+    idle_menu();
+    keeps=false;
+    linked_start();
+    hear(word_of(-2560,SET,1,1,1));
+    memset(&pc_app,0,sizeof(pc_app));
+    app_hello(&pc_app);
+    talk(40);
+    assert(pc_app.hellos==1 && !pc_app.flags);
+    keeps=true;
+    // No memory for a song: the older device, with everything else.
+    keys(KEY_B);
+    hear(ENDED);
+    idle_menu();
+    no_song=true;
+    older=true; memory=0;
+    pico_usb_open();
+    pick(1);
+    nout=0;
+    keys(KEY_A);
+    assert(view.linked && !view.app && (outbox[0]&0xff000000u)==USB_LINKED && !mail);
+    keys(KEY_B);
+    hear(ENDED);
+    no_song=older=false;
+    idle_menu();
+    memory=0;
 }
 
 // A cartridge that stopped answering keeps Slot-1 closed, visibly, and can
@@ -537,11 +1066,18 @@ int main(void)
     send_garbled();
     send_cartridge();
     speaker();
+    packing();
+    older=true; memory=USB_PREF_KEYS; pico_usb_open();
+    linked();
+    older=false; pico_usb_open();
+    linked();
+    talking();
     silent_cartridge();
     timeouts();
     leaving();
     assert(!rmdir("fat:") && !chdir("/") && !rmdir(dir));
-    printf("USB session PASS: 3 foreign launches silent, internal and buffered send, speaker retry, "
+    printf("USB session PASS: 3 foreign launches silent, internal and buffered send, speaker retry, the drawer that comes along, "
+           "remote, volume and rest of the linked speaker, song, volume bar and messages of the PC application, "
            "%u Slot-1 handovers, silent cartridge re-check, timeouts, exit\n",owner_calls);
     return 0;
 }

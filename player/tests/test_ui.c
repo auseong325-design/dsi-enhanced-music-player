@@ -20,17 +20,24 @@
 #include "keycaps.h"
 #include "config.h"
 #include "tone.h"
+#define __wrap_calloc sink_calloc
 #include "test_sink.h"
+#undef __wrap_calloc
 #ifdef MUSIC_WIFI
 #include "pc_link.h"
+#include "heard_now.h"
 #include "link.h"
 #endif
 
 // Keep the bitmap comparisons deterministic across minute boundaries.
 static int rtc_error, rtc_second;
+static bool script_clock;
+static struct tm script_time = {.tm_year = 126, .tm_mon = 11, .tm_mday = 23, .tm_hour = 21, .tm_min = 14};
+uint32_t test_timing;
 struct tm *__wrap_localtime(const time_t *now)
 {
     (void)now;
+    if (script_clock) return &script_time;
     static struct tm sample = {.tm_year=111, .tm_mon=6, .tm_mday=13, .tm_min=15};
     sample.tm_sec = rtc_second;
     sample.tm_hour = rtc_error == 2 ? 255 : 22;
@@ -89,13 +96,31 @@ static unsigned torn, presents, primitives, frame_presents;
 static unsigned frames_drawn, frames_torn;
 static FILE *frame_log;
 
+// Little memory: the refuse_at-th request of 1 KB or more is refused, or all
+// from there on ("short" and "lean" in a drawer script).
+static unsigned refuse_at, refusals;
+static bool refuse_rest;
+static bool refused(size_t size)
+{
+    if (!refuse_at || size < 1024) return false;
+    if (refuse_at > 1) { refuse_at--; return false; }
+    if (!refuse_rest) refuse_at = 0;
+    refusals++;
+    return true;
+}
+
 // A "direct" run gets no back buffer in ui_init() and draws in place, as
 // every release before 0.54 did.
 void *__real_aligned_alloc(size_t align, size_t size);
 void *__wrap_aligned_alloc(size_t align, size_t size)
 {
-    return deny_buffer ? NULL : __real_aligned_alloc(align, size);
+    return deny_buffer || refused(size) ? NULL : __real_aligned_alloc(align, size);
 }
+void *__real_malloc(size_t size);
+void *__wrap_malloc(size_t size) { return refused(size) ? NULL : __real_malloc(size); }
+void *__real_memalign(size_t align, size_t size);
+void *__wrap_memalign(size_t align, size_t size) { return refused(size) ? NULL : __real_memalign(align, size); }
+void *__wrap_calloc(size_t n, size_t size) { return refused(n * size) ? NULL : sink_calloc(n, size); }
 
 void ui_test_draw(int s)
 {
@@ -113,14 +138,15 @@ void ui_test_draw(int s)
 
 void ui_test_present(int s, const uint16_t *px, int x0, int y0, int x1, int y1)
 {
-    assert(s==1 && !direct_mode && x0>=0 && y0>=0 && x0<x1 && y0<y1 && x1<=256 && y1<=192);
-    presents++;
+    // Both screens of the drawer are composed; elsewhere only the lower one.
+    assert((s==1 || app_mode()==MODE_STUDIO) && !direct_mode && x0>=0 && y0>=0 && x0<x1 && y0<y1 && x1<=256 && y1<=192);
+    presents+=s;
     // Nothing was drawn on the LCD bitmap before this copy, and everything
     // drawn off screen lies inside the rectangle about to be copied.
-    if (watching) assert(!memcmp(lcd_before, bitmap[1], sizeof(lcd_before)));
+    if (watching && s==1) assert(!memcmp(lcd_before, bitmap[1], sizeof(lcd_before)));
     for (int y=0;y<192;y++)
     {
-        const uint16_t *a=px+y*256, *b=bitmap[1]+y*256;
+        const uint16_t *a=px+y*256, *b=bitmap[s]+y*256;
         if (y<y0 || y>=y1) assert(!memcmp(a,b,512));
         else assert(!memcmp(a,b,x0*2) && !memcmp(a+x1,b+x1,(256-x1)*2));
     }
@@ -158,6 +184,7 @@ static void frame(void)
     watch_begin(m.screens_visible && !m.saver && m.mode!=MODE_READER && m.mode!=MODE_MOVIE);
     ui_draw(&m);
     watch_end();
+    ui_rest(&m);
 }
 
 static void input(unsigned down, unsigned held, unsigned up)
@@ -400,6 +427,7 @@ static void keyboard_touch(void)
 }
 
 void ui_test_meter(const spectrum_t *data, bool full, bool reset);
+void ui_test_channels(const uint8_t *level, unsigned count, bool full, bool reset);
 
 static void meter_pixels(void)
 {
@@ -427,6 +455,17 @@ static void meter_pixels(void)
         ui_test_meter(&d, true, n==0);
         assert(!memcmp(actual, bitmap[0], sizeof(actual)));
     }
+    static const int counts[] = {1, 4, 16, 17, 32, DECODER_LEVELS};
+    for (int k = 0; k < 6; k++)
+        for (int n = 0; n < 60; n++)
+        {
+            uint8_t level[DECODER_LEVELS];
+            for (int i = 0; i < counts[k]; i++) level[i] = n < 40 ? (n*(i+3)*5) % 128 : n < 50 ? 127 : 0;
+            ui_test_channels(level, counts[k], false, n==0);
+            memcpy(actual, bitmap[0], sizeof(actual));
+            ui_test_channels(level, counts[k], true, n==0);
+            assert(!memcmp(actual, bitmap[0], sizeof(actual)));
+        }
     ui_repaint();
 }
 
@@ -581,25 +620,35 @@ static void menu_pixels(const char *id)
     static uint16_t old[256*192];
     app_do(ACT_MENU,1);
     frame();
-    assert(m.menu_count && m.menu_count<=8 && !m.menu_cursor);
+    assert(m.menu_count>8 && m.menu_count<=16 && !m.menu_cursor);
     snprintf(name,sizeof(name),"xmenu-%s",id);
     snapshot(name);
-    for (int i=0;i<m.menu_count;i++)
+    // The two pages: every entry is reached, never an empty place, and what
+    // changed on the way is all there is to redraw.
+    static const uint32_t way[]={KEY_RIGHT,KEY_DOWN,KEY_LEFT,KEY_DOWN,KEY_RIGHT,KEY_RIGHT,KEY_UP};
+    unsigned seen=1, all=0;
+    for (int i=0;i<m.menu_count;i++) if (m.menu[i].name) all|=1u<<i;
+    for (int i=0;i<400 && seen!=all;i++)
     {
-        press(KEY_RIGHT);
-        assert(m.menu_cursor==(i+1)%m.menu_count);
+        press(way[(i+i/7)%7]);
+        assert(m.menu_cursor>=0 && m.menu_cursor<m.menu_count && m.menu[m.menu_cursor].name);
+        seen|=1u<<m.menu_cursor;
         memcpy(old,bitmap[1],sizeof(old));
         ui_repaint();
         frame();
         assert(!memcmp(old,bitmap[1],sizeof(old)));
     }
+    assert(seen==all);
+    while (m.menu_cursor<8) press(KEY_RIGHT);
+    snprintf(name,sizeof(name),"xmenu2-%s",id);
+    snapshot(name);
     press(KEY_B);
 }
 
 static void remap_matrix(void)
 {
     // Use the centers of the visible key/action cells, independently of
-    // the hit-test code. None is last, so we finish with every key disabled.
+    // the hit-test code. "None" is chosen last: we finish with every key disabled.
     uint8_t expected[BIND_COUNT] = {0};
     press(KEY_START);
     press(KEY_X);
@@ -608,11 +657,12 @@ static void remap_matrix(void)
     press(KEY_A);
     assert(m.settings_page==PAGE_INPUT && m.bind_slot==0 && m.bind_choice==-1);
     for (int key=0; key<BIND_COUNT; key++)
-        for (int fn=1; fn<FN_COUNT; fn++)
+        for (int k=1; k<=FN_COUNT; k++)
         {
+            const int fn=k<FN_COUNT ? k : FN_OFF;
             tap(33+63*(key%4), 46+46*(key/4));
             assert(m.bind_slot==key && m.bind_choice==binding_action(&m.prefs,key)-1);
-            tap(33+63*((fn-1)%4), 41+35*((fn-1)/4));
+            tap(33+63*((fn-1)%4), 38+28*((fn-1)/4));
             expected[key]=fn;
             assert(m.bind_slot==key && m.bind_choice==-1);
             assert(!memcmp(m.prefs.binding,expected,sizeof(expected)));
@@ -643,7 +693,7 @@ static void remap_matrix(void)
     }
     press(KEY_START);
     assert(m.mode==MODE_PLAYER && running);
-    puts("Remap PASS: 12 inputs x 16 actions, all off, recovery, per-key reset by touch and X");
+    puts("Remap PASS: 12 inputs x 18 actions, all off, recovery, per-key reset by touch and X");
 }
 
 static void preferences(void)
@@ -660,13 +710,13 @@ static void preferences(void)
     tap(158,49); // X
     assert(m.bind_slot==BIND_X && m.bind_choice==FN_MENU-1);
     snapshot("functions-en");
-    tap(95,147); // Shuffle
+    tap(95,122); // Shuffle
     assert(m.bind_choice==-1 && binding_action(&m.prefs,BIND_X)==FN_SHUFFLE);
     press(KEY_X);
     assert(!m.prefs.binding[BIND_X] && binding_action(&m.prefs,BIND_X)==FN_MENU);
     press(KEY_A);
     press(KEY_UP);
-    press(KEY_LEFT);
+    press(KEY_LEFT); press(KEY_UP);
     assert(m.bind_choice==FN_SHUFFLE-1);
     press(KEY_A);
     tap(160,131); // Hold L
@@ -679,7 +729,7 @@ static void preferences(void)
     tap(16,32);   // Sound
     assert(test_cues==silent && m.prefs.effects==FX_IDLE);
     fill();
-    tap(191,119); // Soft
+    tap(191,106); // Soft
     assert(m.prefs.effects==FX_SOFT && test_volume>0 && test_volume<=7 && test_sound);
     int old_db = m.vol_db;
     app_do(ACT_VOLUME_SET,-41);
@@ -689,7 +739,17 @@ static void preferences(void)
     press(KEY_UP);
     assert(test_volume>0);
     snapshot("sound-en");
-    tap(111,175);
+    assert(m.prefs.start_sound);        // the sixth row, on this page only
+    tap(120,174);
+    assert(!m.prefs.start_sound && m.settings_row==5);
+    press(KEY_RIGHT);
+    assert(m.prefs.start_sound);
+    press(KEY_DOWN);
+    assert(m.settings_row==0);
+    press(KEY_UP);
+    press(KEY_LEFT);
+    assert(!m.prefs.start_sound && m.settings_row==5);
+    tap(111,152);
     assert(m.eq_page);
     snapshot("eq-en");
     press(KEY_B);
@@ -1159,7 +1219,7 @@ static void compose_tour(void)
         rest(p*64+32,34);
     }
     tap(32,34);
-    tap(116,178);
+    tap(116,152);
     assert(m.eq_page);
     drag(60,150,60,60,20);
     drag(180,60,180,150,20);
@@ -1256,6 +1316,17 @@ static void panel_tour(void)
         link_view.revision++;
         hold(KEY_TOUCH,2);
     }
+    // The song the PC left: in the panel as soon as it arrives, gone when it
+    // turns out that the card does not have it.
+    static const resume_t left={.song="Music/none.mp3",.title="바다까지 걸어서",.artist="오후네시",.at=192400,.len=251};
+    link_view.phase=PC_LIVE;
+    link_view.result=-1;
+    resume_arrived(&left);
+    snapshot("panel-offer");
+    assert(resume_offer() && strstr(resume_line(),"3:12"));
+    resume_take();
+    snapshot("panel-no-song");
+    assert(!resume_offer() && resume_line());
     // A revision on every frame while the stylus is down: what the input
     // handler counted up to 0.53, and what transfer progress still does.
     link_view.phase=PC_LIVE;
@@ -1286,6 +1357,8 @@ static void panel_tour(void)
 }
 #endif
 
+#include "drawer_script.inc"
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && !strcmp(argv[argc-1], "direct")) { direct_mode = deny_buffer = true; argc--; }
@@ -1299,6 +1372,7 @@ int main(int argc, char **argv)
     ui_repaint();
     assert(kept_bottom == !direct_mode);
     frame();
+    if (argc > 1 && !strcmp(argv[1], "drawer")) { script_run(); return 0; }
     if (argc > 1 && !strcmp(argv[1], "compose")) { compose_tour(); return 0; }
 #ifdef MUSIC_WIFI
     if (argc > 1 && !strcmp(argv[1], "panel")) { panel_tour(); return 0; }
@@ -1381,7 +1455,7 @@ int main(int argc, char **argv)
         assert(language_en && m.prefs.english && m.prefs.lid_lock && !m.prefs.still);
         assert(m.prefs.saver==SAVER_TRACK && m.prefs.effects==FX_SOFT && !m.saver);
         assert(m.prefs.binding[BIND_X]==FN_SHUFFLE && m.prefs.binding[BIND_HOLD_L]==FN_QUIETER);
-        assert(m.prefs.top_cycle==9);
+        assert(m.prefs.top_cycle==9 && !m.prefs.start_sound);
         assert(m.top_view==0);
         press(KEY_Y); assert(m.top_view==3);
         press(KEY_Y); assert(m.top_view==0);
@@ -1551,7 +1625,7 @@ int main(int argc, char **argv)
     press(KEY_START);
     assert(m.mode==MODE_SETTINGS);
     snapshot("settings");
-    tap(116,178);
+    tap(116,152);
     assert(m.eq_page);
     press(KEY_X);
     press(KEY_RIGHT);

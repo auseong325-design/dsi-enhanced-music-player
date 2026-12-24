@@ -32,6 +32,9 @@
 #define CUE_FIFO_CHANNEL    FIFO_USER_03
 #define SPU_CH_CUE          2
 #define SPU_TIMER_CUE       704
+#define SPU_CUE_WORDS       6144        // a second and more; the start has the longest one
+#define SPU_CUE_VOLUME      64
+// volume 0 stops the cue. A volume without a source is for the one that plays.
 typedef struct {
     uint32_t source;
     uint16_t words, volume;
@@ -60,8 +63,8 @@ static inline bool spu_buffer_valid(uint32_t address, uint32_t words)
 
 static inline bool spu_cue_valid(const spu_cue_t *cue)
 {
-    if (!cue->volume) return !cue->source && !cue->words;
-    return cue->volume <= 32 && cue->words >= 2 && cue->words <= 512 &&
+    if (!cue->source && !cue->words) return cue->volume <= SPU_CUE_VOLUME;
+    return cue->volume && cue->volume <= SPU_CUE_VOLUME && cue->words >= 2 && cue->words <= SPU_CUE_WORDS &&
            spu_buffer_valid(cue->source, cue->words);
 }
 

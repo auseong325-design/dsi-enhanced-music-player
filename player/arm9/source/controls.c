@@ -3,11 +3,17 @@
 #ifdef MUSIC_WIFI
 #include "pc_link.h"
 #endif
+#ifdef MUSIC_USB
+#include "pc_desk.h"
+#include "pico.h"
+#endif
 #include "ui.h"
 #include "reader.h"
 #include "browser.h"
 #include "movie.h"
+#include "film_text.h"
 #include "keycaps.h"
+#include "studio/studio.h"
 
 static bool typing(const app_model_t *m)
 {
@@ -19,7 +25,8 @@ static bool typing(const app_model_t *m)
 static void play_binding(const app_model_t *m, int fn)
 {
     if ((!m->screens_visible || m->saver) && (fn == FN_FOLDER || fn == FN_MENU ||
-        fn == FN_VIEW || fn == FN_QUEUE || fn == FN_STAR || fn == FN_LOOP)) return;
+        fn == FN_VIEW || fn == FN_QUEUE || fn == FN_STAR || fn == FN_LOOP ||
+        fn == FN_STUDIO || fn == FN_NOTE || fn == FN_TOYS)) return;
     switch (fn)
     {
     case FN_PLAY: app_do(ACT_PLAY_PAUSE, 0); break;
@@ -48,6 +55,9 @@ static void play_binding(const app_model_t *m, int fn)
     case FN_REPEAT: app_do(ACT_REPEAT_CYCLE, 0); break;
     case FN_SHUFFLE: app_do(ACT_SHUFFLE_SET, !m->shuffle); break;
     case FN_LOOP: app_do(ACT_LOOP, 0); break;
+    case FN_STUDIO: app_do(ACT_STUDIO, STUDIO_HOME); break;
+    case FN_NOTE: app_do(ACT_STUDIO, STUDIO_STICKY); break;
+    case FN_TOYS: app_do(ACT_STUDIO, STUDIO_TOYS); break;
     default: break;
     }
 }
@@ -147,6 +157,8 @@ static void handle_keys(const app_model_t *m, uint32_t down, uint32_t held, uint
         else if (movie)
         {
             if (down & KEY_A) app_do(ACT_VIEW_MOVE, MOV_TOGGLE);
+            else if (film_text_any() && (down & KEY_START)) app_do(ACT_FILM_TEXT, 0);
+            else if (film_text_any() && (down & (KEY_L | KEY_R))) app_do(ACT_FILM_TEXT, down & KEY_L ? -500 : 500);
             else if (down & (KEY_LEFT | KEY_L)) app_do(ACT_VIEW_MOVE, MOV_BACK);
             else if (down & (KEY_RIGHT | KEY_R)) app_do(ACT_VIEW_MOVE, MOV_FORWARD);
             else if (rep & KEY_UP) app_do(ACT_VOLUME, 1);
@@ -324,7 +336,7 @@ void app_controls(const app_model_t *m, uint32_t down, uint32_t held, uint32_t u
     // A tap on the keyboard is a key, not a request to cancel loading.
     bool cancel = player_loading() && (down & (KEY_B | (typing(m) ? 0 : KEY_TOUCH)));
     bool closed_lock = m->prefs.lid_lock && (held & KEY_LID);
-    bool viewer = m->mode == MODE_READER || m->mode == MODE_MOVIE;
+    bool viewer = m->mode == MODE_READER || m->mode == MODE_MOVIE || m->mode == MODE_STUDIO;
 #ifdef MUSIC_WIFI
     viewer |= pc_visible();
 #endif
@@ -360,12 +372,38 @@ void app_controls(const app_model_t *m, uint32_t down, uint32_t held, uint32_t u
     }
     if (!m->screens_visible)
     {
+#ifdef MUSIC_USB
+        // In the pocket a session keeps its two shoulder keys, like the
+        // player does. The lid lock has already turned them down above.
+        if ((held & KEY_LID) && pc_visible() && pico_usb_busy())
+        {
+            pico_usb_input(down & (KEY_L | KEY_R), 0);
+            return;
+        }
+        // The PC sleeps and the DSi with it: every key wakes the screens, and
+        // START may wake the PC as well.
+        if (pico_usb_resting() && !(held & KEY_LID) && (down & ~KEY_LID))
+        {
+            app_do(ACT_WAKE, 0);
+            pico_usb_input(down & KEY_START, 0);
+            return;
+        }
+#endif
         if (!(held & KEY_LID) && (down & ~(KEY_L | KEY_R | KEY_LID))) app_do(ACT_WAKE, 0);
         return;
     }
 #ifdef MUSIC_WIFI
-    if (pc_visible()) { pc_input(down,rep); return; }
+#ifdef MUSIC_USB
+    if (m->mode == MODE_PLAYER && m->pc && pc_desk_on()) { ui_pc_page(m, down, held, up, rep); return; }
 #endif
+    if (pc_visible() && m->mode != MODE_STUDIO) { pc_input(down,rep); return; }
+#endif
+    if (m->mode == MODE_STUDIO)
+    {
+        studio_input(m, down, held, up, rep);
+        if (studio_done()) app_do(ACT_STUDIO_CLOSE, 0);
+        return;
+    }
     if (keys)
         handle_keys(m, down, held, rep);
     else if ((down | held | up) & KEY_TOUCH)

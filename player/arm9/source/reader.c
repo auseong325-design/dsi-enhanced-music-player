@@ -9,10 +9,34 @@
 #include "utext.h"
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #define MAX_TEXT (2u*1024*1024)
-extern const uint16_t cp949_table[126*190];
-extern int music_document(const uint8_t *, size_t, char *, size_t, const uint16_t *, void (*)(void));
+extern int music_layout(const uint8_t *, size_t, uint8_t *, size_t, unsigned, bool (*)(void));
+extern int music_text(const uint8_t *, size_t, char *, size_t, const codepage_t *, void (*)(void));
+
+// A PDF is read all over the place: keep some more parts of the file than
+// the one of the stream.
+enum { PDF_WINDOWS=3, PDF_WINDOW=32768 };
+typedef struct {
+    uint8_t *cache;
+    uint32_t base, fill, used;
+} pdf_window_t;
+
+// Codes at the start of a line, written by rust/queue/src/table.rs. Control
+// bytes of a file itself never get into the text.
+enum {
+    LINE_TABLE=2, LINE_ROW, LINE_RULE, LINE_CODE, LINE_ITEM, CELL=0x1f,
+    SHAPE=1+READ_CELLS*3, CELL_LINES=8, TABLES=8192, NO_TABLE=~0u
+};
+
+// Columns of the table shown last, for one font and direction
+typedef struct {
+    uint32_t table;
+    unsigned font, width;
+    bool records;           // too wide for columns: one line for each cell
+    uint8_t cols, x[READ_CELLS], w[READ_CELLS], side[READ_CELLS];
+} grid_t;
 
 static struct {
     reader_t ui;
@@ -20,7 +44,12 @@ static struct {
     view_image_t tiles[6];
     uint32_t cached[6];
     void *pdf;
-    char *text;
+    pdf_window_t windows[PDF_WINDOWS];
+    bool markup;
+    char *text, *other;     // Markdown keeps its source text next to it
+    uint32_t other_size, *tables, table_count, table_end;
+    struct { uint32_t start, pos; bool valid; } line;
+    grid_t grid;
     uint32_t size, *starts, known, next, elapsed, timer, checkpoint;
     ebook_t *ebook;
     shelf_entry_t record, saved;
@@ -43,7 +72,10 @@ void reader_close(void)
     view_close(&book.file);
     picture_dispose(&book.ui.gallery.pic);
     free(book.pdf);
+    for (int i=0;i<PDF_WINDOWS;i++) free(book.windows[i].cache);
     free(book.text);
+    free(book.other);
+    free(book.tables);
     free(book.starts);
     view_dispose(&book.ui.image);
     for (int i=0; i<6; i++) view_dispose(&book.tiles[i]);
@@ -62,6 +94,26 @@ static bool init_text(void)
     book.known=1;
     book.ui.page=book.ui.total=0;
     book.ui.anchored=false;
+    book.line.valid=false;
+    book.grid.table=NO_TABLE;
+    free(book.tables);
+    book.tables=NULL;
+    book.table_count=0;
+    // Where the tables start: a row finds its heading there.
+    const char *p=book.text;
+    while (book.markup && (p=memchr(p,LINE_TABLE,book.text+book.size-p)))
+    {
+        if (!(book.table_count&(book.table_count-1)))
+        {
+            unsigned n=book.table_count ? book.table_count*2 : 1;
+            uint32_t *more=n<=TABLES ? realloc(book.tables,n*sizeof(*more)) : NULL;
+            if (!more) break;
+            book.tables=more;
+            if (book.pump) book.pump();
+        }
+        book.tables[book.table_count++]=(uint32_t)(p++-book.text);
+    }
+    book.table_end=p ? (uint32_t)(p-book.text) : book.size;
     return true;
 }
 
@@ -81,20 +133,46 @@ static void layout(void)
     }
 }
 
-static bool load_text(void)
+static bool pump(void)
+{
+    if (book.pump) book.pump();
+    return !view_cancelled();
+}
+
+// Markdown and separated values become laid out text.
+static void lay_text(unsigned kind)
+{
+    const uint8_t *raw=(const uint8_t *)book.text;
+    int cap=music_layout(raw,book.size,NULL,0,kind,pump);
+    uint8_t *out=cap>0 ? malloc(cap) : NULL;
+    int len=out ? music_layout(raw,book.size,out,cap,kind,pump) : -1;
+    for (char *p=book.text;(p=memchr(p,'\t',book.text+book.size-p));) *p=' ';
+    if (len<=0) {free(out);return;}
+    if (kind) free(book.text);
+    else
+    {
+        book.other=book.text;
+        book.other_size=book.size;
+    }
+    book.text=(char *)out;
+    book.size=len;
+    book.markup=true;
+}
+
+static bool load_text(int kind)
 {
     uint32_t n = book.file.size;
     book.text = malloc(n + 1);
     if (!book.text || !view_read(&book.file, 0, book.text, n)) return false;
     view_close(&book.file);
     const uint8_t *raw = (const uint8_t *)book.text;
-    int needed = music_document(raw, n, NULL, 0, cp949_table, book.pump);
+    int needed = music_text(raw, n, NULL, 0, ebook_codepage(), book.pump);
     if (needed < 0) return false;
     if (needed)
     {
         char *out = malloc(needed);
         if (!out) return false;
-        int len = music_document(raw, n, out, needed, cp949_table, book.pump);
+        int len = music_text(raw, n, out, needed, ebook_codepage(), book.pump);
         free(book.text);
         book.text = out;
         if (len < 0) return false;
@@ -112,53 +190,418 @@ static bool load_text(void)
             if (i + 1 < n && p[i+1] == '\n') ++i;
             c = '\n';
         }
-        p[j++] = (unsigned char)c < 32 && c != '\n' ? ' ' : c;
+        p[j++] = (unsigned char)c < 32 && c != '\n' && (c != '\t' || kind < 0) ? ' ' : c;
     }
     book.size = j;
     p[j] = 0;
+    if (kind >= 0) lay_text(kind);
     return init_text();
 }
 
-// Bound the probe independently of physical line length. Avoid splitting
-// UTF-8 sequences. A long URL or CJK run can wrap even without whitespace.
-static uint32_t line_at(uint32_t off, uint32_t limit, read_line_t *line)
+// Start of the text line at pos. Lines are asked for in order, so the last
+// answer usually saves the way back.
+static uint32_t line_start(uint32_t pos)
 {
-    const reader_t *r=&book.ui;
-    char *s=book.text+off;
-    bool md=(r->kind==FILE_MD || r->kind==FILE_BOOK) && !r->plain && (!off || s[-1]=='\n');
-    line->heading=line->quote=false;
-    if (md)
+    const char *s=book.text;
+    uint32_t p=pos, low=pos>65536 ? pos-65536 : 0;
+    while (p>low && s[p-1]!='\n')
     {
-        unsigned hashes=0;
-        while (hashes<6 && s[hashes]=='#') hashes++;
-        if (hashes && s[hashes]==' ' && off+hashes+1<limit) { line->heading=true; s+=hashes+1; }
-        else if (s[0]=='>' && s[1]==' ' && off+2<limit) {line->quote=true; s+=2;}
+        if (book.line.valid && p==book.line.pos) {p=book.line.start;break;}
+        --p;
     }
-    size_t n=0, max=limit-(uint32_t)(s-book.text);
-    while (n<sizeof(line->text)-1 && n<max && s[n] && s[n]!='\n') n++;
-    while (n && (s[n]&0xc0)==0x80) --n;
-    memcpy(line->text,s,n);
-    line->text[n]=0;
-    unsigned width=(r->turn ? 178 : 242)-(line->quote ? 12 : 0);
-    unsigned fit=utext_fit(r->zoom ? FONT_16 : FONT_12,line->text,width);
+    book.line.start=p;
+    book.line.pos=pos;
+    book.line.valid=true;
+    return p;
+}
+
+static unsigned page_width(void) { return book.ui.turn ? 178 : 242; }
+static int page_font(void) { return book.ui.zoom ? FONT_16 : FONT_12; }
+
+// Bytes of s, at most n, for one line of the width. Break after a space if
+// there is one in the second half. A long URL or CJK run can wrap even
+// without whitespace. dst gets the text.
+static unsigned fit_text(char *dst, size_t cap, const char *s, size_t n, unsigned width)
+{
+    if (n>cap-1)
+    {
+        n=cap-1;
+        while (n && (s[n]&0xc0)==0x80) --n;
+    }
+    memcpy(dst,s,n);
+    dst[n]=0;
+    unsigned fit=utext_fit(page_font(),dst,width);
     if (fit<n && s[fit]!=' ')
     {
         unsigned split=fit;
         while (split && s[split-1]!=' ') --split;
         if (split>fit/2) fit=split;
     }
-    line->text[fit]=0;
+    dst[fit]=0;
+    return fit;
+}
+
+// Marks at the start of a text line. Returns their length.
+static unsigned line_marks(const char *s, read_line_t *line, unsigned *hang)
+{
+    unsigned n=0, hashes=0;
+    if (s[0]=='>' && s[1]==' ' && s[2]) {line->quote=true;n=2;}
+    while (hashes<6 && s[n+hashes]=='#') hashes++;
+    if (hashes && s[n+hashes]==' ' && s[n+hashes+1])
+    {
+        line->heading=true;
+        return n+hashes+1;
+    }
+    if (s[n]==LINE_RULE) {line->rule=true;return n+1;}
+    if (s[n]==LINE_CODE) {line->code=true;line->indent=4;*hang=10;return n+1;}
+    if (s[n]==LINE_ITEM && s[n+1])
+    {
+        char mark[16]="• ";
+        unsigned level=s[n+1]-'0', i=0;
+        n+=2;
+        if (level<10)
+        {
+            // The text of further lines stands below that of the first.
+            while (i<sizeof(mark)-1 && s[n+i] && s[n+i]!=' ' && s[n+i]!='\n') {mark[i]=s[n+i];i++;}
+            if (i<sizeof(mark)-1 && s[n+i]==' ') mark[i++]=' ';
+            mark[i]=0;
+        }
+        else level-='a'-'0';
+        *hang=utext_width_font(page_font(),mark);
+        line->indent=(level<6 ? level : 0)*12;
+        if (s[n-1]>='a') line->indent+=*hang;
+    }
+    return n;
+}
+
+static uint32_t line_at(uint32_t off, uint32_t limit, read_line_t *line)
+{
+    const char *s=book.text+off;
+    memset(line,0,sizeof(*line));
+    if (book.markup && !book.ui.plain)
+    {
+        uint32_t start=line_start(off);
+        unsigned hang=0, n=line_marks(book.text+start,line,&hang);
+        if (off-start<=n) s=book.text+start+n;
+        else if (line->indent+hang<100) line->indent+=hang;
+    }
+    size_t n=0, at=(size_t)(s-book.text), max=limit>at ? limit-at : 0;
+    while (n<sizeof(line->text)-1 && n<max && s[n] && s[n]!='\n') n++;
+    unsigned fit=fit_text(line->text,sizeof(line->text),s,n,
+                          page_width()-(line->quote ? 12 : 0)-line->indent);
     s+=fit;
-    if (fit<max && *s=='\n') ++s;
+    if (fit<max && (*s=='\n' || (*s==' ' && fit))) ++s;
     uint32_t next=(uint32_t)(s-book.text);
     // Valid text is normalized before this point. Never spin if a font
     // rejects a single glyph or a file contains a zero byte.
-    if (next==off && next<limit)
+    if (next<=off && off<limit)
     {
-        next++;
+        next=off+1;
         while (next<limit && (book.text[next]&0xc0)==0x80) next++;
     }
     return next;
+}
+
+static uint32_t table_of(uint32_t row)
+{
+    unsigned lo=0, hi=book.table_count;
+    if (row>=book.table_end && book.table_end<book.size) return NO_TABLE;
+    while (lo<hi)
+    {
+        unsigned mid=(lo+hi)/2;
+        if (book.tables[mid]<=row) lo=mid+1;
+        else hi=mid;
+    }
+    return lo ? book.tables[lo-1] : NO_TABLE;
+}
+
+static unsigned shape_width(uint8_t c)
+{
+    unsigned n=c-32;
+    return n<64 ? n : 64+(n-64)*8;
+}
+
+static uint32_t cell_end(uint32_t p, uint32_t end)
+{
+    while (p<end && book.text[p]!=CELL) p++;
+    return p;
+}
+
+static uint32_t row_end(uint32_t p)
+{
+    const char *e=memchr(book.text+p,'\n',book.size-p);
+    return e ? (uint32_t)(e-book.text) : book.size;
+}
+
+// Width in pixels of a cell and of its longest word. Han characters and
+// kana are words of their own.
+static void cell_width(uint32_t p, uint32_t end, unsigned font, unsigned *wide, unsigned *word)
+{
+    unsigned sum=0;
+    while (p<end)
+    {
+        char s[72];
+        unsigned n=0;
+        uint8_t c=book.text[p];
+        if (c==' ') n=1;
+        else if (c>=0xe3 && c<=0xe9) n=3;
+        else while (p+n<end && n<60 && (c=book.text[p+n])!=' ' && !(c>=0xe3 && c<=0xe9 && n)) n++;
+        while (p+n<end && (book.text[p+n]&0xc0)==0x80) n++;
+        if (n>end-p) n=end-p;
+        memcpy(s,book.text+p,n);
+        s[n]=0;
+        unsigned w=utext_width_font(font,s);
+        if (*s!=' ' && w>*word) *word=w;
+        sum+=w;
+        p+=n;
+    }
+    if (sum>*wide) *wide=sum;
+}
+
+// The start of a table is measured. For the rest its shape has a guess.
+static bool measure(uint32_t table, unsigned cols, unsigned font, unsigned *wide, unsigned *word)
+{
+    uint32_t p=table+1+SHAPE;
+    for (;;)
+    {
+        uint32_t end=row_end(p);
+        for (unsigned i=0;i<cols && p<end;i++)
+        {
+            uint32_t stop=cell_end(p,end);
+            cell_width(p,stop,font,&wide[i],&word[i]);
+            p=stop+1;
+        }
+        if (end+1>=book.size || book.text[end+1]!=LINE_ROW) return true;
+        if (end-table>8192) return false;
+        p=end+2;
+    }
+}
+
+// Share the width out: each column gets its longest word, then what is left
+// goes to the columns that would need the most lines.
+static const grid_t *table_grid(uint32_t table)
+{
+    grid_t *g=&book.grid;
+    unsigned font=page_font(), width=page_width();
+    if (g->table==table && g->font==font && g->width==width) return g;
+    *g=(grid_t){.table=table,.font=font,.width=width,.records=true};
+    if (table==NO_TABLE || table+1+SHAPE>=book.size) return g;
+    const uint8_t *shape=(const uint8_t *)book.text+table+1;
+    unsigned cols=shape[0]-32u, unit=font==FONT_16 ? 9 : 6;
+    unsigned want[READ_CELLS]={0}, words[READ_CELLS]={0}, sum=0, all=0, gaps=0;
+    if (!cols || cols>READ_CELLS) return g;
+    g->cols=cols;
+    bool known=measure(table,cols,font,want,words);
+    for (unsigned i=0;i<cols;i++)
+    {
+        const uint8_t *c=shape+1+i*3;
+        unsigned word=words[i];
+        if (c[0]>=32+95) return g;
+        if (!known)
+        {
+            unsigned guess=shape_width(c[0])*unit;
+            if (guess>want[i]) want[i]=guess;
+            guess=shape_width(c[1])*unit;
+            if (guess>word) word=guess;
+            if (word && word<2*unit) word=2*unit;
+        }
+        if (word>14*unit) word=14*unit;
+        if (word>200) return g;
+        g->w[i]=word<want[i] ? word : want[i];
+        g->side[i]=c[2];
+        sum+=g->w[i];
+        all+=want[i];
+        gaps+=want[i]!=0;
+    }
+    gaps=gaps ? gaps-1 : 0;
+    if (sum+gaps*8>width) return g;
+    unsigned gap=8, left=width-gaps*8-sum;
+    while (left)
+    {
+        int most=-1;
+        for (unsigned i=0;i<cols;i++)
+            if (g->w[i]<want[i] && (most<0 || want[i]*g->w[most]>want[most]*g->w[i])) most=i;
+        if (most<0) break;
+        g->w[most]++;
+        left--;
+    }
+    if (gaps && all+gaps*8<=width)
+    {
+        gap+=(width-all-gaps*8)/gaps;
+        if (gap>16) gap=16;
+    }
+    unsigned x=0;
+    for (unsigned i=0;i<cols;i++)
+    {
+        // Leave room for the ends of the lines: words do not fill them.
+        if (want[i]>g->w[i]*5u-g->w[i]/2) return g;
+        g->x[i]=x;
+        if (want[i]) x+=g->w[i]+gap;
+    }
+    g->records=false;
+    return g;
+}
+
+// A row in columns. All of its lines or, without room for them, nothing.
+static unsigned row_lines(uint32_t p, uint32_t end, const grid_t *g, bool head, read_line_t *rows, unsigned room)
+{
+    uint32_t at[READ_CELLS], stop[READ_CELLS];
+    unsigned cols=0, used=0;
+    for (;cols<g->cols && p<=end;cols++)
+    {
+        at[cols]=p;
+        p=stop[cols]=cell_end(p,end);
+        ++p;
+    }
+    for (bool more=true;more && used<CELL_LINES;used++)
+    {
+        more=false;
+        if (used==room) {memset(rows,0,room*sizeof(*rows));return 0;}
+        read_line_t *line=&rows[used];
+        memset(line,0,sizeof(*line));
+        line->cells=cols;
+        line->head=head;
+        unsigned n=0;
+        for (unsigned i=0;i<cols;i++)
+        {
+            char *dst=line->text+n;
+            size_t cap=sizeof(line->text)-n-(cols-1-i);
+            unsigned fit=fit_text(dst,cap,book.text+at[i],stop[i]-at[i],g->w[i]);
+            if (!fit && at[i]<stop[i] && cap>4)
+            {
+                // Not even one character fits: go on with the next one.
+                do fit++; while (at[i]+fit<stop[i] && (book.text[at[i]+fit]&0xc0)==0x80);
+                at[i]+=fit;
+                fit=0;
+            }
+            at[i]+=fit;
+            if (at[i]<stop[i] && used==CELL_LINES-1 && fit>3)
+            {
+                unsigned dots=utext_width_font(page_font(),"…");
+                unsigned k=g->w[i]>dots ? utext_fit(page_font(),dst,g->w[i]-dots) : 0;
+                if (k>fit-3) k=fit-3;
+                while (k && (dst[k]&0xc0)==0x80) --k;
+                memcpy(dst+k,"…",4);
+            }
+            if (at[i]<stop[i] && book.text[at[i]]==' ') ++at[i];
+            more|=at[i]<stop[i];
+            unsigned w=utext_width_font(page_font(),dst), x=g->x[i];
+            if (w<g->w[i])
+                x+=g->side[i]=='r' ? g->w[i]-w : g->side[i]=='c' ? (g->w[i]-w)/2 : 0;
+            line->x[i]=x;
+            line->at[i]=n;
+            n+=strlen(dst)+1;
+        }
+    }
+    return used;
+}
+
+// One line of a record: "name: value", the name from the table heading.
+static uint32_t record_line(uint32_t start, uint32_t pos, uint32_t end, uint32_t table, read_line_t *line)
+{
+    uint32_t p=start+1, stop=cell_end(p,end);
+    unsigned column=0;
+    while (stop<end && (stop<pos || stop==p)) {p=stop+1;stop=cell_end(p,end);column++;}
+    memset(line,0,sizeof(*line));
+    if (p==stop) return end+1;
+    unsigned n=0, width=page_width();
+    if (pos>p) {line->indent=10;p=pos;}
+    else
+    {
+        line->head=pos<=start+1;
+        uint32_t h=table!=NO_TABLE ? table+1+SHAPE : 0, last=h ? row_end(h) : 0, e=cell_end(h,last);
+        if (last>h)
+        {
+            for (unsigned i=0;i<column && h<last;i++) {h=e<last ? e+1 : last;e=cell_end(h,last);}
+            n=fit_text(line->text,100,book.text+h,e-h,width/2);
+            while (n && line->text[n-1]==' ') n--;
+        }
+        else if (column<26*27)
+        {
+            if (column>=26) line->text[n++]='A'+column/26-1;
+            line->text[n++]='A'+column%26;
+        }
+        if (n) {memcpy(line->text+n,": ",3);n+=2;}
+    }
+    unsigned used=n ? utext_width_font(page_font(),line->text) : 0;
+    unsigned fit=fit_text(line->text+n,sizeof(line->text)-n,book.text+p,stop-p,
+                          width-line->indent-(used<width/2+20 ? used : width/2));
+    if (!fit) do fit++; while (p+fit<stop && (book.text[p+fit]&0xc0)==0x80);
+    p+=fit;
+    if (p<stop && book.text[p]==' ') p++;
+    if (p<stop) return p;
+    // The next cell that has a text
+    while (stop<end) {p=stop+1;stop=cell_end(p,end);if (stop>p) return p;}
+    return end+1;
+}
+
+// Lays out what stands at pos: a line, or all of a table row. Returns where
+// the next one starts, or pos if there is no room.
+static uint32_t block_at(uint32_t pos, uint32_t limit, read_line_t *rows, unsigned room, unsigned *used)
+{
+    *used=0;
+    if (book.markup && !book.ui.plain && book.table_count)
+    {
+        uint32_t start=line_start(pos);
+        char code=book.text[start];
+        if (code==LINE_TABLE || code==LINE_ROW)
+        {
+            uint32_t table=table_of(start), end=row_end(start), next=end<book.size ? end+1 : end;
+            const grid_t *g=table_grid(table);
+            uint32_t first=start+1+(code==LINE_TABLE ? SHAPE : 0);
+            if (code==LINE_TABLE && (g->records || first>=end)) return next;
+            if (!room) return pos;
+            if (g->records)
+            {
+                uint32_t p=record_line(start,pos,end,table,rows);
+                *used=rows->text[0]!=0;
+                return p<next ? p : next;
+            }
+            *used=row_lines(first,end,g,code==LINE_TABLE,rows,room);
+            return *used ? next : pos;
+        }
+    }
+    if (!room) return pos;
+    *used=1;
+    return line_at(pos,limit,rows);
+}
+
+// Fills one page. A table that goes on repeats its heading.
+static uint32_t page_at(uint32_t pos, uint32_t limit, read_line_t *rows)
+{
+    unsigned i=0, used, lines=book.ui.lines;
+    memset(rows,0,READER_MAX_ROWS*sizeof(*rows));
+    if (book.table_count && pos<limit && book.text[pos]==LINE_ROW && !book.ui.plain)
+    {
+        uint32_t table=table_of(pos);
+        const grid_t *g=table_grid(table);
+        if (!g->records)
+        {
+            uint32_t first=table+1+SHAPE, end=row_end(first);
+            if (end>first) i=row_lines(first,end,g,true,rows,3);
+        }
+    }
+    while (pos<limit)
+    {
+        uint32_t next=block_at(pos,limit,rows+i,lines-i,&used);
+        if (next==pos) break;
+        i+=used;
+        pos=next;
+    }
+    return pos;
+}
+
+// A page starts at a whole table row and before the marks of a line.
+static uint32_t snap(uint32_t pos)
+{
+    while (pos && (book.text[pos]&0xc0)==0x80) --pos;
+    if (!book.markup || book.ui.plain) return pos;
+    uint32_t start=line_start(pos);
+    char code=book.text[start];
+    if (code==LINE_TABLE || (code==LINE_ROW && !table_grid(table_of(start))->records)) return start;
+    read_line_t line={0};
+    unsigned hang;
+    return pos-start<=(code==LINE_ROW ? 1 : line_marks(book.text+start,&line,&hang)) ? start : pos;
 }
 
 static void render_text(void)
@@ -167,9 +610,7 @@ static void render_text(void)
     layout();
     uint32_t pos=book.starts[r->page];
     uint32_t end=r->page+1<book.known ? book.starts[r->page+1] : book.size;
-    memset(r->rows,0,sizeof(r->rows));
-    for (unsigned i=0;i<r->lines && pos<end;i++)
-        pos=line_at(pos,end,&r->rows[i]);
+    pos=page_at(pos,end,r->rows);
     book.next=pos;
     if (pos>=book.size) r->total=r->page+1;
     else if (r->page+1==book.known)
@@ -190,7 +631,8 @@ static void render_text(void)
 static void position_text(unsigned anchor)
 {
     if (anchor>=book.size) anchor=book.size ? book.size-1 : 0;
-    while (anchor && (book.text[anchor]&0xc0)==0x80) --anchor;
+    layout();
+    anchor=snap(anchor);
     book.starts[0]=anchor;
     book.known=1;
     book.ui.total=book.ui.page=0;
@@ -207,21 +649,27 @@ static bool previous_text(void)
     // Rebuild a single preceding spread. Never split a code point and
     // stop exactly at the original anchor, even after changing the font.
     uint32_t rows[READER_MAX_ROWS], pos=end, count=0;
-    unsigned cap=r->lines*(r->turn ? 100 : 134);
+    unsigned cap=r->lines*(r->turn ? 100 : 134), used, first=0;
     while (pos && end-pos<cap)
     {
         if (book.text[pos-1]=='\n' && ++count>r->lines) break;
         --pos;
     }
-    while (pos && (book.text[pos]&0xc0)==0x80) --pos;
+    pos=snap(pos);
     count=0;
     while (pos<end)
     {
-        rows[count++%r->lines]=pos;
-        pos=line_at(pos,end,&r->rows[0]);
+        uint32_t next=block_at(pos,end,r->rows,READER_MAX_ROWS,&used);
+        if (used) rows[count++%r->lines]=pos;
+        pos=next;
         if (!(count&31) && book.pump) book.pump();
     }
-    unsigned first=count>r->lines ? rows[count%r->lines] : rows[0];
+    // The rows of a table and its heading may need more than a line each.
+    for (unsigned i=count>r->lines ? count-r->lines : 0;i<count;i++)
+    {
+        first=rows[i%r->lines];
+        if (page_at(first,end,r->rows)>=end) break;
+    }
     if (book.known==WINDOW) book.known=WINDOW/2;
     memmove(book.starts+1,book.starts,book.known*sizeof(*book.starts));
     book.known++;
@@ -240,11 +688,38 @@ typedef struct {
 } pdf_page_t;
 typedef bool (*pdf_read_t)(void *,uint32_t,uint8_t *,size_t);
 extern size_t music_pdf_work(void);
-extern uint32_t music_pdf(void *,pdf_read_t,uint32_t,void *,int,pdf_page_t *,void (*)(void));
+extern int music_pdf(void *,pdf_read_t,uint32_t,void *,int,pdf_page_t *,void (*)(void),const codepage_t *);
 
 static bool pdf_read(void *ctx, uint32_t at, uint8_t *data, size_t size)
 {
-    return view_read(ctx,at,data,size);
+    view_stream_t *s=ctx;
+    static uint32_t clock;
+    if (at-s->base>=s->fill && s->cache)
+    {
+        // Change places with the window that has it, or with the oldest one.
+        pdf_window_t *w=&book.windows[0];
+        for (int i=0;i<PDF_WINDOWS;i++)
+        {
+            pdf_window_t *v=&book.windows[i];
+            if (!v->cache) {w=NULL;break;}
+            if (at-v->base<v->fill) {w=v;break;}
+            if (v->used<w->used) w=v;
+        }
+        if (w)
+        {
+            pdf_window_t old={s->cache,s->base,s->fill,++clock};
+            s->cache=w->cache;
+            s->base=w->base;
+            s->fill=w->fill;
+            *w=old;
+        }
+    }
+    return view_read(s,at,data,size);
+}
+
+static int pdf_call(int page, pdf_page_t *out)
+{
+    return music_pdf(&book.file,pdf_read,book.file.size,book.pdf,page,out,book.pump,ebook_codepage());
 }
 
 static bool scanned_view(void)
@@ -284,7 +759,15 @@ static bool native_sheet(unsigned sheet)
     r->x=r->y=r->page=r->total=r->percent=0;
     bool was_image=r->kind==FILE_PAGES;
     r->kind=FILE_PAGES;
-    if (!music_pdf(&book.file,pdf_read,book.file.size,book.pdf,sheet,&p,book.pump)) return false;
+    if (pdf_call(sheet,&p)!=1) return false;
+    if (!p.bytes)
+    {
+        const char *note=p.width ? TX("글자를 꺼낼 수 없는 쪽이에요. PC에서 DSPG로 변환하면 볼 수 있어요.",
+                                      "This page has no readable text. Convert it to DSPG on a PC to see it.") :
+                                   TX("빈 쪽이에요.","This page is empty.");
+        p.text=(const uint8_t *)note;
+        p.bytes=strlen(note);
+    }
     if (p.text)
     {
         r->kind=FILE_TEXT;
@@ -388,12 +871,43 @@ static void outline(void)
 static void short_line(char *dst, size_t cap, const char *text)
 {
     if (!cap) return;
-    while (*text=='#' || *text==' ') text++;
+    if (*text==LINE_TABLE && strnlen(text,1+SHAPE)==1+SHAPE) text+=1+SHAPE;
+    else if (*text==LINE_ITEM && text[1]) text+=2;
+    while (*text=='#' || *text==' ' || *text==LINE_ROW || *text==LINE_CODE || *text==LINE_RULE) text++;
     size_t n=0;
     while (n+1<cap && text[n] && text[n]!='\n') n++;
     while (n && (text[n]&0xc0)==0x80) n--;
     memcpy(dst,text,n);
     dst[n]=0;
+    for (char *p=dst;*p;p++) if (*p==CELL) *p=' ';
+}
+
+// Places are kept for the laid out text, also while its source is shown.
+static const char *laid_text(void) { return book.ui.plain && book.other ? book.other : book.text; }
+static uint32_t laid_size(void) { return book.ui.plain && book.other ? book.other_size : book.size; }
+static uint32_t convert(uint32_t pos, uint32_t from, uint32_t to)
+{
+    return from==to || !from ? pos : (uint32_t)((uint64_t)pos*to/from);
+}
+
+// A line of our own in front of a chapter or after it
+static bool chapter_note(ebook_state_t state)
+{
+    const char *note=state==EBOOK_PREVIEW ? TX("본문이 손상되어 미리보기만 보여요.","The text is damaged. Only the preview is left.") :
+                     state==EBOOK_CUT ? TX("이 뒤는 읽을 수 없어요.","The rest cannot be read.") :
+                     state==EBOOK_EMPTY ? TX("글자가 없는 쪽이에요.","There is no text here.") : NULL;
+    if (!note) return true;
+    size_t n=strlen(note), at=state==EBOOK_PREVIEW ? 0 : book.size;
+    char *text=realloc(book.text,book.size+n+5);
+    if (!text) return false;
+    book.text=text;
+    memmove(text+at+n+3,text+at,book.size-at);
+    memcpy(text+at,at ? "\n> " : "> ",at ? 3 : 2);
+    memcpy(text+at+(at ? 3 : 2),note,n);
+    if (!at) text[n+2]='\n';
+    book.size+=n+3;
+    text[book.size]=0;
+    return true;
 }
 
 static bool load_chapter(unsigned sheet)
@@ -416,7 +930,7 @@ static bool load_chapter(unsigned sheet)
         r->percent=(sheet+1)*100/r->sheets;
         return true;
     }
-    if (!book.text || !init_text()) return false;
+    if (!book.text || !chapter_note(ebook_state()) || !init_text()) return false;
     if (book.titles)
     {
         const char *title=book.text;
@@ -431,7 +945,8 @@ static location_t here(void)
 {
     const reader_t *r=&book.ui;
     location_t v={r->sheets ? r->sheet : r->kind==FILE_PAGES ? r->page : 0,0};
-    if (book.text && book.starts && book.known>r->page) v.offset=book.starts[r->page];
+    if (book.text && book.starts && book.known>r->page)
+        v.offset=convert(book.starts[r->page],book.size,laid_size());
     return v;
 }
 
@@ -461,6 +976,31 @@ static void remember(bool save)
     }
 }
 
+// Books keep the chapter or sheet in the upper 11 bits: MAX_TEXT has 21.
+static uint32_t place_of(location_t v)
+{
+    const reader_t *r=&book.ui;
+    if (!r->sheets) return book.text ? v.offset : v.sheet;
+    return v.sheet<<21 | (v.offset<0x1fffff ? v.offset : 0x1fffff);
+}
+
+bool reader_place(uint32_t *from, uint32_t *to)
+{
+    const reader_t *r=&book.ui;
+    location_t v=here();
+    if (r->error || (r->sheets && v.sheet>=2047)) return false;
+    *from=place_of(v);
+    if (book.text && book.next<book.size) v.offset=convert(book.next,book.size,laid_size());
+    else
+    {
+        // The last page of a chapter takes everything behind it.
+        *to=r->sheets ? (v.sheet+1)<<21 : book.text ? 0xfffffffeu : *from+1;
+        return true;
+    }
+    *to=place_of(v);
+    return true;
+}
+
 // Called by the one-second player heartbeat after the audio-ready check.
 // The comparison in remember() avoids writing when the page is unchanged.
 void reader_checkpoint(bool force)
@@ -485,7 +1025,8 @@ static void recover(location_t loc)
         r->x=r->y=0;
         r->error=!load_page();
     }
-    if (!r->error && book.text) position_text(loc.offset<book.size ? loc.offset : 0);
+    if (!r->error && book.text)
+        position_text(loc.offset<laid_size() ? convert(loc.offset,laid_size(),book.size) : 0);
 }
 
 const char *reader_open(const char *path, int kind, void (*pump)(void))
@@ -496,6 +1037,8 @@ const char *reader_open(const char *path, int kind, void (*pump)(void))
     reader_t *r=&book.ui;
     r->kind=kind;
     const char *err=NULL;
+    const char *dot=strrchr(path,'.');
+    book.markup=kind==FILE_MD || kind==FILE_BOOK || kind==FILE_PDF;
     bool history=kind!=FILE_PICTURE && kind!=FILE_PHOTO_PC && shelf_open(&book.saved,path,&book.file);
     book.record=book.saved;
     if (history)
@@ -534,7 +1077,10 @@ const char *reader_open(const char *path, int kind, void (*pump)(void))
         for (unsigned i=1;!ok && kind==FILE_BOOK && !view_cancelled() && i<4 && i<r->sheets;i++)
             ok=load_chapter(i);
         if (!ok)
-            err=kind==FILE_COMIC ? TX("그림책 확인 또는 DSPG 변환","Check comic or use DSPG.") :
+            err=ebook_state()==EBOOK_PASSWORD ? TX("암호가 걸린 문서예요","This document has a password.") :
+                ebook_state()==EBOOK_LOCKED ? TX("배포용 문서라서 열 수 없어요","This distribution copy is locked.") :
+                ebook_state()==EBOOK_OLD ? TX("한글 프로그램에서 HWPX로 저장하세요","Save it as HWPX first.") :
+                kind==FILE_COMIC ? TX("그림책 확인 또는 DSPG 변환","Check comic or use DSPG.") :
                                    TX("책 형식 또는 인코딩 확인","Check format or encoding.");
         else if (book.text && start==r->sheet && book.saved.last.offset<book.size && book.saved.last.offset)
             position_text(book.saved.last.offset);
@@ -542,9 +1088,11 @@ const char *reader_open(const char *path, int kind, void (*pump)(void))
     else if (kind==FILE_PDF)
     {
         book.pdf=calloc(1,music_pdf_work());
-        if (!book.pdf || !(r->sheets=music_pdf(&book.file,pdf_read,book.file.size,
-                                                book.pdf,-1,NULL,pump)) ||
-            !native_sheet(book.saved.last.sheet<r->sheets ? book.saved.last.sheet : 0))
+        for (int i=0;i<PDF_WINDOWS;i++) book.windows[i].cache=aligned_alloc(32,PDF_WINDOW);
+        int pages=book.pdf ? pdf_call(-1,NULL) : 0;
+        r->sheets=pages>0 ? pages : 0;
+        if (pages<0) err=TX("암호가 걸린 PDF예요","This PDF is encrypted.");
+        else if (!pages || !native_sheet(book.saved.last.sheet<r->sheets ? book.saved.last.sheet : 0))
             err=TX("PC에서 DSPG로 변환하세요","Convert to DSPG on PC.");
         else if (book.text)
         {
@@ -565,7 +1113,8 @@ const char *reader_open(const char *path, int kind, void (*pump)(void))
         }
     }
     else if (book.file.size>MAX_TEXT) err=TX("문서 크기 제한 2 MiB","Text limit is 2 MiB.");
-    else if (!load_text()) err=TX("인코딩 또는 메모리 확인","Check encoding or memory.");
+    else if (!load_text(kind==FILE_MD ? 0 : dot && !strcasecmp(dot,".csv") ? 1 :
+                        dot && !strcasecmp(dot,".tsv") ? 2 : -1)) err=TX("인코딩 또는 메모리 확인","Check encoding or memory.");
     else position_text(book.saved.last.offset);
     if (!err && history && !view_cancelled())
     {
@@ -602,7 +1151,7 @@ static unsigned contents(void)
 static unsigned progress(void)
 {
     const reader_t *r=&book.ui;
-    unsigned part=book.text && book.size ? here().offset*100/book.size : 0;
+    unsigned part=book.text && book.size ? convert(here().offset,laid_size(),100) : 0;
     if (r->sheets>1) return (r->sheet*100+part)/r->sheets;
     return r->kind==FILE_PAGES && r->total>1 ? r->page*100/(r->total-1) : part;
 }
@@ -644,6 +1193,18 @@ static void jump_to(unsigned percent)
         while (line>first && book.text[line-1]!='\n') --line;
         position_text(line==first && first ? off : line);
     }
+}
+
+void reader_go(uint32_t place)
+{
+    const reader_t *r=&book.ui;
+    location_t v={0,0};
+    if (r->sheets) {v.sheet=place>>21;v.offset=place&0x1fffff;}
+    else if (book.text) v.offset=place;
+    else v.sheet=place;
+    recover(v);
+    remember(false);
+    ++book.ui.serial;
 }
 
 static void menu(unsigned type, unsigned cursor)
@@ -689,7 +1250,7 @@ static void alter(int step, bool confirm)
 {
     reader_t *r=&book.ui;
     bool comic=r->kind==FILE_COMIC, pages=r->kind==FILE_PAGES;
-    unsigned anchor=here().offset;
+    unsigned anchor=book.text && book.starts && book.known>r->page ? book.starts[r->page] : 0;
     switch (r->cursor)
     {
     case TOOL_LAYOUT:
@@ -718,6 +1279,7 @@ static void alter(int step, bool confirm)
         if (confirm)
         {
             unsigned cur=r->sheets>1 ? r->sheet : pages ? r->page : 0;
+            anchor=here().offset;
             if (r->sheets<=1 && !pages)
             {
                 if (!book.headings) cur=r->seek/10;
@@ -732,6 +1294,8 @@ static void alter(int step, bool confirm)
     case TOOL_MARKS:
         if (confirm && book.record.count) menu(READ_MARKS,0);
         return;
+    case TOOL_NOTE:
+        return;                 // app.c opens the note
     case TOOL_SEEK:
         if (confirm) jump_to(r->seek);
         else r->seek=pan(r->seek,step*5,100,0);
@@ -796,7 +1360,7 @@ static void settings(int action)
     menu(READING,0);
     if (type==READ_MARKS) recover(book.record.marks[i]);
     else if (r->sheets>1 || r->kind==FILE_PAGES) recover((location_t){i,0});
-    else if (book.headings) position_text(book.toc[i]);
+    else if (book.headings) position_text(convert(book.toc[i],laid_size(),book.size));
     else jump_to(i*10);
 }
 
@@ -810,8 +1374,8 @@ void reader_label(unsigned i, char *dst, size_t cap)
     if (r->menu==READ_MARKS)
     {
         location_t p=book.record.marks[i];
-        if (p.sheet==r->sheet && book.text && p.offset<book.size)
-            short_line(dst,cap,book.text+p.offset);
+        if (p.sheet==r->sheet && book.text && p.offset<laid_size())
+            short_line(dst,cap,laid_text()+p.offset);
         if (!*dst) snprintf(dst,cap,"%s %u   %s %u",r->book ? TX("장","Ch.") : TX("쪽","Page"),
                             (unsigned)p.sheet+1,TX("위치","Pos."),(unsigned)p.offset);
         return;
@@ -824,7 +1388,7 @@ void reader_label(unsigned i, char *dst, size_t cap)
             if (*entry) short_line(dst,cap,entry);
             else snprintf(dst,cap,TX("%u쪽","Page %u"),i+1);
         }
-        else if (book.headings) short_line(dst,cap,book.text+book.toc[i]);
+        else if (book.headings) short_line(dst,cap,laid_text()+book.toc[i]);
         else snprintf(dst,cap,"%u%%",i*10);
         return;
     }
@@ -863,6 +1427,8 @@ void reader_label(unsigned i, char *dst, size_t cap)
     case TOOL_MARKS:
         label=TX("책갈피 목록","Bookmarks");
         snprintf(num,sizeof(num),"%u / %u",book.record.count,SHELF_MARKS);value=num;break;
+    case TOOL_NOTE:
+        label=TX("이 쪽에 스티커 메모","Sticky note on this page");break;
     case TOOL_SEEK:
         label=TX("위치 이동","Go to");snprintf(num,sizeof(num),"%u%%",r->seek);value=num;break;
     case TOOL_TIMER:
@@ -942,9 +1508,25 @@ static void navigate(int action)
     if (action==READ_ZOOM || action==READ_STYLE)
     {
         if (action==READ_STYLE && r->kind!=FILE_MD) {tone(r->dark ? 0 : 1);return;}
-        if (action==READ_STYLE) r->plain=!r->plain;
-        else r->zoom^=1;
-        position_text(here().offset);
+        uint32_t at=book.starts[r->page];
+        if (action==READ_ZOOM) r->zoom^=1;
+        else
+        {
+            r->plain=!r->plain;
+            if (book.other)
+            {
+                char *text=book.text;
+                uint32_t size=book.size;
+                book.text=book.other;
+                book.size=book.other_size;
+                book.other=text;
+                book.other_size=size;
+                init_text();
+                at=convert(at,size,book.size);
+                for (unsigned i=0;at && i<256 && book.text[at-1]!='\n';i++) --at;
+            }
+        }
+        position_text(at);
         return;
     }
     if (book.ebook && r->sheets>1 && (action==READ_UP || action==READ_DOWN))
@@ -997,6 +1579,6 @@ bool reader_tick(unsigned elapsed_ms)
     if (book.elapsed<g->pic.delay_ms) return false;
     book.elapsed=0;
     picture_advance(&g->pic);
-    ++g->revision;
+    ++g->frame;
     return true;
 }

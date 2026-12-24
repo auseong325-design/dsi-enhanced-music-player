@@ -228,6 +228,13 @@ static void row_icon(px *fb,int y,int kind,bool lit)
         case UI_ROW_FAVORITES: symbol(fb,x,y,STAR,lit ? on_accent() : P(0xd79713));break;
         case UI_ROW_SETTING:
         case UI_ROW_SETTINGS: symbol(fb,x,y,GEAR,lit ? on_accent() : mix(f->ink,f->rim,12));break;
+        case UI_ROW_DRAWER:
+            box(fb,x,y+1,14,12,c);
+            box(fb,x+1,y+2,12,4,lit ? f->focus : f->paper);
+            box(fb,x+1,y+7,12,5,lit ? f->focus : f->paper);
+            box(fb,x+5,y+3,4,1,c);
+            box(fb,x+5,y+9,4,1,c);
+            break;
         case UI_ROW_RETRO:
             box(fb,x+2,y+1,10,11,c);
             box(fb,x+4,y+3,6,6,lit ? f->focus : f->paper);
@@ -448,6 +455,18 @@ void skin_init(void)
     f=NULL;
     last_press=UI_CTL_NONE;
 }
+
+#ifdef MUSIC_NTR
+void skin_status(px *fb,const ui_snapshot_t *s)
+{
+    static finish_t now;
+    memcpy(&now,theme_colors(),sizeof(now));
+    const finish_t *was=f;
+    f=&now;
+    status(fb,s,true);
+    f=was;
+}
+#endif
 
 static void upper_page(px *fb,const ui_snapshot_t *s)
 {

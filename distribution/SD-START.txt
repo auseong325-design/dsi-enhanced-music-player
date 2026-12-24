@@ -1,47 +1,57 @@
-DSi Music 0.54.0-alpha.10  /  개발 중인 알파판  /  Public alpha
+DSi Fliptune 1.0.0
 Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.
 RPSL 1.0  /  Source.zip  /  LICENSE.txt  /  NOTICE.txt
 
-DSi Music 0.54.0-alpha.10  /  SD
+DSi Fliptune 1.0.0  /  SD
 
 처음 설치하는 분
   1. PC에 카드 내용을 백업합니다.
   2. roms와 _dsimusic 두 폴더를 기존 FAT32 카드 루트에 합칩니다. 테마 폴더는 22개입니다.
      이 두 폴더 외의 안내문과 고지는 PC에 두세요. RPI-RP2에는 복사하지 마세요.
-  3. MP3나 FLAC 파일을 넣고 카드를 안전하게 제거합니다.
+  3. MP3, FLAC 등 음악 파일을 넣고 카드를 안전하게 제거합니다. 지원 형식은 Formats.md에 있습니다.
   4. DSpico나 TWiLight Menu++ 등에서 DSi(TWL) 모드로 roms/dsi_music.nds를 실행합니다.
-     DS·DS Lite와 DS 모드에는 별도 DS Music 경량판(ds_music.nds)을 사용하세요. 실행하면 바로 파일 목록이 열립니다.
+     DS·DS Lite와 DS 모드에는 별도 DS Fliptune 경량판(ds_music.nds)을 사용하세요. 로고가 잠깐 나온 뒤 파일 목록이 열립니다.
      방향키로 곡을 고르고 A로 재생합니다. START는 설정, X는 메뉴입니다.
+     X 메뉴 둘째 쪽(→)의 서랍에서 메모를 쓰고 그림을 그립니다. 재생 화면의 연필은 듣는 노래에 메모를 붙입니다.
+     쓴 것은 카드의 Drawer 폴더에 남습니다. 백업할 때 함께 복사하세요. 서랍 맨 아래 칸에는 장난감이 있습니다.
 
 이전 버전을 쓰던 분
-  alpha.2에서 갱신하면 roms/dsi_music.nds를 바꾸고 _dsimusic/themes/에 ipod, itunes, classicamp, luna, diner 폴더를 추가하세요.
+  0.54에서 갱신하면 roms/dsi_music.nds만 바꾸면 됩니다. 테마 폴더는 그대로입니다.
+  0.54.0-alpha.2에서 갱신하면 roms/dsi_music.nds를 바꾸고 _dsimusic/themes/에 ipod, itunes, classicamp, luna, diner 폴더를 추가하세요.
   0.53에서 갱신하면 folder, soda, orbit도 추가합니다. 기존 폴더에 직접 만든 테마가 있으면 먼저 백업하세요.
   _dsimusic.cfg, _dsimusic/wifi/와 수정한 테마, 보관함 기록, 음악 파일은 보존하세요.
-  Wi-Fi 재생바와 음량을 정확하게 쓰려면 Windows 앱도 0.54로 바꾸세요. 펌웨어 변경은 필요 없습니다.
+  Windows 앱도 함께 바꾸세요. Wi-Fi로 맞추려면 양쪽 모두 1.0 이상이어야 합니다. 펌웨어 변경은 필요 없습니다.
 
 PC 연결
   Wi-Fi: 파일 목록에서 X → Y → A. USB: DSpico에서 실행했을 때만 X → Y → Y,
   ↑↓로 방향을 고르고 A를 누른 뒤 안내가 나오면 USB 데이터 케이블을 연결합니다.
+  PC 소리를 DSi로 듣는 동안 L·R·START로 PC의 곡을 넘기고 멈춥니다.
+  PC 앱의 F5 → 지금 듣는 곡을 켜면 노래 제목과 표지, 가사가 DSi에 나옵니다.
   끝낼 때는 B를 누르고 "해제 완료"를 확인한 뒤 케이블을 뽑습니다.
 
 설치·조작·실기 확인 범위는 QuickStart.ko.md, 제작자와 고지는 CREDITS.md를 보세요.
-이 알파판은 PC와 에뮬레이터에서 시험했고 실제 DSi의 Wi-Fi 접속과 USB 청음은 확인 전입니다.
+USB 소리는 실제 DSi에서 확인했습니다. 0.61 뒤에 더한 것과 실제 공유기의 Wi-Fi 접속은 PC와 에뮬레이터에서만 시험했습니다.
 
 English
 
 Back up the card first. Merge roms and _dsimusic (22 theme folders) into the root of a FAT32 card.
 Keep the documentation on the PC. Do not write anything to RPI-RP2.
-Copy some MP3 or FLAC files, eject the card, and launch roms/dsi_music.nds in DSi (TWL) mode
-from a DSpico or a launcher such as TWiLight Menu++. For DS, DS Lite and DS mode use the separate DS Music download (ds_music.nds).
-The file list opens right away. Select a track, then press A.
-START opens settings. X opens the menu. To switch to English on first use, press START, X, X, A.
+Copy some music files such as MP3 or FLAC (see Formats.md), eject the card, and launch roms/dsi_music.nds in DSi (TWL) mode
+from a DSpico or a launcher such as TWiLight Menu++. For DS, DS Lite and DS mode use the separate DS Fliptune download (ds_music.nds).
+The file list opens after a short logo. Select a track, then press A.
+START opens settings. X opens the menu. Its second page (Right) has the Drawer for notes and pictures.
+They go to the Drawer folder on the card. The bottom drawer has toys. To switch to English on first use, press START, X, X, A.
 
-From alpha.2, replace roms/dsi_music.nds and add ipod, itunes, classicamp, luna and diner under _dsimusic/themes/.
+From 0.54, replace roms/dsi_music.nds. The theme folders are the same.
+From 0.54.0-alpha.2, replace roms/dsi_music.nds and add ipod, itunes, classicamp, luna and diner under _dsimusic/themes/.
 From 0.53, also add folder, soda and orbit. Back up custom skins before merging folders.
 Keep _dsimusic.cfg, _dsimusic/wifi/, your custom themes, library data and music.
-Update the Windows app as well for precise Wi-Fi seeking and volume. No firmware update is needed.
+Update the Windows app as well. Sync over Wi-Fi needs 1.0 or later on both ends. No firmware update is needed.
 
 PC link: X, Y, then A for Wi-Fi. With a DSpico only, X, Y, Y opens USB audio. Choose a direction
 with Up/Down, press A, then attach the USB data cable when prompted. Press B and wait for
 "Released. Safe to unplug." before removing the cable.
-See QuickStart.en.md and CREDITS.md. Tested on a PC and in emulation only.
+While the DSi plays PC sound, L, R and START control the PC. With F5, Now playing in the Windows app,
+the DSi also shows title, cover and lyrics.
+See QuickStart.en.md and CREDITS.md. USB sound was confirmed on a real DSi. What came after 0.61 and Wi-Fi with a real
+router were only tested on a PC and in emulation.

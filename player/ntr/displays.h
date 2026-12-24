@@ -107,14 +107,14 @@ static void night(px *fb,const ui_snapshot_t *s)
         snprintf(time,sizeof(time),"%02u:%02u",s->hour,s->minute);
         center(fb,80,75,96,time,cream);
     }
-    center(fb,6,171,244,str_or(s->title,"DS Music"),cream);
+    center(fb,6,171,244,str_or(s->title,"DS Fliptune"),cream);
 }
 
 static void equalizer(px *fb,const ui_snapshot_t *s)
 {
     box(fb,0,0,256,192,BLACK);
     status(fb,s,true);
-    center(fb,6,29,244,str_or(s->title,"DS Music"),PAPER);
+    center(fb,6,29,244,str_or(s->title,"DS Fliptune"),PAPER);
     for (int k=0;k<16;k++)
     {
         int x=10+k*15;

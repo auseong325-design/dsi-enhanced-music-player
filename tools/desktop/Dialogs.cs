@@ -65,8 +65,11 @@ internal sealed partial class StudioForm
         protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); Invalidate(); }
     }
 
+    // Tests answer without a window.
+    internal Func<string,bool>? Answer;
     private bool ShowNotice(string message,bool confirm)
     {
+        if(testing && Answer!=null) return Answer(message);
         float k=zoom;
         var lines=new List<string>();
         foreach(var paragraph in message.Replace("\r","").Split('\n'))

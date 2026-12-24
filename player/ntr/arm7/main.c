@@ -8,6 +8,8 @@
 #include <nds.h>
 
 #include "ntr_ipc.h"
+#include "pen.h"
+#include "spu_ipc.h"
 
 volatile bool exit_loop = false;
 static uint8_t master = 96;
@@ -19,7 +21,7 @@ static void power_button_callback(void)
 
 static void vblank_handler(void)
 {
-    inputGetAndSend();
+    pen_input();
 }
 
 static void set_master(unsigned v)
@@ -126,6 +128,37 @@ static void pm_handler(u32 value, void *userdata)
     resyncClock();
 }
 
+// The sound of the start and the bell of the drawer's desk, on a channel of
+// their own. The master volume
+// is the one of the music: at a low one the cue plays louder, without music
+// it does not depend on it.
+static void cue_handler(int bytes, void *userdata)
+{
+    (void)userdata;
+    spu_cue_t cue;
+    if (bytes != sizeof(cue) || fifoGetDatamsg(CUE_FIFO_CHANNEL, bytes, (u8 *)&cue) != bytes || !spu_cue_valid(&cue)) return;
+    if (!cue.volume)
+    {
+        SCHANNEL_CR(SPU_CH_CUE) = 0;
+        return;
+    }
+    if (cue.source && (SCHANNEL_CR(SPU_CH_CUE) & SOUNDXCNT_ENABLE)) return;
+    if (!(SCHANNEL_CR(NTR_CH_LEFT) & SOUNDXCNT_ENABLE) && master < 96) set_master(master = 96);
+    unsigned volume = cue.volume * 96 / (master ? master : 1);
+    if (volume > 127) volume = 127;
+    if (!cue.source)
+    {
+        SCHANNEL_VOL(SPU_CH_CUE) = volume;
+        return;
+    }
+    SCHANNEL_SOURCE(SPU_CH_CUE) = cue.source;
+    SCHANNEL_TIMER(SPU_CH_CUE) = (u16)-SPU_TIMER_CUE;
+    SCHANNEL_REPEAT_POINT(SPU_CH_CUE) = 0;
+    SCHANNEL_LENGTH(SPU_CH_CUE) = cue.words;
+    SCHANNEL_CR(SPU_CH_CUE) = SOUNDXCNT_ENABLE | SOUNDXCNT_ONE_SHOT | SOUNDXCNT_FORMAT_ADPCM |
+                              SOUNDXCNT_VOL_MUL(volume) | SOUNDXCNT_PAN(64);
+}
+
 static void fifo_handler(int bytes, void *userdata)
 {
     (void)userdata;
@@ -171,6 +204,8 @@ int main(int argc, char *argv[])
     installSystemFIFO();
     fifoSetValue32Handler(FIFO_PM, pm_handler, NULL);
     fifoSetDatamsgHandler(NTR_FIFO, fifo_handler, NULL);
+    fifoSetDatamsgHandler(CUE_FIFO_CHANNEL, cue_handler, NULL);
+    pen_init();
 
     setPowerButtonCB(power_button_callback);
     initClockIRQTimer(LIBNDS_DEFAULT_TIMER_RTC);

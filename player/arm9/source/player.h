@@ -107,6 +107,8 @@ void player_set_low_latency(bool on);
 bool player_audio_low(void);
 bool player_background_ready(void);
 bool player_playing(void);
+// Called once in a seek that takes longer than half a second.
+extern void (*player_waiting)(void);
 // Switches the audio output backend and resumes at the current position.
 bool player_set_backend(int backend);
 #ifdef MUSIC_USB
@@ -118,5 +120,8 @@ uint32_t player_clip_count(void);
 void player_take_times(uint32_t *dec_ticks, uint32_t *src_ticks);
 
 void player_now(now_playing_t *np);
+// Channels of the audible song of a synthesizer, as in decoder_ops_t.levels.
+// 0 for recorded music, and while nothing plays.
+unsigned player_channels(uint8_t level[DECODER_LEVELS]);
 
 #endif // PLAYER_H__

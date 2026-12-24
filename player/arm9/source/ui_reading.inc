@@ -37,7 +37,7 @@ static void reading_band(unsigned turn,int y,int height,uint16_t color)
 static void reading_tools(const reader_t *r)
 {
     unsigned turn=r->kind==FILE_COMIC ? 0 : r->turn;
-    int height=turn ? 256 : 192, step=turn ? 25 : 18;
+    int height=turn ? 256 : 192, step=turn ? 22 : 16;
     int start=turn ? 25 : 22;
     unsigned page=r->cursor/READER_ITEMS*READER_ITEMS;
     bool tools=r->menu==READ_TOOLS;
@@ -92,9 +92,51 @@ static void reading_tools(const reader_t *r)
 
 static uint16_t line_tone(const reader_t *r,const read_line_t *line,uint16_t ink)
 {
-    if (line->heading) return r->dark ? RGB(127,205,255) : r->sepia ? RGB(109,55,16) : T->accent_dark;
+    if (line->heading || line->head) return r->dark ? RGB(127,205,255) : r->sepia ? RGB(109,55,16) : T->accent_dark;
     if (line->quote) return r->dark ? RGB(178,187,198) : r->sepia ? RGB(94,75,40) : T->sub;
     return ink;
+}
+
+// One line of a page: its ground and marks, and its text or the cells of a
+// table. "step" is the height of a line.
+static void reading_row(const reader_t *r,const read_line_t *line,int screen,int y,uint16_t ink,uint16_t paper)
+{
+    int font=r->zoom ? FONT_16 : FONT_12, step=r->step, wide=r->turn ? 178 : 242;
+    int left=7+(line->quote ? r->turn ? 11 : 9 : 0)+line->indent;
+    uint16_t tone=line_tone(r,line,ink), ground=paper;
+    if (line->code || line->head)
+    {
+        // A ground a little nearer to the text
+        ground=blend(paper,ink,r->dark ? 40 : 24);
+        if (!r->turn) rect(screen,3,y-1,250,step,ground);
+        else rect(screen,r->turn==1 ? y-1 : 257-y-step,3,step,186,ground);
+    }
+    if (line->rule)
+    {
+        uint16_t color=blend(paper,ink,80);
+        int at=y+step/2-1;
+        if (!r->turn) rect(screen,7,at,242,1,color);
+        else rect(screen,r->turn==1 ? at : 255-at,7,1,178,color);
+        return;
+    }
+    if (!r->turn)
+    {
+        if (line->quote) rect(screen,6,y,2,step-2,T->accent);
+        if (!line->cells) text(screen,font,left,y,249-left,line->text,tone);
+        for (int i=0;i<line->cells;i++)
+            text(screen,font,7+line->x[i],y,wide-line->x[i],line->text+line->at[i],tone);
+        return;
+    }
+    int size=utext_height(font);
+    if (size<1 || size>16 || y<0 || y+size>256 || (!line->cells && !line->text[0])) return;
+    for (int j=0;j<size;j++)
+        for (int i=0;i<192;i++) strip[256*j+i]=i<3 || i>188 ? paper : ground;
+    utext_offscreen(strip);
+    if (!line->cells) utext_draw(UTEXT_OFFSCREEN,font,left,0,186-left,line->text,tone);
+    for (int i=0;i<line->cells;i++)
+        utext_draw(UTEXT_OFFSCREEN,font,7+line->x[i],0,wide-line->x[i],line->text+line->at[i],tone);
+    utext_offscreen(NULL);
+    reading_blit(screen,r->turn,y,size);
 }
 
 static void reading_position(const reader_t *r,char *pos,size_t len)
@@ -142,12 +184,8 @@ static void reading_portrait(const app_model_t *m,const reader_t *r,uint16_t pap
     else for (unsigned i=0;i<r->lines;i++)
     {
         if (!(i&7)) media_pump_audio();
-        const read_line_t *line=&r->rows[i];
-        if (!line->text[0]) continue;
         int screen=i<r->split ? first : (first==TOP ? BOT : TOP);
-        int v=5+(i%r->split)*r->step;
-        reading_line(screen,turn,r->zoom ? FONT_16 : FONT_12,v,line->quote ? 18 : 7,
-                     line->text,line_tone(r,line,ink),paper);
+        reading_row(r,&r->rows[i],screen,5+(i%r->split)*r->step,ink,paper);
     }
     char pos[48];
     reading_position(r,pos,sizeof(pos));

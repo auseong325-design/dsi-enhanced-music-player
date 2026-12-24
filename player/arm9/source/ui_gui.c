@@ -18,18 +18,23 @@
 #include <nds.h>
 
 #include "art.h"
+#include "cover_cache.h"
 #ifdef MUSIC_WIFI
 #include "pc_link.h"
 #include "link.h"
 #endif
 #ifdef MUSIC_USB
+#include "pc_desk.h"
 #include "pico.h"
+#include "song.h"
 #endif
 #include "decoder.h"
 #include "flow.h"
+#include "formats.h"
 #include "gfx.h"
 #include "lyrics.h"
 #include "media.h"
+#include "memo_ppm.h"
 #include "skin.h"
 #include "session.h"
 #include "ui.h"
@@ -39,16 +44,13 @@
 #include "utext.h"
 #include "reader.h"
 #include "movie.h"
+#include "film_text.h"
+#include "ui_kit.h"
+#include "studio/studio.h"
+#include "studio/wall.h"
 
 // ---------------------------------------------------------------------------
 // Theme
-
-typedef struct {
-    // Flat drawing (built-in themes)
-    uint16_t bg, panel, accent, accent_light, accent_dark, text, sub, line, button, on_accent;
-    // Text on the various surfaces; shadow 0 = none
-    uint16_t bar_text, btn_text, btn_on_text, tab_text, tab_on_text, sel_text, scroll, shadow, lock_text;
-} theme_t;
 
 static const theme_t bright = {
     .bg = RGB(240, 246, 250),
@@ -114,8 +116,12 @@ static bool use_chrome(int s, const char *name)
     if (chrome_name[s] == name)
         return false;
     chrome_name[s] = name;
-    const skin_img_t *im = use_skin ? skin_get(name) : NULL;
-    gfx_set_chrome(s, im && im->w == 256 && im->h == 192 ? im->px : NULL);
+    // "wall_...": the same picture of the theme with one's own behind it.
+    const bool wall = !strncmp(name, "wall_", 5);
+    const bool words = wall && !strcmp(name + 5, "lyrics");
+    const skin_img_t *im = use_skin ? skin_get(words ? "top_lyrics" : wall ? "top_now" : name) : NULL;
+    const uint16_t *px = im && im->w == 256 && im->h == 192 ? im->px : NULL;
+    gfx_set_chrome(s, wall ? wall_over(px, words) : px);
     return true;
 }
 
@@ -290,7 +296,7 @@ static void draw_status(const app_model_t *m)
     uint32_t key = hi(hi(hi(hi(hi(hi(hi(hi(hi(1, tm ? tm->tm_hour * 60 + tm->tm_min : -1), np->state), m->battery),
                           m->charging), np->valid ? np->index * 1000 + np->count : 0), m->shuffle),
                           m->repeat), sleep_min), m->locked);
-    key = hi(hi(key, m->eq_running), m->tone);
+    key = hi(hi(hi(key, m->eq_running), m->tone), m->pc);
 #ifdef MUSIC_USB
     if (pico_usb_reserved()) key=hi(key,pico_usb_state());
 #endif
@@ -301,7 +307,7 @@ static void draw_status(const app_model_t *m)
     fill(TOP, 0, 0, 256, 16, T->accent);
     if (np->error && m->mode == MODE_BROWSER)
     {
-        text(TOP, FONT_12, 5, 2, 246, np->error, T->bar_text);
+        text(TOP, FONT_12, 5, 2, 246, decoder_reason(np->error, language_en), T->bar_text);
         return;
     }
     char buf[64];
@@ -309,7 +315,9 @@ static void draw_status(const app_model_t *m)
     text(TOP, FONT_12, 5, 2, 40, tm ? buf : "--:--", T->bar_text);
 
     const char *st = np->state == PS_PLAYING ? "▶" : np->state == PS_PAUSED ? "Ⅱ" : "■";
-    if (np->valid)
+    if (m->pc)
+        snprintf(buf, sizeof(buf), "%s PC", st);
+    else if (np->valid)
         snprintf(buf, sizeof(buf), "%s %d/%d", st, np->index + 1, np->count);
     else
         snprintf(buf, sizeof(buf), "%s", st);
@@ -411,8 +419,9 @@ static void draw_title(int x, int y, int w, const char *title)
 
 static void format_lines(const track_info_t *info, const app_model_t *m, char *l1, char *l2, size_t len)
 {
-    snprintf(l1, len, "%s  %dbit  %d.%dkHz  %dk%s", info->codec, info->bits, info->rate / 1000,
-             info->rate % 1000 / 100, info->kbps, info->vbr ? " VBR" : "");
+    int n = snprintf(l1, len, "%s  %dbit  %d.%dkHz", info->codec, info->bits, info->rate / 1000, info->rate % 1000 / 100);
+    // Sequenced music has next to no bit rate.
+    if (info->kbps > 5 && (size_t)n < len) snprintf(l1 + n, len - n, "  %dk%s", info->kbps, info->vbr ? " VBR" : "");
     static const char *hr[] = { "0dB", "-1dB", "-3dB" };
     snprintf(l2, len, TX("→ 47.6kHz  TPDF  헤드룸 %s%s","→ 47.6kHz  TPDF  Peak %s%s"), hr[m->headroom_step],
              info->gapless ? TX("  갭리스","  Gapless") : "");
@@ -434,13 +443,16 @@ static void draw_info_panel(const char *l1, const char *l2)
 }
 
 #include "ui_motion.inc"
+#ifdef MUSIC_USB
+static void usb_lines(const app_model_t *m, char *l1, char *l2, size_t len);
+#endif
 
 static void draw_top_now(const app_model_t *m)
 {
     const now_playing_t *np = &m->np;
-    const char *name = np->valid ? strrchr(np->path, '/') : NULL;
+    const char *name = np->valid ? format_label(np->path) : NULL;
     const char *title = !np->valid ? TX("재생 중인 곡이 없어요","No track playing") :
-                        np->info.tags.title[0] ? np->info.tags.title : (name ? name + 1 : np->path);
+                        np->info.tags.title[0] ? np->info.tags.title : name;
 
     if (changed(TOP, 1, hi(hs(hs(1, media_np_key), np->valid ? "v" : ""), media_np_ok)))
         draw_art(media_np_art, media_np_ok, false);
@@ -484,6 +496,10 @@ static void draw_top_now(const app_model_t *m)
     }
 
     char l1[160] = "", l2[160] = "";
+#ifdef MUSIC_USB
+    if (m->pc) usb_lines(m, l1, l2, sizeof(l1));
+    else
+#endif
     if (np->valid)
         format_lines(&np->info, m, l1, l2, sizeof(l1));
     if (changed(TOP, 4, hs(hs(4, l1), l2)))
@@ -537,7 +553,7 @@ static void draw_top_preview(const app_model_t *m)
     if (changed(TOP, 1, hi(hi(hs(hs(5, br->cwd), e->name), loaded), media_pv_ok)))
     {
         unsigned kind=e->dir ? 0 : music_view_kind(e->name);
-        if (kind) draw_file_art(kind);
+        if (kind && !(loaded && media_pv_ok)) draw_file_art(kind);
         else draw_art(media_pv_art, loaded && media_pv_ok, e->dir);
     }
 
@@ -555,6 +571,9 @@ static void draw_top_preview(const app_model_t *m)
         }
     }
 
+    // Hancom asks readers of its published format to say this in the product.
+    const char *ext = loaded ? strrchr(e->name, '.') : NULL;
+    const bool hangul = ext && (!strcasecmp(ext, ".hwp") || !strcasecmp(ext, ".hwt"));
     if (changed(TOP, 3, hi(hi(hs(7, e->name), loaded), e->dir)))
     {
         fill(TOP, 0, 124, 256, 30, T->bg);
@@ -567,16 +586,22 @@ static void draw_top_preview(const app_model_t *m)
             snprintf(b, sizeof(b), TX("길이 %s","Time %s"), a);
             hint = b;
         }
+        if (hangul) hint = TX("본 제품은 한글과컴퓨터의 한글 문서 파일", "This product was developed with");
         stext(TOP, FONT_12, 8, 136, 240, hint, T->sub);
     }
 
     char l1[160] = "", l2[160] = "";
     if (loaded && media_pv_info.rate)
         format_lines(&media_pv_info, m, l1, l2, sizeof(l1));
-    if (m->np.valid)
+    if (hangul)
     {
-        const char *name = strrchr(m->np.path, '/');
-        snprintf(l2, sizeof(l2), TX("재생 중: %s","Playing  %s"), m->np.info.tags.title[0] ? m->np.info.tags.title : name ? name + 1 : "");
+        strcpy(l1, TX("(.hwp) 공개 문서를 참고하여", "reference to Hancom's published"));
+        strcpy(l2, TX("개발하였습니다.", "HWP document format."));
+    }
+    else if (m->np.valid)
+    {
+        const char *name = format_label(m->np.path);
+        snprintf(l2, sizeof(l2), TX("재생 중: %s","Playing  %s"), m->np.info.tags.title[0] ? m->np.info.tags.title : name);
     }
     if (changed(TOP, 4, hs(hs(8, l1), l2)))
         draw_info_panel(l1, l2);
@@ -587,8 +612,8 @@ static void draw_top_preview(const app_model_t *m)
 static void draw_top_lyrics(const app_model_t *m)
 {
     const now_playing_t *np = &m->np;
-    const char *name = np->valid ? strrchr(np->path, '/') : NULL;
-    const char *title = !np->valid ? "" : np->info.tags.title[0] ? np->info.tags.title : (name ? name + 1 : np->path);
+    const char *name = np->valid ? format_label(np->path) : NULL;
+    const char *title = !np->valid ? "" : np->info.tags.title[0] ? np->info.tags.title : name;
     if (changed(TOP, 1, hs(hs(21, title), np->info.tags.artist)))
     {
         fill(TOP, 0, 16, 256, 20, T->bg);
@@ -609,7 +634,7 @@ static void draw_top_lyrics(const app_model_t *m)
     if (!media_lyr_ok)
     {
         str(TOP, FONT_16, 0, 90, 256, media_lyr_pending ? TX("가사를 읽는 중","Loading lyrics") : TX("가사 없음","No lyrics"), T->sub, CENTER, true);
-        if (!media_lyr_pending)
+        if (!media_lyr_pending && !m->pc)
             str(TOP, FONT_12, 0, 114, 256, TX("곡과 같은 이름의 .lrc 파일을 넣으세요","Use an .lrc file with the same name."), T->sub, CENTER, true);
         return;
     }
@@ -756,7 +781,8 @@ static void draw_top(const app_model_t *m)
     bool find = view == 3 && (m->library->naming ||
                 ((m->library->page == LIB_KEYBOARD && m->library->matches != 1) ||
                  (m->library->page == LIB_RESULTS && !m->library->count)));
-    if (use_chrome(TOP, view == 2 || find ? "top_lyrics" : "top_now"))
+    const bool wall = wall_on() && view != 7;
+    if (use_chrome(TOP, view == 2 || find ? (wall ? "wall_lyrics" : "top_lyrics") : wall ? "wall_now" : "top_now"))
         invalidate(TOP);
     static int was_view = -1;
     if (view != was_view)
@@ -813,12 +839,16 @@ static int last_cursor = -1;
 
 static const app_mode_t tab_modes[] = { MODE_PLAYER, MODE_BROWSER, MODE_QUEUE, MODE_SETTINGS };
 
+#ifdef MUSIC_USB
+static void usb_tabs(const char **names, bool *shut);
+#endif
+
 static void draw_tabs(const app_model_t *m)
 {
     int flash = tab_flash(m);
     // The four highlight phases last several VBlanks each. Cache a phase
     // like the rest of the strip, including the return to an unlit tab.
-    uint32_t tab = hi(hi(hi(10, m->mode), m->locked), flash + 1);
+    uint32_t tab = hi(hi(hi(hi(10, m->mode), m->locked), flash + 1), m->pc);
     bool keys=m->mode==MODE_LIBRARY && m->library->page==LIB_KEYBOARD;
     if (keys)
         tab=hi(hi(hi(tab,m->library->keyboard),m->library->shifted),m->library->naming);
@@ -845,6 +875,10 @@ static void draw_tabs(const app_model_t *m)
     }
     if (keys) { type_banner(m); return; }
     const char *names[] = { TX("재생","Player"), TX("목록","Files"), TX("대기열","Queue"), TX("설정","Settings") };
+    bool shut[4] = {false};
+#ifdef MUSIC_USB
+    if (m->pc) usb_tabs(names, shut);       // the drawer next to the PC's sound
+#endif
     for (int i = 0; i < 4; i++)
     {
         int x = i * 64, w = 63;
@@ -854,7 +888,7 @@ static void draw_tabs(const app_model_t *m)
         if (on && flash >= 0) tab_mark(x, flash);
         if (gfx_chrome(BOT) == NULL)
             rect(BOT, x + w, 0, 1, TAB_H, T->line);
-        str(BOT, FONT_12, x, 5, w, i == 1 && m->mode == MODE_LIBRARY ? TX("보관함","Library") : names[i], on ? T->tab_on_text : T->tab_text, CENTER, !on);
+        str(BOT, FONT_12, x, 5, w, i == 1 && m->mode == MODE_LIBRARY ? TX("보관함","Library") : names[i], on ? T->tab_on_text : shut[i] ? blend(T->tab_text, T->button, 150) : T->tab_text, CENTER, !on);
     }
 }
 
@@ -883,37 +917,75 @@ static void draw_wheel(const app_model_t *m)
     }
 }
 
+// The seek bar of the play page, y 39..56.
+static void draw_seek_bar(uint32_t pos, uint32_t len, bool flat, bool knob)
+{
+    int fw = len ? (int)((uint64_t)pos * 232 / len) : 0;
+    if (!flat && use_skin && skin_get("seek_fill"))
+    {
+        put_bar(BOT, "seek_fill", 12, 44, fw);
+        if (knob)
+            put(BOT, "seek_knob", 12 + fw - 6, 39);
+        return;
+    }
+    rrect(BOT, 12, 44, 232, 8, T->line);
+    if (fw > 3)
+        rrect(BOT, 12, 44, fw, 8, T->accent);
+    if (knob)
+        rrect(BOT, 12 + fw - 3, 40, 7, 16, seek_drag ? T->accent_dark : T->accent);
+}
+
+// Its three large keys, y 74..137. flat: the background has none of them.
+static void draw_transport(bool playing, bool flat)
+{
+    fill(BOT, 0, 74, 256, 64, T->bg);
+    if (!flat && use_skin && skin_get("icon_play"))
+    {
+        // Buttons are part of the background image; pressed ones on top.
+        if (pressed == 1)
+            put(BOT, "prev_dn", AT_OWN, 0);
+        if (pressed == 3)
+            put(BOT, "next_dn", AT_OWN, 0);
+        if (pressed == 2)
+            put(BOT, "play_dn", AT_OWN, 0);
+        put(BOT, playing ? "icon_pause" : "icon_play", 116, 94 + (pressed == 2));
+        return;
+    }
+    rrect(BOT, 12, 78, 64, 56, pressed == 1 ? T->line : T->button);
+    icon_skip(BOT, 44, 106, -1, T->text);
+    rrect(BOT, 92, 78, 72, 56, pressed == 2 ? T->accent_dark : T->accent);
+    if (playing)
+        icon_pause(BOT, 128, 106, T->on_accent);
+    else
+        icon_play(BOT, 128, 106, T->on_accent);
+    rrect(BOT, 180, 78, 64, 56, pressed == 3 ? T->line : T->button);
+    icon_skip(BOT, 212, 106, 1, T->text);
+}
+
 static void draw_play(const app_model_t *m)
 {
     if (click_wheel) { draw_wheel(m); return; }
     const now_playing_t *np = &m->np;
     uint32_t pos = seek_drag ? seek_ms : np->pos_ms;
-    const char *name = np->valid ? strrchr(np->path, '/') : NULL;
-    const char *title = !np->valid ? "" : np->info.tags.title[0] ? np->info.tags.title : (name ? name + 1 : np->path);
+    const char *name = np->valid ? format_label(np->path) : NULL;
+    const char *title = !np->valid ? "" : np->info.tags.title[0] ? np->info.tags.title : name;
 
     uint32_t seek_key = hi(hi(hi(hs(11, title), pos / (seek_drag ? 100 : 1000)), np->len_ms / 1000), seek_drag);
+    const bool noted = studio_song_notes() > 0;
+    seek_key = hi(seek_key, noted);
     if (changed(BOT, 1, hi(hi(hi(hi(hi(seek_key, m->favorite), np->loop_phase), np->loop_a), np->loop_b), np->approximate)))
     {
         fill(BOT, 0, TAB_H, 256, 52, T->bg);
         text_center(BOT, FONT_12, 2, 26, 24, m->favorite ? "★" : "☆", m->favorite ? T->accent : T->sub);
-        stext(BOT, FONT_12, 28, 26, 168, title, T->text);
+        stext(BOT, FONT_12, 28, 26, 148, title, T->text);
+        if (np->valid)
+        {
+            lcd_icon(183, 26, IC_WRITE, noted ? T->accent : T->sub);
+            if (noted) rect(BOT, 183, 37, 11, 1, T->accent);
+        }
         button(BOT, "pill48", 202, 24, 48, 14, false, binding_action(&m->prefs, BIND_X) == FN_MENU ?
                TX("메뉴 X","Menu X") : TX("메뉴","Menu"));
-        int fw = np->len_ms ? (int)((uint64_t)pos * 232 / np->len_ms) : 0;
-        if (use_skin && skin_get("seek_fill"))
-        {
-            put_bar(BOT, "seek_fill", 12, 44, fw);
-            if (np->len_ms)
-                put(BOT, "seek_knob", 12 + fw - 6, 39);
-        }
-        else
-        {
-            rrect(BOT, 12, 44, 232, 8, T->line);
-            if (fw > 3)
-                rrect(BOT, 12, 44, fw, 8, T->accent);
-            if (np->len_ms)
-                rrect(BOT, 12 + fw - 3, 40, 7, 16, seek_drag ? T->accent_dark : T->accent);
-        }
+        draw_seek_bar(pos, np->len_ms, false, np->len_ms != 0);
         if (np->loop_phase && np->len_ms)
         {
             int left = 12 + (uint64_t)np->loop_a * 232 / np->len_ms;
@@ -940,31 +1012,7 @@ static void draw_play(const app_model_t *m)
 
     if (changed(BOT, 2, hi(hi(12, np->state), pressed)))
     {
-        fill(BOT, 0, 74, 256, 64, T->bg);
-        bool playing = np->state == PS_PLAYING;
-        if (use_skin && skin_get("icon_play"))
-        {
-            // Buttons are part of the background image; pressed ones on top.
-            if (pressed == 1)
-                put(BOT, "prev_dn", AT_OWN, 0);
-            if (pressed == 3)
-                put(BOT, "next_dn", AT_OWN, 0);
-            if (pressed == 2)
-                put(BOT, "play_dn", AT_OWN, 0);
-            put(BOT, playing ? "icon_pause" : "icon_play", 116, 94 + (pressed == 2));
-        }
-        else
-        {
-            rrect(BOT, 12, 78, 64, 56, pressed == 1 ? T->line : T->button);
-            icon_skip(BOT, 44, 106, -1, T->text);
-            rrect(BOT, 92, 78, 72, 56, pressed == 2 ? T->accent_dark : T->accent);
-            if (playing)
-                icon_pause(BOT, 128, 106, T->on_accent);
-            else
-                icon_play(BOT, 128, 106, T->on_accent);
-            rrect(BOT, 180, 78, 64, 56, pressed == 3 ? T->line : T->button);
-            icon_skip(BOT, 212, 106, 1, T->text);
-        }
+        draw_transport(np->state == PS_PLAYING, false);
     }
 
     if (changed(BOT, 3, hi(hi(hi(hi(13, m->vol_db), m->repeat), m->shuffle), m->replaygain)))
@@ -1324,7 +1372,31 @@ static int menu_icon(const menu_item_t *item)
     case ACT_LOOP: return IC_LOOP;
     case ACT_LOG_DETAIL: case ACT_SHOW_SETTINGS: return IC_METER;
     case ACT_DRIVES: return IC_DRIVE;
+    case ACT_STUDIO: case ACT_STUDIO_FILE:
+        switch (item->arg)
+        {
+        case STUDIO_HOME: return IC_DRAWER;
+        case STUDIO_DESK: return IC_CLOCK;
+        case STUDIO_TAPE: case STUDIO_SYNC: return IC_SONG;
+        case STUDIO_STICKY: return IC_STICKY;
+        case STUDIO_PAINT: return IC_PALETTE;
+        case STUDIO_MEMO: return item->act == ACT_STUDIO ? IC_MEMO : IC_WRITE;
+        default: return IC_WRITE;
+        }
+    case ACT_TRASH: return IC_BIN;
+    case ACT_SCREENSHOT: return IC_SAVE;
+    case ACT_WALL: case ACT_WALL_OFF: return IC_PALETTE;
     default: return IC_PLAY;
+    }
+}
+
+// Two pages: a filled square for the one that is shown, and the way over.
+static void menu_dots(int x, int page)
+{
+    for (int i = 0; i < 2; i++)
+    {
+        rect(BOT, x + i * 9, 8, 6, 6, T->tab_on_text);
+        if (i != page) rect(BOT, x + i * 9 + 1, 9, 4, 4, blend(T->tab_on_text, T->accent, 170));
     }
 }
 
@@ -1332,7 +1404,8 @@ static void draw_menu(const app_model_t *m)
 {
     // Keep the same two-column hit targets. Repaint the two affected
     // buttons on cursor moves, restoring the skin behind alpha corners.
-    uint32_t header = hi(hi(hi(403, m->mode), m->menu_count), language_en);
+    const int page = m->menu_cursor / 8, pages = (m->menu_count + 7) / 8;
+    uint32_t header = hi(hi(hi(hi(403, page), m->mode), m->menu_count), language_en);
     if (changed(BOT, 0, header))
     {
         fill(BOT, 0, 0, 256, 192, T->bg);
@@ -1343,26 +1416,30 @@ static void draw_menu(const app_model_t *m)
                             m->mode == MODE_BROWSER ? TX("목록 메뉴","Files menu") : TX("재생 메뉴","Player menu");
 #ifdef MUSIC_WIFI
         skin_stamp(BOT,7,5,T->tab_on_text);
-        str(BOT, FONT_12, 21, 5, 86, title, T->tab_on_text, CENTER, false);
-        pref_button(108, 1, 82, false, TX("Y PC 연결","Y PC Link"));
+        str(BOT, FONT_12, 21, 5, pages > 1 ? 74 : 94, title, T->tab_on_text, pages > 1 ? LEFT : CENTER, false);
+        if (pages > 1) menu_dots(98, page);
+        pref_button(117, 1, 74, false, TX("Y PC 연결","Y PC Link"));
 #else
         skin_stamp(BOT,10,5,T->tab_on_text);
         str(BOT, FONT_12, 24, 5, 160, title, T->tab_on_text, CENTER, false);
+        if (pages > 1) menu_dots(168, page);
 #endif
         pref_button(194, 1, 60, false, TX("B 닫기","B Close"));
         for (int i = 0; i < 8; ++i) region_set(BOT, 8+i, false);
     }
-    for (int i = 0; i < m->menu_count; i++)
+    for (int i = 0; i < 8 && page * 8 + i < m->menu_count; i++)
     {
-        bool sel = m->menu_cursor == i;
-        int icon=menu_icon(&m->menu[i]);
-        if (!changed(BOT, 8+i, hs(hi(hi(404, sel),icon), m->menu[i].name))) continue;
+        const menu_item_t *item = &m->menu[page * 8 + i];
+        if (!item->name) continue;
+        bool sel = m->menu_cursor == page * 8 + i;
+        int icon=menu_icon(item);
+        if (!changed(BOT, 8+i, hs(hi(hi(404, sel),icon), item->name))) continue;
         int x = 6 + 125 * (i % 2), y = 30 + 40 * (i / 2);
         fill(BOT, x, y, 119, 32, T->bg);
         if (!put_wide(BOT, sel ? "btn4_on" : "btn4_off", x, y, 119))
             rrect(BOT, x, y, 119, 32, sel ? T->accent : T->button);
         uint16_t ink=sel ? T->btn_on_text : T->btn_text;
-        const char *label=m->menu[i].name;
+        const char *label=item->name;
         bool compact=utext_width_font(FONT_12,label)>91;
         if (!compact) lcd_icon(x+8,y+10,icon,ink);
         str(BOT,FONT_12,x+(compact ? 3 : 24),y+(use_skin ? 9 : 10),
@@ -1517,11 +1594,6 @@ void ui_init(void)
     bottom_buffered = gfx_compose(BOT, false);
 }
 
-void ui_boot(const char *text_)
-{
-    uit_boot(text_);
-}
-
 bool ui_pick_theme(int i)
 {
     if (skin_count() && !skin_load(i, media_pump_audio)) return false;
@@ -1542,6 +1614,8 @@ void ui_cancel_touch(void)
     eq_drag = -1;
     pressed = 0;
 }
+
+void ui_wall_changed(void) { chrome_name[TOP] = NULL; invalidate(TOP); }
 
 void ui_repaint(void)
 {
@@ -1570,7 +1644,7 @@ void ui_fatal(const char *msg)
 
 bool ui_busy(void)
 {
-    return key_redraw || (theme_tiles_pending && !player_loading() && player_background_ready()) ||
+    return studio_busy() || key_redraw || (theme_tiles_pending && !player_loading() && player_background_ready()) ||
            wheel.button || library_touch || seek_drag || list_touch || sb_drag || q_touch || flow_touch || pressed || (flow_on && flow_moving()) ||
            eq_drag >= 0;
 }
@@ -1601,6 +1675,13 @@ void ui_draw(const app_model_t *m)
         flow_show(want_flow);
     }
     if (m->saver) { bottom_direct(); draw_saver(m); return; }
+    if (m->mode == MODE_STUDIO)
+    {
+        if (diag_top) { uit_clear(TOP); diag_top = false; }
+        studio_draw(m);
+        bottom_wipe = false;
+        return;
+    }
     if (m->mode == MODE_READER || m->mode == MODE_MOVIE)
     {
         if (diag_top) { uit_clear(TOP); diag_top = false; }
@@ -1615,11 +1696,16 @@ void ui_draw(const app_model_t *m)
         // Reopening the lid repaints both displays. Leave time to drain
         // the live input between displays, before its 32 ms burst limit.
 #ifdef MUSIC_USB
+        if (usb_waits()) return;
         if (pico_usb_speaker()) pico_usb_pump();
-#endif
+        use_chrome(BOT,usb_chrome(m));
+        media_update(m,true);
+        usb_top(m);
+#else
         use_chrome(BOT,"bot_settings");
         media_update(m,true);
         draw_top(m);
+#endif
 #ifdef MUSIC_USB
         if (pico_usb_speaker()) pico_usb_pump();
 #endif
@@ -1630,15 +1716,8 @@ void ui_draw(const app_model_t *m)
         return;
     }
 #endif
-    media_update(m, pod_list(m) || m->menu_count || (flow_on && (flow_touch || flow_moving())));
-    if (flow_on)
-    {
-        bool rest = !flow_moving() && !flow_touch;
-        if (rest && media_can_slow(m) && (media_pv_loaded || !m->br->count ||
-                                         m->br->entries[m->br->cursor].dir))
-            flow_work(m->br, !m->economy);
-        flow_frame(m->br);
-    }
+    media_update(m, true);
+    if (flow_on) flow_frame(m->br);
     motion_clock(m);
     draw_top(m);
     theme_tiles_pending = false;
@@ -1656,6 +1735,31 @@ void ui_draw(const app_model_t *m)
     }
 #endif
     bottom_end();
+}
+
+bool ui_rest(const app_model_t *m)
+{
+    enum { CALM = 6 };                  // turns without a touch or a movement
+    static int calm, mode = -1;
+    const bool still = mode == (int)app_mode() && !(keysHeld() & ~KEY_LID) && !m->menu_count && !ui_busy();
+    mode = app_mode();
+    calm = still ? calm + (calm < CALM) : 0;
+    if (mode == MODE_STUDIO) return false;      // the toys ask for themselves
+    if (mode == MODE_READER || mode == MODE_MOVIE || page_shown)
+    {
+        cover_drop();
+        return false;
+    }
+#ifdef MUSIC_WIFI
+    if (pc_visible()) { cover_drop(); return false; }
+#endif
+    if (calm < CALM || m->saver || m->pc || pod_list(m)) return false;
+    const bool np = media_np_ok, pv = media_pv_ok, words = media_pv_loaded;
+    const bool more = media_update(m, false);
+    if (!more && flow_on && media_can_slow(m) && !media_enough() &&
+        (media_pv_loaded || !m->br->count || m->br->entries[m->br->cursor].dir))
+        flow_work(m->br, !m->economy);
+    return np != media_np_ok || pv != media_pv_ok || words != media_pv_loaded;
 }
 
 void ui_startup(const app_model_t *m)
@@ -1765,7 +1869,8 @@ static app_action_t touch_play(const app_model_t *m, uint32_t down, uint32_t hel
     if (up & KEY_TOUCH)
         pressed = 0;
     if ((down & KEY_TOUCH) && px < 28 && py < 40) return act(ACT_FAVORITE, 0);
-    if ((down & KEY_TOUCH) && px >= 196 && py < 40) return act(ACT_MENU, 1);
+    if ((down & KEY_TOUCH) && px >= 199 && py < 40) return act(ACT_MENU, 1);
+    if ((down & KEY_TOUCH) && px >= 177 && py < 40 && np->valid) return act(ACT_STUDIO, STUDIO_STICKY);
     if ((down & KEY_TOUCH) && in(px, py, 86, 56, 84, 19) && np->valid) return act(ACT_LOOP, 0);
     if ((down & KEY_TOUCH) && in(px, py, 0, 38, 256, 18) && np->len_ms)
         seek_drag = true;
@@ -2079,10 +2184,12 @@ app_action_t ui_touch(const app_model_t *m, uint32_t down, uint32_t held, uint32
     {
         if (!(down & KEY_TOUCH)) return act(ACT_NONE, 0);
 #ifdef MUSIC_WIFI
-        if (py < 29 && px >= 108 && px < 192) return act(ACT_WIFI,0);
+        if (py < 29 && px >= 116 && px < 192) return act(ACT_WIFI,0);
 #endif
+        // The name of the menu turns its page, like the edge of the D-pad.
+        if (py < 29 && px < 192 && m->menu_count > 8) return act(ACT_MENU_MOVE, m->menu_cursor < 8 ? 8 : -8);
         if (py < 29) return act(ACT_MENU, 0);
-        int item = ((py - 29) / 40) * 2 + (px >= 128);
+        int item = ((py - 29) / 40) * 2 + (px >= 128) + m->menu_cursor / 8 * 8;
         return item < m->menu_count ? act(ACT_MENU_GO, item) : act(ACT_MENU, 0);
     }
     // The stylus keyboard replaces the tab strip and takes every touch.
@@ -2113,3 +2220,5 @@ app_action_t ui_touch(const app_model_t *m, uint32_t down, uint32_t held, uint32
         return touch_settings(m, px, py);
     return act(ACT_NONE, 0);
 }
+
+#include "ui_kit.inc"

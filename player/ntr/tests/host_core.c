@@ -26,6 +26,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "formats.h"
 #include "lang.h"
 #include "library.h"
 #include "settings.h"
@@ -40,6 +41,12 @@ bool decoder_supported(const char *path)
 {
     const char *dot = strrchr(path, '.');
     return dot && (!strcasecmp(dot, ".mp3") || !strcasecmp(dot, ".flac"));
+}
+const decoder_ops_t mp3_ops, flac_ops;
+const music_format_t *format_find(const char *path)
+{
+    static const music_format_t formats[2] = {{.ops = &mp3_ops}, {.ops = &flac_ops}};
+    return decoder_supported(path) ? formats + !strcasecmp(strrchr(path, '.'), ".flac") : NULL;
 }
 
 int skin_palette_count(void) { return 4; }
@@ -601,7 +608,7 @@ static void folders(void)
     ui_row_t row;
     lib_card_ok = true;
     lib_init(pump, progress);
-    CHECK(lib.kind == LIST_FOLDER && lib_total() == 2 && !strcmp(lib.cwd, LIB_ROOT), "list before the first read");
+    CHECK(lib.kind == LIST_FOLDER && lib_total() == 3 && !strcmp(lib.cwd, LIB_ROOT), "list before the first read");
 
     mkdir("fat:/Music", 0777);
     mkdir("fat:/Music/Album", 0777);
@@ -623,8 +630,8 @@ static void folders(void)
 
     nreports = 0;
     CHECK(lib_open_folder(LIB_ROOT, NULL), "root");
-    // Favorites, Settings, then Big, Music, root song.mp3 (hidden: _dsmusic, System Volume Information).
-    CHECK(lib_total() == 5 && lib.virt == 2 && !strcmp(lib.entries[0].name, "Big") && lib.entries[0].dir &&
+    // Favorites, Settings, Drawer, then Big, Music, root song.mp3 (hidden: _dsmusic, System Volume Information).
+    CHECK(lib_total() == 6 && lib.virt == 3 && !strcmp(lib.entries[0].name, "Big") && lib.entries[0].dir &&
           !strcmp(lib.entries[2].name, "root song.mp3") && !lib.truncated, "root rows: %d", lib_total());
     CHECK(nreports >= 2 && reports[0] == 1 && reports[nreports - 1] == 0, "progress: first 1, last 0 (%d)", nreports);
     CHECK(lib_open_folder("fat:/Music/Album", NULL) && lib.count == 2 && lib.virt == 0 &&
@@ -690,13 +697,13 @@ static void folders(void)
     big_fail_count = SIZE_MAX;
     CHECK(lib_open_folder("fat:/Big", NULL) && lib.truncated && lib.count > 0 && lib.count < 400,
           "partial list: %d", lib.count);
-    CHECK(lib_open_folder(LIB_ROOT, NULL) && lib.truncated && lib_total() == 2, "nothing fits: empty, marked");
+    CHECK(lib_open_folder(LIB_ROOT, NULL) && lib.truncated && lib_total() == 3, "nothing fits: empty, marked");
     big_fail_count = 0;
-    CHECK(lib_open_folder(LIB_ROOT, NULL) && !lib.truncated && lib_total() == 5 && valid_during, "memory back");
+    CHECK(lib_open_folder(LIB_ROOT, NULL) && !lib.truncated && lib_total() == 6 && valid_during, "memory back");
 
     // No card: the root shows its virtual rows, other folders fail.
     lib_card_ok = false;
-    CHECK(lib_open_folder(LIB_ROOT, NULL) && lib_total() == 2 && !lib_open_folder("fat:/Music", NULL), "no card");
+    CHECK(lib_open_folder(LIB_ROOT, NULL) && lib_total() == 3 && !lib_open_folder("fat:/Music", NULL), "no card");
     lib_open_settings();
     lib_row(0, &row, buf, "");
     CHECK(lib.kind == LIST_SETTINGS && row.kind == UI_ROW_SETTING && buf[0], "settings rows");
@@ -753,8 +760,8 @@ static void read_errors(void)
     }
     CHECK(open_failing(album, 1, EIO) && lib.count == 0 && lib.truncated, "nothing read: empty, marked");
     CHECK(open_failing(album, 2, ENOMEM) && lib.truncated, "no memory in the driver: marked");
-    CHECK(open_failing(LIB_ROOT, 2, EIO) && lib.truncated && lib.virt == 2 && lib_total() <= 3,
-          "read error in the root: its two fixed rows stay");
+    CHECK(open_failing(LIB_ROOT, 2, EIO) && lib.truncated && lib.virt == 3 && lib_total() <= 4,
+          "read error in the root: its fixed rows stay");
     CHECK(open_failing(album, 0, 0) && lib.count == 2 && !lib.truncated, "next read is complete again");
 
     // A large folder that fails after 1000 entries, with a list on screen:

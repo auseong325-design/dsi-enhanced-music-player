@@ -1,0 +1,9 @@
+#EXTM3U
+#PLAYLIST:겨울 노래
+#DSI-TAPE:kind=CD80,side=A,color=3,date='09. 12
+#EXTINF:207,파란 우산
+../../Music/테이프/파란 우산.mp3
+#EXTINF:204,가을 편지
+../../Music/테이프/가을 편지.mp3
+#EXTINF:176,너의 여름
+../../Music/테이프/너의 여름.mp3

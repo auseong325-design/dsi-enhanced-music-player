@@ -13,8 +13,14 @@ out=build/arm/pipeline
 common=(-std=gnu11 -O2 -fwrapv -fno-strict-aliasing -ffunction-sections -fdata-sections
         -I../arm9/source -I../engine -I../common -Wall -Wextra -Wno-unused-parameter)
 arm=(-mcpu=arm946e-s+nofp -marm -fshort-enums -nostdlib -Wl,-e,_start,-Ttext=0x10000,--gc-sections,-z,noexecstack)
-"$prefix-gcc" "${common[@]}" "${arm[@]}" arm_pipeline.c \
-    "$app"/{music_queue,player,playlist,profile}.c.o "$obj"/engine/*.o \
+# By source name: a build folder can hold objects of files that are gone.
+# Only MP3 and FLAC take part, so the table of formats gets weak references.
+parts=()
+for file in ../engine/*.[cs]; do
+    [[ $file == */formats.twl.c ]] || parts+=("$obj/${file#../}.o")
+done
+"$prefix-gcc" "${common[@]}" "${arm[@]}" -DMUSIC_FORMATS_ALL arm_pipeline.c ../engine/formats.twl.c \
+    "$app"/{browser,music_queue,player,playlist,profile}.c.o "${parts[@]}" \
     "$obj"/codecs/{helix,helix_arm,tjpgd}/*.o ../rust/queue/target/armv5te-none-eabi/release/libmusic_queue.a \
     -Wl,--start-group "$lib/libm.a" "$lib/libc.a" -lgcc -Wl,--end-group \
     -o "$out.elf"

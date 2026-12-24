@@ -16,6 +16,9 @@
 #include "arm_harness.h"
 
 #if defined(__arm__)
+// The PC's sound is off here.
+bool pico_usb_speaker(void) { return false; }
+bool pico_usb_relaxed(void) { return false; }
 time_t time(time_t *dest) { if (dest) *dest=1234; return 1234; }
 int open(const char *path, int flags, ...)
 {
@@ -41,6 +44,7 @@ ssize_t read(int fd,void *buf,size_t n)
 }
 int fatInitLookupCache(int fd,uint32_t cap) { (void)fd; (void)cap; return -1; }
 uint32_t cpuGetTiming(void) { static uint32_t tick; return ++tick; }
+uint32_t presses_now(void) { return 0; }
 #endif
 
 static uint64_t written, played, emitted;

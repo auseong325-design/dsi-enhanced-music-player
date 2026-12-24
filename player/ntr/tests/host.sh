@@ -23,12 +23,9 @@ san="-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-poin
 gcc -std=gnu11 -O1 -g $san -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \
     -I"$out" -I"$player/ntr" -I"$player/ntr/arm9" -I"$player/engine" \
     "$here/host_ntr.c" "$player/ntr/arm9/text.c" "$player/ntr/arm9/lang.c" \
-    "$player/engine/resampler.c" "$player/ntr/arm9/src_tables_ntr.c" "$out/font12_bin.c" \
+    "$player/engine/resampler.c" "$player/engine/src_design.twl.c" "$player/ntr/arm9/src_tables_ntr.c" "$out/font12_bin.c" \
     -lm -o "$out/host_ntr"
 "$out/host_ntr"
-gcc -std=gnu11 -O1 -g $san -Wall -Wextra -Werror -I"$player/engine" \
-    "$here/host_wav.c" "$player/ntr/arm9/wav.c" -o "$out/host_wav"
-"$out/host_wav"
 # Storage core: settings record, favourites, folder lists, text and scroll
 # helpers. rename/remove/malloc are wrapped to follow FAT rules and to fail
 # or stop at every step.

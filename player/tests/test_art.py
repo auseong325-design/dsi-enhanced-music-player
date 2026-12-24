@@ -6,7 +6,7 @@ import struct
 import subprocess
 import zlib
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 os.chdir(Path(__file__).resolve().parent / "build")
 Path("art").mkdir(exist_ok=True)
@@ -89,6 +89,21 @@ def png(w,h,kind,depth,trans,split):
         image += chunk(b"IDAT",compressed[p:p+split])
     return image+chunk(b"IEND",b""), rgba
 
+def scene(w,h):
+    """Something like the cover of a record: a soft sky, hard edges, small type, some grain."""
+    y,x = np.mgrid[0:h,0:w]
+    rng = np.random.default_rng(w+h)
+    a = np.stack([90+100*y/h,60+90*x/w,200-120*y/h],axis=2)+rng.normal(0,6,(h,w,1))
+    image = Image.fromarray(a.clip(0,255).astype(np.uint8))
+    draw = ImageDraw.Draw(image)
+    draw.ellipse([w*.2,h*.25,w*.75,h*.8],fill=(236,196,60),outline=(20,20,30),width=max(1,w//90))
+    draw.polygon([(w*.1,h*.95),(w*.5,h*.4),(w*.95,h*.95)],fill=(24,90,70))
+    for i in range(9):
+        draw.text((w*.05,h*(.03+i*.03)),"THE LONG WAY HOME  1998  STEREO",fill=(250,250,245))
+    return image
+
+scenes = []
+
 def record(name,box,expected=None,offset=0,length=0,ok=1):
     ref = "-" if expected is None else name+".out"
     if expected is not None:
@@ -114,6 +129,21 @@ with open("expect.txt","w") as manifest:
         name = f"photo-{w}-{h}.jpg"
         Image.new("RGB",(w,h),(201,54,39)).save(name,quality=90)
         record(name,96)
+    # Pictures with something in them, in every kind of sampling and at every size of
+    # the blocks: compared with a full decode and the same mean over the pixels.
+    # A quarter of the size (box * 4 <= longest side < box * 8) is read a quicker way.
+    for w,h,box,how in [(500,500,96,{"subsampling":2}),(500,500,96,{"subsampling":0}),(500,333,96,{"subsampling":1}),
+                        (600,600,128,{"subsampling":2,"restart_marker_blocks":7}),(499,731,96,{"subsampling":2,"restart_marker_rows":1}),
+                        (640,480,96,{"mode":"L"}),(1000,1000,96,{"subsampling":2}),(300,300,96,{"subsampling":2}),
+                        (150,120,96,{"subsampling":0}),(1400,1400,96,{"subsampling":2})]:
+        how = dict(how)
+        seen = scene(w,h).convert(how.pop("mode","RGB"))
+        name = f"scene-{len(scenes)}.jpg"
+        seen.save(name,quality=90,**how)
+        colors = np.asarray(Image.open(name).convert("RGBA")).astype(np.uint32)
+        Path(name+".out").write_bytes(render(w,h,box,colors))
+        print(name,0,0,box,1,"~"+name+".out",file=manifest)
+        scenes.append(name)
     Image.new("RGB",(31,29)).save("progressive.jpg",progressive=True)
     record("progressive.jpg",64,ok=0)
     img, colors = png(95,97,6,8,False,127)

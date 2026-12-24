@@ -39,6 +39,11 @@ def mpeg2(profile, bframes):
             "-b:v", "600k"]
 
 
+def mpeg4(bframes, flags, tag):
+    return ["-c:v", "mpeg4", "-pix_fmt", "yuv420p", "-g", "12",
+            "-bf", str(bframes), "-flags", flags, "-q:v", "4", "-vtag", tag]
+
+
 MPEG1 = ["-c:v", "mpeg1video", "-pix_fmt", "yuv420p", "-g", "12", "-bf", "0",
          "-b:v", "500k"]
 
@@ -79,6 +84,16 @@ CLIPS = [
      ["-c:v", "mpeg4", "-pix_fmt", "yuv420p", "-g", "12", "-bf", "0",
       "-q:v", "5", "-vtag", "XVID"] + MP3,
      ["-f", "avi"], ("mpeg4", None, "mp3")),
+    ("asp_mp3.avi", (160, 120), 25, True, mpeg4(2, "+mv4+qpel", "DX50") + MP3,
+     ["-f", "avi"], ("mpeg4", "Advanced", "mp3")),
+    ("mp4v_aac.mp4", (160, 120), 25, True, mpeg4(2, "+mv4", "mp4v") + AAC,
+     ["-f", "mp4"], ("mpeg4", "Advanced", "aac")),
+    ("div3_mp3.avi", (160, 120), 25, True,
+     ["-c:v", "msmpeg4", "-pix_fmt", "yuv420p", "-g", "12", "-q:v", "4"] + MP3,
+     ["-f", "avi"], ("msmpeg4v3", None, "mp3")),
+    ("h263_aac.3gp", (176, 144), 15, True,
+     ["-c:v", "h263", "-pix_fmt", "yuv420p", "-g", "15", "-q:v", "5"] + AAC,
+     ["-f", "3gp"], ("h263", None, "aac")),
     ("avc_ac3.mp4", (160, 120), 12, True,
      H264_BASE + ["-c:a", "ac3", "-b:a", "64k"],
      ["-f", "mp4"], ("h264", "Baseline", "ac3")),

@@ -7,7 +7,7 @@ namespace DsiMusic.Wifi;
 
 internal sealed class LinkForm : Form
 {
-    private const string Caption = "DSi Music Wi-Fi";
+    private const string Caption = "DSi Fliptune Wi-Fi";
     private const string HotspotSettings = "ms-settings:network-mobilehotspot";
 
     private sealed record Choice(string Key, string Label)
@@ -24,6 +24,7 @@ internal sealed class LinkForm : Form
         new("books", "책 · books"),
         new("documents", "문서 · documents"),
         new("inbox", "받은 파일 · inbox"),
+        new(TransferPaths.Drawer, "서랍 · Drawer"),
     ];
 
     private readonly IDeviceLink _link;
@@ -778,7 +779,7 @@ internal sealed class LinkForm : Form
         var address = (_adapters.SelectedItem as Adapter)?.Address.ToString();
         Set(_listenState,
             v.Connected ? $"DSi와 연결되었습니다 ({Fallback(v.Peer, "주소 알 수 없음")}). 보내기·받기 탭과 위쪽 재생 버튼을 쓸 수 있습니다."
-            : v.Listening ? $"DSi를 기다리는 중입니다{(address is null ? "" : $" · PC 주소 {address}")}. DSi Music Wi-Fi판에서 X → Y → A를 누르세요."
+            : v.Listening ? $"DSi를 기다리는 중입니다{(address is null ? "" : $" · PC 주소 {address}")}. DSi Fliptune에서 X → Y → A를 누르세요."
             : "서버가 꺼져 있습니다. DSi와 같은 공유기·핫스팟에 연결된 주소를 고른 뒤 ‘대기 시작’을 누르세요.");
         Set(_pairState, v.Paired ? "이 PC 등록됨" : "등록 전");
         _pairState.ForeColor = v.Paired ? (_contrast ? SystemColors.Highlight : Color.FromArgb(20, 130, 70)) : SystemColors.GrayText;
@@ -895,7 +896,7 @@ internal sealed class LinkForm : Form
             .Any(i => i.Tag is not RemoteEntry { Directory:false });
         _receive.Enabled = file;
         bool music = file && v?.Busy == false && _remote.SelectedItems.Cast<ListViewItem>()
-            .All(i => TransferPaths.Audio(((RemoteEntry)i.Tag!).Name));
+            .All(i => TransferPaths.Playable(((RemoteEntry)i.Tag!).Name));
         _playOnDsi.Enabled = music && n==1;
         _enqueue.Enabled = music;
         Set(_receive, n > 1 ? $"선택 받기 ({n})" : "선택 받기");
@@ -1009,7 +1010,7 @@ internal sealed class LinkForm : Form
         {
             Title = "DSi로 보낼 파일 고르기",
             Multiselect = true,
-            Filter = "지원 파일|*.mp3;*.flac;*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.mp4;*.avi;*.txt;*.epub;*.pdf|음악 (MP3, FLAC)|*.mp3;*.flac|모든 파일|*.*",
+            Filter = "지원 파일|*.mp3;*.flac;*.wav;*.ogg;*.opus;*.m4a;*.aac;*.wma;*.wv;*.ape;*.mid;*.mod;*.xm;*.s3m;*.it;*.nsf;*.vgm;*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.mp4;*.avi;*.txt;*.epub;*.pdf|음악 (MP3, FLAC 등)|*.mp3;*.flac;*.wav;*.ogg;*.opus;*.m4a;*.aac;*.wma;*.wv;*.ape;*.mid;*.mod;*.xm;*.s3m;*.it;*.nsf;*.vgm|모든 파일|*.*",
         };
         if (dialog.ShowDialog(this) == DialogResult.OK) AddToQueue(dialog.FileNames);
     }

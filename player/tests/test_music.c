@@ -221,9 +221,9 @@ int main(int argc, char **argv)
     settings.pos_ms = 43210;
     settings.point = (mp3_point_t){.sample=0x123451234ULL, .guard=0xffffffff, .ordinal=123,
                                   .offset=4234128, .estimated=1};
-    assert(settings.prefs.effects == FX_IDLE && !settings.prefs.english);
+    assert(settings.prefs.effects == FX_IDLE && !settings.prefs.english && settings.prefs.start_sound);
     settings.prefs = (preferences_t){.english=1, .effects=FX_NORMAL, .saver=SAVER_CLOCK,
-                                       .still=1, .lid_lock=1, .binding={[BIND_HOLD_R]=FN_OFF}};
+                                       .still=1, .lid_lock=1, .usb=USB_PREF_PLAIN, .usb_sound=0x31, .binding={[BIND_HOLD_R]=FN_OFF}};
     settings.eq_on = 1;
     settings.replaygain = 2;
     settings.eq_custom[4] = -3;
@@ -234,6 +234,7 @@ int main(int argc, char **argv)
     assert(settings.replaygain == 2);
     assert(settings.prefs.english && settings.prefs.still && settings.prefs.lid_lock &&
            settings.prefs.effects == FX_NORMAL && settings.prefs.saver == SAVER_CLOCK);
+    assert(settings.prefs.usb == USB_PREF_PLAIN && settings.prefs.usb_sound == 0x31 && !settings.prefs.start_sound);
     assert(binding_action(&settings.prefs, BIND_HOLD_R) == FN_OFF);
     for (int i = SAVER_OFF; i < SAVER_COUNT; ++i) {
         settings.prefs.saver = i;
@@ -244,6 +245,9 @@ int main(int argc, char **argv)
     settings.prefs.saver = SAVER_COUNT;
     assert(!config_save(&settings));
     settings.prefs.saver = SAVER_CLOCK;
+    settings.prefs.start_sound = 2;
+    assert(!config_save(&settings));
+    settings.prefs.start_sound = 1;
     settings.prefs.binding[BIND_A] = FN_COUNT;
     assert(!config_save(&settings));
     settings.prefs.binding[BIND_A] = FN_DEFAULT;
@@ -278,7 +282,8 @@ int main(int argc, char **argv)
     assert(config_load(&settings) && settings.vol_db == -17 && settings.headroom_step == 1 &&
            settings.list_big == 0 && settings.pos_ms == 1009 && !strcmp(settings.path, "sd:/음악/노래.flac"));
     assert(!settings.prefs.english && settings.prefs.effects == FX_IDLE &&
-           settings.prefs.saver == SAVER_OFF && !settings.prefs.lid_lock && !settings.prefs.still);
+           settings.prefs.saver == SAVER_OFF && !settings.prefs.lid_lock && !settings.prefs.still &&
+           settings.prefs.start_sound);
     strcpy(settings.path, "sd:/\nvolume=0");
     assert(!config_save(&settings));
     puts("Standalone themes, aligned readcheck and settings recovery PASS");

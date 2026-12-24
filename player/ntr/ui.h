@@ -120,6 +120,7 @@ typedef enum {
     UI_ROW_SETTING,         // one option line ("Lid closed: keep playing")
     UI_ROW_INFO,            // read-only line (diagnostics, empty folder)
     UI_ROW_WAV, UI_ROW_LIST, UI_ROW_TEXT, UI_ROW_PHOTO, UI_ROW_RETRO, UI_ROW_FILM,
+    UI_ROW_DRAWER,          // virtual folder at the top of the root
 } ui_row_kind_t;
 
 // ui_row_t.flags
@@ -267,6 +268,10 @@ int skin_palette_count(void);
 // x..x+max_w and to the buffer. Text that does not fit ends with "..".
 // Transparent background. Returns the width drawn.
 int ui_text_draw(uint16_t *fb, int x, int y, int max_w, const char *s, uint16_t color);
+// The bar at the top of the lyrics page, for pages of their own.
+void skin_status(uint16_t *fb, const ui_snapshot_t *s);
+// The part of the screen that text may touch, 0, 0, 256, 192 at the start.
+void ui_text_clip(int x0, int y0, int x1, int y1);
 // Width of the whole string in pixels.
 int ui_text_width(const char *s);
 // Bytes of the longest prefix that fits in w pixels.

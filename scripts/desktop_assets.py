@@ -125,23 +125,6 @@ def sleeve(pack):
     raise ValueError("missing opaque art_note sprite")
 
 
-def icon(pack):
-    # Use the actual 96 px Crystal record sleeve as a Windows icon.
-    for entry in range(struct.unpack_from("<I", pack, 4)[0]):
-        name, _, _, w, h, alpha, pos = struct.unpack_from("<24sHHHHB3xI", pack, 8+40*entry)
-        if name.rstrip(b"\0") != b"art_note":
-            continue
-        assert w == h == 96 and not alpha
-        bits = bytearray()
-        for y in reversed(range(h)):
-            for color in struct.unpack_from("<96H", pack, pos+2*w*y):
-                bits.extend(((color >> 10 & 31)*255//31, (color >> 5 & 31)*255//31, (color & 31)*255//31, 255))
-        dib = struct.pack("<IIIHHIIIIII", 40, w, h*2, 1, 32, 0, len(bits), 0, 0, 0, 0)
-        dib += bits + bytes(w*h//8)
-        return struct.pack("<HHHBBBBHHII", 0, 1, 1, w, h, 0, 0, 1, 32, len(dib), 22) + dib
-    raise ValueError("missing Crystal cover")
-
-
 def generate(out, music):
     names = (ROOT / "player/tools/themes.txt").read_text("ascii").splitlines()
     profiles = chimes.bank()
@@ -163,10 +146,7 @@ def generate(out, music):
                 add(name+"."+suffix, data)
                 if suffix == "pak":
                     transport(name, add)
-                    cover = sleeve(data)
-                    add(name+".sleeve", cover)
-                    if name == "crystal":
-                        (out/"cover.ico").write_bytes(icon(cover))
+                    add(name+".sleeve", sleeve(data))
             for event, raw in profiles[name].items():
                 pcm = chimes.decode(raw)
                 buffer = BytesIO()

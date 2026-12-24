@@ -103,6 +103,7 @@ internal sealed partial class StudioForm
     {
         base.OnMouseDown(e);
         if (e.Button != MouseButtons.Left) return;
+        if (slipBox.Focused) ActiveControl = null;
         Focus();
         if (PodLayout && StartPod(e.Location)) return;
         focus = null;
@@ -175,6 +176,7 @@ internal sealed partial class StudioForm
         else if (key != null && key.StartsWith("volume")) AdjustVolume(Math.Sign(e.Delta));
         else if (key != null && key.StartsWith("seek")) Try(() => TransportKey(e.Delta > 0 ? Transport.Ahead10 : Transport.Back10));
         else if (Rect(deck).Contains(e.Location)) AdjustVolume(Math.Sign(e.Delta));
+        else if (noteLarge && page == Sheet.Drawer) StepNote(-Math.Sign(e.Delta));
         else if (!mini && page == Sheet.Themes) Cycle(-Math.Sign(e.Delta));
     }
     private void Cycle(int amount)
@@ -184,6 +186,8 @@ internal sealed partial class StudioForm
     }
     protected override bool ProcessCmdKey(ref Message msg, Keys key)
     {
+        if (SlipKey(key) is { } typed) return typed || base.ProcessCmdKey(ref msg, key);
+        if (page == Sheet.Drawer && !mini && NoteKey(key) is { } used) return used || base.ProcessCmdKey(ref msg, key);
         if(key==(Keys.Control|Keys.Y)) { ToggleWords(); return true; }
         if(key==(Keys.Control|Keys.Shift|Keys.Y)) { ToggleDesktop(); return true; }
         if (key == (Keys.Control | Keys.M)) { Mini(); return true; }
@@ -203,7 +207,7 @@ internal sealed partial class StudioForm
             Try(() => TransportKey(key == Keys.MediaNextTrack ? Transport.Next : Transport.Previous));
             return true;
         }
-        if (key is >= Keys.F1 and <= Keys.F6) { Go((Sheet)(key - Keys.F1)); return true; }
+        if (key is >= Keys.F1 and <= Keys.F7) { Go((Sheet)(key - Keys.F1)); return true; }
         if (key == Keys.Escape)
         {
             if (mini) Mini();
@@ -216,18 +220,22 @@ internal sealed partial class StudioForm
         {
             int delta = key == Keys.Tab ? 1 : -1;
             int index = hits.FindIndex(h => h.Key == focus);
-            if (fileList.Focused)
+            // The list, then the songs or words of a note, then the keys again.
+            Control[] windows = [.. new Control[] { fileList, songList, noteBox, slipBox }.Where(w => w.Visible)];
+            int inside = Array.FindIndex(windows, w => w.Focused);
+            if (inside >= 0)
             {
+                if (inside + delta >= 0 && inside + delta < windows.Length) { windows[inside + delta].Focus(); return true; }
                 Focus();
                 index = delta > 0 ? -1 : 0;
             }
-            else if (fileList.Visible && (index + delta == hits.Count || (index <= 0 && delta < 0)))
-            { focus = null; fileList.Focus(); Invalidate(); return true; }
+            else if (windows.Length > 0 && (index + delta == hits.Count || (index <= 0 && delta < 0)))
+            { focus = null; windows[delta > 0 ? 0 : ^1].Focus(); Invalidate(); return true; }
             focus = hits[(index + delta + hits.Count) % hits.Count].Key;
             Invalidate();
             return true;
         }
-        if (!fileList.Focused)
+        if (!fileList.Focused && !songList.Focused)
         {
             if (key is Keys.Enter or Keys.Space && At(focus) is { } button) { Run(button); return true; }
             if (!mini && page == Sheet.Themes)
@@ -251,7 +259,7 @@ internal sealed partial class StudioForm
     {
         const int wmHitTest = 0x84, client = 1, caption = 2;
         base.WndProc(ref m);
-        if (m.Msg == 0x219 && prefs != null) DevicesChanged();   // WM_DEVICECHANGE
+        if (m.Msg == 0x219 && prefs != null) { DevicesChanged(); DrawerDevices(); }   // WM_DEVICECHANGE
         if (m.Msg != wmHitTest || m.Result != client || prefs == null) return;
         var p = PointToClient(new Point(unchecked((short)m.LParam.ToInt64()), unchecked((short)(m.LParam.ToInt64() >> 16))));
         if (!mini && WindowState == FormWindowState.Normal)
@@ -271,10 +279,11 @@ internal sealed partial class StudioForm
     protected override AccessibleObject CreateAccessibilityInstance() => new DeskAccess(this);
     private sealed class DeskAccess(StudioForm form) : ControlAccessibleObject(form)
     {
-        public override int GetChildCount() => form.hits.Count + (form.fileList.Visible ? 1 : 0);
+        public override int GetChildCount() => form.hits.Count + Windows.Length;
+        private Control[] Windows => [.. new Control[] { form.fileList, form.songList, form.noteBox, form.slipBox }.Where(w => w.Visible)];
         public override AccessibleObject? GetChild(int index) => index < 0 ? null :
             index < form.hits.Count ? new ButtonAccess(form, form.hits[index]) :
-            index == form.hits.Count && form.fileList.Visible ? form.fileList.AccessibilityObject : null;
+            Windows.ElementAtOrDefault(index - form.hits.Count)?.AccessibilityObject;
         public override AccessibleObject? HitTest(int x, int y) => form.At(form.PointToClient(new(x, y))) is { } h ?
             new ButtonAccess(form, h) : base.HitTest(x, y);
     }

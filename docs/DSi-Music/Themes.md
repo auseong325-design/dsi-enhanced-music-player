@@ -2,7 +2,7 @@
 
 [홈](../../README.md) · [조작법](Guide.md) · [설계도](../../BUILD.md#구성--components) · [검증](../../BUILD.md)
 
-[오프라인 테마 갤러리](https://github.com/auseong325-design/dsi-enhanced-music-player/releases/download/v0.54.0-alpha.10/Theme-Gallery.html)를 브라우저에서 열면 테마별 화면 여섯 가지, 움직임과 조작음, Windows 화면을 비교할 수 있다.
+[오프라인 테마 갤러리](https://github.com/auseong325-design/fliptune/releases/download/v1.0.0/Theme-Gallery.html)를 브라우저에서 열면 테마별 화면 여섯 가지, 움직임과 조작음, Windows 화면을 비교할 수 있다.
 
 재생 중 **START → X → A**를 누르면 첫 줄의 테마 선택창이 열린다. 방향키로 고른 뒤 A로 적용하거나 그림을 터치한다. B 또는 X는 취소다. 화면 탭의 테마 줄에서 좌우를 누르면 하나씩 바로 바꿀 수 있다.
 
@@ -52,7 +52,7 @@ Windows의 **F6 → 흐림**은 테마 22종 공통 설정이다. 켜면 본체 
 
 **SilverMix 7**은 Windows에서 F6으로 테마를 고른 뒤 F1을 누릅니다. 표지나 아래 막대로 앨범을 고르고 가운데 표지를 눌러 재생합니다. Ctrl+L로 보기 방식을 전환합니다.
 
-PC 화면은 [2006년 SilverMix 가이드의 Cover Flow](https://www.maccast.com/download/mc_itunes_guide.pdf#page=14)를 참고했다. 두 테마 모두 [직접 그린 그림](../../player/tools/pocket/west.py)과 DSi Music의 재생 기능을 쓴다.
+PC 화면은 [2006년 SilverMix 가이드의 Cover Flow](https://www.maccast.com/download/mc_itunes_guide.pdf#page=14)를 참고했다. 두 테마 모두 [직접 그린 그림](../../player/tools/pocket/west.py)과 DSi Fliptune의 재생 기능을 쓴다.
 
 | Amp 98 · `classicamp` | Luna XP · `luna` | Diner 45 · `diner` |
 |---|---|---|

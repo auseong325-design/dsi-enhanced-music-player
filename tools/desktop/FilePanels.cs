@@ -203,7 +203,7 @@ internal sealed partial class StudioForm
         }
         else if (page == Sheet.Receive)
         {
-            bool musicChosen = selected.Any(i => i.Entry is { Directory: false } && TransferPaths.Audio(i.Path));
+            bool musicChosen = selected.Any(i => i.Entry is { Directory: false } && TransferPaths.Playable(i.Path));
             bool folder = selected.Length == 1 && selected[0].Entry is { Directory: true };
             c.Key("receive", folder ? T("폴더 열기", "Open folder") : T("선택 받기", "Download"), Btn(0),
                 () => { if (folder) OpenSelected(); else Receive(); }, true,

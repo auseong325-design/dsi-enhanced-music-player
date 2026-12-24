@@ -139,6 +139,12 @@ int ui_text_fit(const char *s, int w)
     return (int)(p - s);
 }
 
+static int clip_y0, clip_y1 = UI_H, clip_x0, clip_x1 = UI_W;
+void ui_text_clip(int x0, int y0, int x1, int y1)
+{
+    clip_x0 = x0; clip_y0 = y0; clip_x1 = x1; clip_y1 = y1;
+}
+
 static void draw_glyph(uint16_t *fb, int g, int x, int y, int minx, int maxx, uint16_t color)
 {
     if (g < 0)
@@ -147,7 +153,7 @@ static void draw_glyph(uint16_t *fb, int g, int x, int y, int minx, int maxx, ui
     for (uint32_t r = 0; r < font.height; r++)
     {
         int yy = y + (int)r;
-        if (yy < 0 || yy >= UI_H)
+        if (yy < clip_y0 || yy >= clip_y1)
             continue;
         uint16_t bits = rd16(b + 2 * r);
         if (!bits)
@@ -166,8 +172,8 @@ int ui_text_draw(uint16_t *fb, int x, int y, int max_w, const char *s, uint16_t 
 {
     if (!fb || !s || max_w <= 0 || !font_ready())
         return 0;
-    int minx = x < 0 ? 0 : x;
-    int maxx = x + max_w > UI_W ? UI_W : x + max_w;
+    int minx = x < clip_x0 ? clip_x0 : x;
+    int maxx = x + max_w > clip_x1 ? clip_x1 : x + max_w;
     bool clipped = s[ui_text_fit(s, max_w)] != 0;
     int dot = glyph('.');
     int ell = clipped ? 2 * advance(dot) : 0;

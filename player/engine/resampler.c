@@ -24,9 +24,8 @@
 #include "engine_platform.h"
 #include "resampler.h"
 
-#define FAST_COEF_BYTES 12288   // Must match TABLE_BYTES in gen_src_tables.py
-
 static int32_t fast_coef[FAST_COEF_BYTES / 4] ENGINE_FAST_DATA;
+static const int32_t *active_coef;
 
 // State for one src_run_arm() call; the field offsets are used by
 // src_dot16_arm.s.
@@ -176,7 +175,7 @@ const src_table_t *resampler_find(int rate)
         if (src_tables[i].rate == rate)
             return &src_tables[i];
     }
-    return NULL;
+    return resampler_design(rate, active_coef);
 }
 
 bool resampler_init(resampler_t *rs, int rate, int channels, int bits, int32_t headroom_q15)
@@ -197,6 +196,7 @@ bool resampler_init(resampler_t *rs, int rate, int channels, int bits, int32_t h
     {
         rs->coef = t->coef;
     }
+    active_coef = t->coef;
     rs->taps = t->taps;
     rs->L = t->L;
     rs->M = t->M;
@@ -256,6 +256,18 @@ int resampler_input_space(const resampler_t *rs)
     return SRC_BLOCK + SRC_MAX_TAPS - (rs->fill - rs->pos);
 }
 
+// To 16 bits in the high half, rounded. Exact when the source has no more.
+static inline uint32_t round16(int32_t v)
+{
+#if defined(__arm__) && defined(__ARM_FEATURE_DSP) && !defined(__thumb__)
+    int32_t r;
+    __asm__("qadd %0, %1, %2" : "=r"(r) : "r"(v), "r"(0x8000));
+    return r;
+#else
+    return v > INT32_MAX - 0x8000 ? INT32_MAX : v + 0x8000;
+#endif
+}
+
 void resampler_push(resampler_t *rs, const int32_t *in, int count)
 {
     if (rs->fill + count > SRC_BLOCK + SRC_MAX_TAPS)
@@ -263,17 +275,19 @@ void resampler_push(resampler_t *rs, const int32_t *in, int count)
 
     if (rs->s16)
     {
-        // Q31 -> s16 is exact here: the source has no bits below bit 16.
         uint32_t *x = &rs->u.x16[rs->fill];
         if (rs->channels == 2)
         {
             for (int i = 0; i < count; i++)
-                x[i] = ((uint32_t)in[2 * i] >> 16) | ((uint32_t)in[2 * i + 1] & 0xFFFF0000u);
+                x[i] = round16(in[2 * i]) >> 16 | (round16(in[2 * i + 1]) & 0xFFFF0000u);
         }
         else
         {
             for (int i = 0; i < count; i++)
-                x[i] = ((uint32_t)in[i] >> 16) | ((uint32_t)in[i] & 0xFFFF0000u);
+            {
+                uint32_t v = round16(in[i]);
+                x[i] = v >> 16 | (v & 0xFFFF0000u);
+            }
         }
     }
     else

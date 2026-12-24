@@ -10,7 +10,7 @@ B=build
 M=$B/media
 mkdir -p $B/arm
 
-SRC="arm_selftest.c ../engine/resampler.c ../engine/src_tables.c ../engine/drflac_impl.c ../engine/eq.c ../engine/eq_tables.c"
+SRC="arm_selftest.c ../engine/resampler.c ../engine/src_design.twl.c ../engine/halve.twl.c ../engine/src_tables.c ../engine/drflac_impl.c ../engine/eq.c ../engine/eq_tables.c"
 HELIX=$(ls ../codecs/helix/*.c)
 INC="-I../engine -I../codecs/helix -I../codecs/drflac -I../common"
 COMMON="-O2 -std=gnu11 -fwrapv -fno-strict-aliasing -Wno-unused-parameter"

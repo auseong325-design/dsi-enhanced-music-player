@@ -8,7 +8,8 @@ typedef struct {
     picture_t pic;
     unsigned zoom, rotation, x, y, w, h;
     bool dual, paused;
-    uint32_t revision;
+    uint32_t revision;          // The view: place, size, turn, what the buttons say
+    uint32_t frame;             // The picture of an animation that is shown
 } gallery_t;
 
 void gallery_layout(gallery_t *g, bool reset);

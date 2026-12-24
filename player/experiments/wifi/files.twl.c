@@ -1,6 +1,9 @@
-// The peer can only read below six media roots. Uploads create a new file
-// directly under one of those roots. No remote delete, replace or execute.
+// The peer can only read below six media roots and the drawer, and what was
+// heard in each month. Uploads create a new file directly under one of those
+// roots, or in one of the folders of the drawer. Only match.twl.c replaces or
+// removes a file, into a trash folder. No remote execute.
 #include "link.h"
+#include "formats.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -10,7 +13,7 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 
-static const char *const roots[] = { "music", "photo", "video", "books", "documents", "inbox" };
+static const char *const roots[] = { "music", "photo", "video", "books", "documents", "inbox", "drawer" };
 
 static bool media_root(const char *s, size_t n)
 {
@@ -65,10 +68,46 @@ bool link_name(const char *name)
     return valid_segment(name,strlen(name));
 }
 
-static bool approved(const char *s, size_t n, bool listing, bool writing)
+static bool is(const char *s, size_t n, const char *name)
 {
+    return n==strlen(name) && !strncasecmp(s,name,n);
+}
+
+// Drawer/YYYY-MM/name, the same in the folders beside the months, and the two
+// lists of the desk. The bin and the names of an unfinished save stay closed.
+static bool drawer_file(const char *s, size_t n)
+{
+    if (n>6 && (is(s+n-6,6,".dsnew") || is(s+n-6,6,".dsold"))) return false;
+    const char *slash=memchr(s,'/',n);
+    if (!slash) return is(s,n,"Todo.txt") || is(s,n,"Days.txt");
+    size_t folder=(size_t)(slash-s);
+    if (memchr(slash+1,'/',n-folder-1)) return false;
+    if (is(s,folder,"undated") || is(s,folder,"Stickers") || is(s,folder,"Mixtapes") || is(s,folder,"GIF")) return true;
+    if (folder!=7 || s[4]!='-') return false;
+    for (int i=0;i<7;i++)
+        if (i!=4 && (s[i]<'0' || s[i]>'9')) return false;
+    return true;
+}
+
+// "_dsimusic/heard" and the months in it, also the copies of an unfinished save
+static bool heard_file(const char *s, size_t n, bool listing)
+{
+    static const char folder[]="_dsimusic/heard";
+    const size_t f=sizeof(folder)-1;
+    if (n<f || memcmp(s,folder,f)) return false;
+    if (n==f) return listing;
+    if (listing || (n!=f+12 && n!=f+16) || s[f]!='/' || memcmp(s+f+8,".dat",4)) return false;
+    for (size_t i=0;i<7;i++)
+        if (i==4 ? s[f+1+i]!='-' : s[f+1+i]<'0' || s[f+1+i]>'9') return false;
+    return n==f+12 || !memcmp(s+f+12,".tmp",4) || !memcmp(s+f+12,".bak",4);
+}
+
+bool link_allowed(const char *s, size_t n, enum link_access access)
+{
+    const bool listing=access==LINK_LISTED;
     if (!n) return listing;
     if (n>LINK_PATH) return false;
+    if (access<=LINK_READABLE && heard_file(s,n,listing)) return true;
     size_t start=0;
     unsigned count=0;
     for (size_t i=0;i<=n;i++)
@@ -79,7 +118,12 @@ static bool approved(const char *s, size_t n, bool listing, bool writing)
         count++;
         start=i+1;
     }
-    return listing || (writing ? count==2 : count>=2);
+    if (listing || count<2) return listing;
+    if (access==LINK_READABLE) return true;
+    // The list of a month is only changed entry by entry, with LINK_NOTE.
+    if (n>7 && is(s,7,"drawer/")) return drawer_file(s+7,n-7) && (access!=LINK_MATCHED || n<10 || !is(s+n-10,10,"/month.ini"));
+    // Folders of folders only for a list that is kept the same.
+    return access==LINK_MATCHED ? count<=8 : count==2;
 }
 
 // FAT has no symbolic links or pipes. On the POSIX test backend never
@@ -106,10 +150,41 @@ static bool regular_parents(const char *path)
 }
 #endif
 
-static bool exists(const char *path)
+bool link_exists(const char *path)
 {
     struct stat st;
     return !file_status(path,&st) || errno!=ENOENT;
+}
+
+bool link_file(const char *path, uint32_t *size, uint32_t *time)
+{
+    struct stat st;
+    if (!regular_parents(path) || file_status(path,&st) || !S_ISREG(st.st_mode) ||
+        st.st_size<0 || st.st_size>INT32_MAX) return false;
+    if (size) *size=(uint32_t)st.st_size;
+    if (time) *time=(uint32_t)st.st_mtime;
+    return true;
+}
+
+bool link_room(const link_client *c, uint32_t bytes)
+{
+    struct statvfs v;
+    if (statvfs(c->root,&v)) return true;
+    uint64_t unit=v.f_frsize?v.f_frsize:v.f_bsize;
+    return !unit || unit*v.f_bfree>=(uint64_t)bytes+65536u;
+}
+
+bool link_folders(const link_client *c, char *path)
+{
+    for (char *slash=strchr(path+strlen(c->root),'/');slash;slash=strchr(slash+1,'/'))
+    {
+        struct stat st;
+        *slash=0;
+        bool ok=!mkdir(path,0777) || (!file_status(path,&st) && S_ISDIR(st.st_mode));
+        *slash='/';
+        if (!ok) return false;
+    }
+    return true;
 }
 
 static void close_dir(link_client *c)
@@ -125,18 +200,19 @@ void link_clear(link_client *c, enum link_result reason)
     {
         close(c->fd);
         c->fd=-1;
-        if (c->writing) unlink(c->temp);
+        // What arrived so far stays for the next try, unless it is wrong.
+        if (c->writing && (!c->keep || reason==LINK_MISMATCH)) unlink(c->temp);
         mbedtls_sha256_free(&c->sha);
         c->transfer(c,false,reason);
     }
-    c->cancel=c->writing=false;
+    c->cancel=c->writing=c->keep=false;
 }
 
 static enum link_result listing(link_client *c, size_t *out)
 {
     if (!c->dir) return LINK_INVALID;
-    size_t used=0, prefix=strlen(c->listing), relative=prefix-strlen(c->root);
-    for (int scanned=0;scanned<160 && used+7+LINK_NAME<=LINK_CHUNK;scanned++)
+    size_t used=0, prefix=strlen(c->listing), relative=prefix-strlen(c->root), fixed=c->timed?11:7;
+    for (int scanned=0;scanned<160 && used+fixed+LINK_NAME<=LINK_CHUNK;scanned++)
     {
         // A card with many entries may need a separate FAT read per stat.
         // Let the main stack refill audio and handle B between small groups.
@@ -165,10 +241,11 @@ static enum link_result listing(link_client *c, size_t *out)
         uint8_t *p=c->data+used;
         p[0]=dir;
         link_put32(p+1,dir?0:(uint32_t)st.st_size);
-        p[5]=(uint8_t)len;
-        p[6]=0;
-        memcpy(p+7,name,len);
-        used+=7+len;
+        if (c->timed) link_put32(p+5,(uint32_t)st.st_mtime);
+        p[fixed-2]=(uint8_t)len;
+        p[fixed-1]=0;
+        memcpy(p+fixed,name,len);
+        used+=fixed+len;
     }
     *out=used;
     return LINK_AGAIN;
@@ -178,27 +255,17 @@ static enum link_result begin_file(link_client *c, bool write_file, size_t n)
 {
     if (write_file && n<4) return LINK_INVALID;
     const char *relative=(const char *)c->data+(write_file?4:0);
-    if (!approved(relative,n-(write_file?4:0),false,write_file)) return LINK_REJECTED;
+    if (!link_allowed(relative,n-(write_file?4:0),write_file?LINK_WRITABLE:LINK_READABLE)) return LINK_REJECTED;
     if (snprintf(c->final,sizeof(c->final),"%s%s",c->root,relative)>=(int)sizeof(c->final))
         return LINK_REJECTED;
     if (write_file)
     {
         c->total=link_u32(c->data);
         if (c->total>INT32_MAX) return LINK_REJECTED;
-        struct statvfs v;
-        if (!statvfs(c->root,&v))
-        {
-            uint64_t unit=v.f_frsize?v.f_frsize:v.f_bsize;
-            if (unit && unit*v.f_bfree<(uint64_t)c->total+65536u) return LINK_SPACE;
-        }
-        char *slash=strrchr(c->final,'/');
-        if (!slash) return LINK_REJECTED;
-        *slash=0;
-        struct stat st;
-        bool ok=(!mkdir(c->final,0777) || (!file_status(c->final,&st) && S_ISDIR(st.st_mode)));
-        *slash='/';
-        if (!ok) return LINK_DISK;
-        if (exists(c->final)) return LINK_EXISTS;
+        if (!link_room(c,c->total)) return LINK_SPACE;
+        // The folder, and in the drawer the one around it first.
+        if (!link_folders(c,c->final)) return LINK_DISK;
+        if (link_exists(c->final)) return LINK_EXISTS;
         // Unique, exclusive scratch. An old partial or foreign file is never replaced.
         // libnds honours O_EXCL only with O_TRUNC (FatFs FA_CREATE_NEW): without it
         // a taken slot opened and was written over. Look the name up first as well.
@@ -206,7 +273,7 @@ static enum link_result begin_file(link_client *c, bool write_file, size_t n)
         {
             snprintf(c->temp,sizeof(c->temp),"%s_dsimusic/wifi/rx%02u.part",c->root,i);
             if (!regular_parents(c->temp)) return LINK_DISK;
-            if (exists(c->temp)) continue;
+            if (link_exists(c->temp)) continue;
             c->fd=open(c->temp,O_WRONLY|O_CREAT|O_EXCL|O_TRUNC,0600);
             if (c->fd>=0 || errno!=EEXIST) break;
         }
@@ -230,6 +297,7 @@ static enum link_result begin_file(link_client *c, bool write_file, size_t n)
     c->done=0;
     c->cancel=false;
     c->writing=write_file;
+    c->keep=false;
     mbedtls_sha256_init(&c->sha);
     c->transfer(c,true,LINK_OK);
     return mbedtls_sha256_starts(&c->sha,0) ? LINK_DISK : LINK_OK;
@@ -247,7 +315,7 @@ static enum link_result finish(link_client *c, bool writing)
     {
         struct stat st;
         if (result==LINK_OK && (stat(c->temp,&st) || st.st_size!=(off_t)c->total)) result=LINK_DISK;
-        if (result==LINK_OK && exists(c->final)) result=LINK_EXISTS;
+        if (result==LINK_OK && link_exists(c->final)) result=LINK_EXISTS;
         if (result==LINK_OK && rename(c->temp,c->final)) result=LINK_DISK;
         if (result!=LINK_OK) unlink(c->temp);
         else c->dirty=true;
@@ -258,6 +326,19 @@ static enum link_result finish(link_client *c, bool writing)
     return result;
 }
 
+enum link_result link_list(link_client *c, size_t n, bool timed, size_t *out)
+{
+    if (!link_allowed((const char *)c->data,n,LINK_LISTED)) return LINK_REJECTED;
+    snprintf(c->listing,sizeof(c->listing),"%s%.*s",c->root,(int)n,c->data);
+    struct stat dir;
+    if (!regular_parents(c->listing) || file_status(c->listing,&dir) || !S_ISDIR(dir.st_mode))
+        return LINK_DISK;
+    c->dir=opendir(c->listing);
+    if (!c->dir) return LINK_DISK;
+    c->timed=timed;
+    return listing(c,out);
+}
+
 static enum link_result process(link_client *c, unsigned op, size_t n, size_t *out)
 {
     if (op==LINK_CANCEL && !n) { link_clear(c,LINK_STOP); return LINK_OK; }
@@ -265,6 +346,7 @@ static enum link_result process(link_client *c, unsigned op, size_t n, size_t *o
     {
         if (c->cancel) return LINK_STOP;
         size_t left=c->total-c->done;
+        if (c->keep && (op==LINK_MORE || op==LINK_FINISH || c->done<c->have)) return link_match(c,op,n,out);
         if (c->writing)
         {
             if (op==LINK_FINISH && n==32) return finish(c,true);
@@ -281,6 +363,8 @@ static enum link_result process(link_client *c, unsigned op, size_t n, size_t *o
         }
         if (mbedtls_sha256_update(&c->sha,c->data,n)) return LINK_DISK;
         c->done+=(uint32_t)n;
+        // The size in the folder is all that is left after a cut.
+        if (c->keep && c->done>>20!=(c->done-(uint32_t)n)>>20 && fsync(c->fd)) return LINK_DISK;
         return LINK_OK;
     }
     if (op!=LINK_MORE) close_dir(c);
@@ -310,24 +394,14 @@ static enum link_result process(link_client *c, unsigned op, size_t n, size_t *o
             }
             *out=c->theme(c);
             return *out<=31 ? LINK_OK : LINK_REJECTED;
-        case LINK_LIST:
-            if (!approved((const char *)c->data,n,true,false)) return LINK_REJECTED;
-            snprintf(c->listing,sizeof(c->listing),"%s%.*s",c->root,(int)n,c->data);
-            struct stat dir;
-            if (!regular_parents(c->listing) || file_status(c->listing,&dir) || !S_ISDIR(dir.st_mode))
-                return LINK_DISK;
-            c->dir=opendir(c->listing);
-            if (!c->dir) return LINK_DISK;
-            return listing(c,out);
+        case LINK_LIST: return link_list(c,n,false,out);
         case LINK_MORE: return n ? LINK_INVALID : listing(c,out);
         case LINK_PLAY:
         case LINK_ENQUEUE:
         {
             const char *name=(const char *)c->data;
-            if (!c->track || !approved(name,n,false,false)) return LINK_REJECTED;
-            const char *suffix=strrchr(name,'.');
-            if (!suffix || (strcasecmp(suffix,".mp3") && strcasecmp(suffix,".flac")))
-                return LINK_REJECTED;
+            if (!c->track || !link_allowed(name,n,LINK_READABLE)) return LINK_REJECTED;
+            if (!format_known(name)) return LINK_REJECTED;
             int len=snprintf(c->final,sizeof(c->final),"%s%.*s",c->root,(int)n,name);
             struct stat st;
             if (len<0 || len>=512 || !regular_parents(c->final) ||
@@ -336,7 +410,8 @@ static enum link_result process(link_client *c, unsigned op, size_t n, size_t *o
         }
         case LINK_PUT: return begin_file(c,true,n);
         case LINK_GET: *out=4; return begin_file(c,false,n);
-        default: return LINK_INVALID;
+        case LINK_SONG: return c->song ? c->song(c,n,out) : LINK_INVALID;
+        default: return link_match(c,op,n,out);
     }
 }
 

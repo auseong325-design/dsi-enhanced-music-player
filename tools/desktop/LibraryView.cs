@@ -170,7 +170,7 @@ internal sealed partial class StudioForm
         }
         else c.Sprite("bot_flow",In(rail,2),R(4,60,248,48));
         float x=rail.X+2, w=rail.Width-4;
-        float itemH = Math.Clamp((rail.Height-110)/9, 25, 38);
+        float itemH = Math.Clamp((rail.Height-110)/10, 25, 38);
         float y = rail.Y+3;
         void Group(string text)
         {
@@ -190,7 +190,8 @@ internal sealed partial class StudioForm
             string key="nav."+dest;
             bool on=page==dest || c.Held(key);
             var row=R(x+pitch*(i%2),y+2*itemH*(i/2),pitch,2*itemH);
-            float side=Math.Min(32,row.Height-26);
+            // In a low window the picture gives way to its name.
+            float side=Math.Min(32,row.Height-28);
             if(on || c.Over(key))
                 c.Image(s.Navigation(on),In(row,1),pixel:s.Id=="arcade");
             else
@@ -200,13 +201,25 @@ internal sealed partial class StudioForm
             }
             var ink=on?s.Pressed:c.Over(key)?s.Button:s.Ink;
             float offset=c.Held(key)?1:0;
-            c.Icon(i,row.X+Math.Max(23,(pitch-side)/2),row.Y+(row.Height-side-16)/2+offset,side,
+            c.Icon(i,row.X+Math.Max(23,(pitch-side)/2),row.Y+Math.Min((row.Height-side-16)/2,row.Height-23-side)+offset,side,
                 on || c.Over(key) ? on : null);
             c.Mid(labels[i],R(row.X+2,row.Bottom-24+offset,pitch-4,18),ink,12,on);
             c.Text("F"+(i+1),R(row.X+10,row.Y+9,14,12),on?ink:s.Subtle,10);
             c.Hit(key,labels[i],row,()=>Go(dest));
         }
         y+=6*itemH;
+        {
+            var row=R(x,y,w,itemH);
+            string caption=T("서랍","Drawer");
+            bool on=page==Sheet.Drawer || c.Held("nav.Drawer");
+            if(on || c.Over("nav.Drawer")) c.Image(s.Navigation(on),In(row,1),pixel:s.Id=="arcade");
+            var ink=on?s.Pressed:c.Over("nav.Drawer")?s.Button:s.Ink;
+            c.Text("F7",R(row.X+10,row.Y+(itemH-12)/2,16,12),on?ink:s.Subtle,10);
+            c.Icon(14,x+pitch/2-10,y+itemH/2-10,20,on || c.Over("nav.Drawer") ? on : null);
+            c.Text(caption,R(x+pitch/2+17,y,w-pitch/2-20,itemH),ink,12,on);
+            c.Hit("nav.Drawer",caption,row,()=>Go(Sheet.Drawer));
+            y+=itemH;
+        }
         y+=8;
         Group(T("재생 기기", "Playback source"));
         string[] names = [T("이 컴퓨터","This PC"), "DSi   /   Wi-Fi", "DSpico   /   USB"];

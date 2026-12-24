@@ -29,15 +29,28 @@ typedef struct {
     unsigned box, iw, ih, dw, dh, ox, oy;
     unsigned y, dy, stripe_height;
     cell_t *cells;
+    // Pictures inside Ogg packets: what is left of the page, of the coded block and of
+    // the image, and the bytes of an open base64 group
+    unsigned coding, held;
+    uint32_t serial, left, rest, image, group;
+    bool (*enough)(void);   // In pieces: stops between two blocks and nothing is given up
 } reader_t;
+
+struct art_job {
+    reader_t r;             // First: the decoders only know the reader
+    JDEC jd;
+    void *pool, *png;
+    int box;
+    uint16_t bg;
+};
 
 static bool interrupted(reader_t *r)
 {
-    if (!r->aborted && art_yield && art_yield()) r->aborted=true;
+    if (!r->aborted && !r->enough && art_yield && art_yield()) r->aborted=true;
     return r->aborted;
 }
 
-static size_t get_bytes(reader_t *r, uint8_t *dst, size_t n)
+static size_t file_bytes(reader_t *r, uint8_t *dst, size_t n)
 {
     if (r->pos >= r->end || interrupted(r)) return 0;
     if (n > (size_t)(r->end - r->pos)) n = r->end - r->pos;
@@ -63,6 +76,126 @@ static size_t get_bytes(reader_t *r, uint8_t *dst, size_t n)
         r->pos += k;
     }
     return done;
+}
+
+// Moves to the next page of the stream, or to the one that starts at r->pos.
+static bool next_page(reader_t *r,bool first)
+{
+    uint8_t h[27], lace[255];
+    for (int i=0;i<64;i++)
+    {
+        if (file_bytes(r,h,27)!=27 || memcmp(h,"OggS",4) || file_bytes(r,lace,h[26])!=h[26]) return false;
+        uint32_t serial=h[14]|h[15]<<8|h[16]<<16|(uint32_t)h[17]<<24;
+        r->left=0;
+        for (unsigned k=0;k<h[26];k++) r->left+=lace[k];
+        if (first) r->serial=serial;
+        if (serial==r->serial && r->left) return true;
+        r->pos+=r->left;
+    }
+    return false;
+}
+
+// The coded block without the page headers
+static size_t page_bytes(reader_t *r,uint8_t *dst,size_t n)
+{
+    size_t done=0;
+    if (n>r->rest) n=r->rest;
+    while (done<n)
+    {
+        if (!r->left && !next_page(r,false)) break;
+        size_t k=n-done<r->left ? n-done : r->left;
+        if (file_bytes(r,dst+done,k)!=k) break;
+        done+=k;
+        r->left-=k;
+        r->rest-=k;
+    }
+    return done;
+}
+
+static size_t block_bytes(reader_t *r,uint8_t *dst,size_t n)
+{
+    if (r->coding!=ART_OGG_BASE64) return page_bytes(r,dst,n);
+    size_t done=0;
+    while (done<n)
+    {
+        if (r->held)
+        {
+            dst[done++]=r->group>>16;
+            r->group<<=8;
+            r->held--;
+            continue;
+        }
+        uint8_t t[128];
+        size_t want=(n-done+2)/3*4, got=page_bytes(r,t,want<sizeof(t) ? want : sizeof(t));
+        if (got<4) break;
+        for (size_t i=0;i+4<=got;i+=4)
+        {
+            uint32_t v=0;
+            unsigned real=3;
+            for (unsigned k=0;k<4;k++)
+            {
+                unsigned c=t[i+k], d=c>='A' && c<='Z' ? c-'A' : c>='a' && c<='z' ? c-'a'+26 :
+                    c>='0' && c<='9' ? c-'0'+52 : c=='+' ? 62 : c=='/' ? 63 : 64;
+                if (d==64) { if (c!='=' || k<2) return done; real--; d=0; }
+                v=v<<6|d;
+            }
+            r->group=v;
+            r->held=real;
+            while (r->held && done<n)
+            {
+                dst[done++]=r->group>>16;
+                r->group<<=8;
+                r->held--;
+            }
+        }
+    }
+    return done;
+}
+
+static size_t get_bytes(reader_t *r,uint8_t *dst,size_t n)
+{
+    if (!r->coding) return file_bytes(r,dst,n);
+    if (n>r->image) n=r->image;
+    size_t done=0;
+    uint8_t skipped[64];
+    while (done<n)
+    {
+        size_t k=n-done;
+        if (!dst && k>sizeof(skipped)) k=sizeof(skipped);
+        size_t got=block_bytes(r,dst ? dst+done : skipped,k);
+        done+=got;
+        if (got!=k) break;
+    }
+    r->image-=done;
+    return done;
+}
+
+// To the start of the image
+static bool rewind_image(reader_t *r,const art_src_t *src)
+{
+    r->pos=src->offset;
+    if (!src->coding) return true;
+    r->coding=src->coding;
+    r->pos=src->page;
+    r->rest=src->size;
+    r->held=0;
+    if (!next_page(r,true) || src->offset<(uint32_t)r->pos || src->offset-r->pos>=r->left) return false;
+    r->left-=src->offset-r->pos;
+    r->pos=src->offset;
+    // Kind, type, description, four numbers, size
+    r->image=UINT32_MAX;
+    uint8_t h[4];
+    if (get_bytes(r,NULL,4)!=4) return false;
+    for (int i=0;i<3;i++)
+    {
+        if (i==2 && get_bytes(r,NULL,16)!=16) return false;
+        if (get_bytes(r,h,4)!=4) return false;
+        uint32_t n=(uint32_t)h[0]<<24|h[1]<<16|h[2]<<8|h[3];
+        if (n>src->size) return false;
+        if (i==2) r->image=n;
+        else if (get_bytes(r,NULL,n)!=n) return false;
+    }
+    return r->image>0;
 }
 
 static uint16_t bgr555(unsigned r, unsigned g, unsigned b)
@@ -148,33 +281,35 @@ static int jpeg_write(JDEC *jd,void *pixels,JRECT *rect)
     return 1;
 }
 
-static bool jpeg(reader_t *r)
+static int jpeg_enough(JDEC *jd)
 {
-    void *pool=malloc(16*1024);
-    if (!pool) return false;
-    JDEC jd;
-    JRESULT jr=jd_prepare(&jd,jpeg_read,pool,16*1024,r);
+    const reader_t *r=jd->device;
+    return r->enough && r->enough();
+}
+
+static bool jpeg_begin(art_job_t *job)
+{
+    reader_t *r=&job->r;
+    JDEC *jd=&job->jd;
+    job->pool=malloc(16*1024);
+    if (!job->pool) return false;
+    JRESULT jr=jd_prepare(jd,jpeg_read,job->pool,16*1024,r);
     art_last_error=100+jr;
-    bool ok=false;
-    if (jr==JDR_OK && jd.width && jd.height && jd.width<=8192 && jd.height<=8192 &&
-        jd.msx && jd.msy && jd.msx<=2 && jd.msy<=2)
-    {
-        // TJpgDec drops incomplete groups at the right and bottom edges.
-        unsigned s=0, longest=jd.width>jd.height?jd.width:jd.height;
-        while (s<3 && (longest>>(s+1))>=r->box &&
-               (jd.width>>(s+1)) && (jd.height>>(s+1))) s++;
-        if (begin(r,jd.width>>s,jd.height>>s))
-        {
-            r->stripe_height=(jd.msy*8u)>>s;
-            if (r->stripe_height>r->ih) r->stripe_height=r->ih;
-            r->stripe=malloc(r->iw*r->stripe_height*3);
-            jr=r->stripe ? jd_decomp(&jd,jpeg_write,(uint8_t)s) : JDR_MEM1;
-            art_last_error=200+jr;
-            ok=jr==JDR_OK;
-        }
-    }
-    free(pool);
-    return ok;
+    if (jr!=JDR_OK || !jd->width || !jd->height || jd->width>8192 || jd->height>8192 ||
+        !jd->msx || !jd->msy || jd->msx>2 || jd->msy>2) return false;
+    // TJpgDec drops incomplete groups at the right and bottom edges.
+    unsigned s=0, longest=jd->width>jd->height?jd->width:jd->height;
+    while (s<3 && (longest>>(s+1))>=r->box &&
+           (jd->width>>(s+1)) && (jd->height>>(s+1))) s++;
+    if (!begin(r,jd->width>>s,jd->height>>s)) return false;
+    r->stripe_height=(jd->msy*8u)>>s;
+    if (r->stripe_height>r->ih) r->stripe_height=r->ih;
+    r->stripe=malloc(r->iw*r->stripe_height*3);
+    // A quarter of the size comes straight from the lowest waves of a block.
+    jd->quick=1;
+    jr=r->stripe ? jd_start(jd,(uint8_t)s) : JDR_MEM1;
+    art_last_error=200+jr;
+    return jr==JDR_OK;
 }
 
 static bool png_read(void *ctx,uint8_t *p,size_t n)
@@ -186,16 +321,22 @@ static void *png_setup(void *ctx,uint32_t width,uint32_t height,size_t workspace
 {
     reader_t *r=ctx;
     if (r->stripe || r->cells || !workspace || workspace>256*1024 || !begin(r,width,height)) return NULL;
-    // The Rust decoder borrows this allocation for this call only.
+    // The Rust decoder borrows this allocation until art_end.
     r->stripe=calloc(1,workspace);
     return r->stripe;
 }
 
 static bool png_row(void *ctx,const uint8_t *p) { return row(ctx,p); }
-extern bool music_png(void *ctx,uint16_t background,
-                      bool (*read_exact)(void *,uint8_t *,size_t),
-                      void *(*setup)(void *,uint32_t,uint32_t,size_t),
-                      bool (*emit_row)(void *,const uint8_t *));
+static bool png_enough(void *ctx)
+{
+    const reader_t *r=ctx;
+    return r->enough && r->enough();
+}
+extern void *music_png_open(void *ctx,uint16_t background,
+                            bool (*read_exact)(void *,uint8_t *,size_t),
+                            void *(*setup)(void *,uint32_t,uint32_t,size_t),
+                            bool (*emit_row)(void *,const uint8_t *));
+extern int music_png_more(void *png,bool (*enough)(void *));
 
 bool art_find(const char *path,const track_info_t *info,art_src_t *src)
 {
@@ -203,10 +344,16 @@ bool art_find(const char *path,const track_info_t *info,art_src_t *src)
     if (info && info->art_size)
     {
         strcpy(src->path,path);
+        // The number of a song in its file is not part of the name.
+        char *song=strrchr(src->path,'*');
+        if (song) *song='\0';
         src->offset=info->art_offset;
         src->size=info->art_size;
+        src->page=info->art_page;
+        src->coding=info->art_coding;
         return true;
     }
+    src->coding=ART_PLAIN;
     static const char *names[]={"cover.jpg","folder.jpg","front.jpg","album.jpg",
                                "cover.png","folder.png","front.png","album.png",
                                "cover.jpeg","folder.jpeg","Cover.jpg","Folder.jpg","Cover.png"};
@@ -228,38 +375,87 @@ bool art_find(const char *path,const track_info_t *info,art_src_t *src)
     return false;
 }
 
-bool art_decode(const art_src_t *src,uint16_t *out,int box,uint16_t bg)
+static void blank(const art_job_t *job)
+{
+    for (int i=0;i<job->box*job->box;i++) job->r.out[i]=job->bg;
+}
+
+void art_end(art_job_t *job)
+{
+    if (!job) return;
+    free(job->pool);
+    free(job->r.cells);
+    free(job->r.stripe);
+    free(job->r.buf);
+    if (job->r.fd>=0) close(job->r.fd);
+    free(job);
+}
+
+art_job_t *art_begin(const art_src_t *src,uint16_t *out,int box,uint16_t bg,bool (*enough)(void))
 {
     art_last_error=0;
-    if (!src || !out || box<=0 || box>256 || !memchr(src->path,0,sizeof(src->path))) return false;
+    if (!src || !out || box<=0 || box>256 || !memchr(src->path,0,sizeof(src->path))) return NULL;
     for (int i=0;i<box*box;i++) out[i]=bg;
-    reader_t r={.out=out,.box=(unsigned)box};
-    r.fd=open(src->path,O_RDONLY);
-    if (r.fd<0) return false;
+    art_job_t *job=calloc(1,sizeof(*job));
+    if (!job) return NULL;
+    reader_t *r=&job->r;
+    job->box=box;
+    job->bg=bg;
+    r->out=out;
+    r->box=(unsigned)box;
+    r->enough=enough;
     bool ok=false;
+    r->fd=open(src->path,O_RDONLY);
     struct stat st;
-    if (fstat(r.fd,&st) || !S_ISREG(st.st_mode) || st.st_size<=0 || st.st_size>0x7fffffff ||
+    if (r->fd<0 || fstat(r->fd,&st) || !S_ISREG(st.st_mode) || st.st_size<=0 || st.st_size>0x7fffffff ||
         src->offset>=(uint32_t)st.st_size || src->size>(uint32_t)st.st_size-src->offset) goto done;
-    r.pos=src->offset;
-    r.end=src->size ? src->offset+src->size : (uint32_t)st.st_size;
-    r.buf=aligned_alloc(32,BUF_SIZE);
+    r->end=src->size && !src->coding ? src->offset+src->size : (uint32_t)st.st_size;
+    r->buf=aligned_alloc(32,BUF_SIZE);
     uint8_t magic[8];
-    if (!r.buf || get_bytes(&r,magic,sizeof(magic))!=sizeof(magic)) goto done;
-    r.pos=src->offset;
-    if (magic[0]==0xff && magic[1]==0xd8) ok=jpeg(&r);
+    if (!r->buf || !rewind_image(r,src) || get_bytes(r,magic,sizeof(magic))!=sizeof(magic) || !rewind_image(r,src)) goto done;
+    if (magic[0]==0xff && magic[1]==0xd8) ok=jpeg_begin(job);
     else if (!memcmp(magic,"\x89PNG\r\n\x1a\n",8))
     {
-        ok=music_png(&r,bg,png_read,png_setup,png_row);
-        art_last_error=ok?300:301;
+        job->png=music_png_open(r,bg,png_read,png_setup,png_row);
+        ok=job->png!=NULL;
+        art_last_error=301;
     }
-    ok=ok && r.dy==r.dh && r.y==r.ih && !r.aborted;
 done:
-    if (r.aborted) art_last_error=-1;
-    if (!ok) for (int i=0;i<box*box;i++) out[i]=bg;
-    free(r.cells);
-    free(r.stripe);
-    free(r.buf);
-    close(r.fd);
+    if (r->aborted) art_last_error=-1;
+    if (ok) return job;
+    blank(job);
+    art_end(job);
+    return NULL;
+}
+
+int art_more(art_job_t *job)
+{
+    reader_t *r=&job->r;
+    int done;
+    if (job->png)
+    {
+        done=music_png_more(job->png,png_enough);
+        art_last_error=done?300:301;
+    }
+    else
+    {
+        JRESULT jr=jd_more(&job->jd,jpeg_write,r->enough ? jpeg_enough : NULL);
+        art_last_error=200+jr;
+        done=jr==JDR_MORE ? -1 : jr==JDR_OK;
+    }
+    if (done<0) return -1;
+    if (r->dy!=r->dh || r->y!=r->ih || r->aborted) done=0;
+    if (r->aborted) art_last_error=-1;
+    if (!done) blank(job);
+    return done;
+}
+
+bool art_decode(const art_src_t *src,uint16_t *out,int box,uint16_t bg)
+{
+    art_job_t *job=art_begin(src,out,box,bg,NULL);
+    if (!job) return false;
+    const bool ok=art_more(job)>0;
+    art_end(job);
     return ok;
 }
 

@@ -22,6 +22,9 @@ namespace DSiMusic
             return id.Length == n || id[n] == '&' || id[n] == '\\' || id[n] == '#';
         }
 
+        // The speaker alone, and the speaker with the remote control.
+        static bool IsSpeaker(Endpoint e) { return Matches(e, "5D1B") || Matches(e, "5D1C") || Matches(e, "5D1D"); }
+
         internal static bool IsSource(Endpoint e)
         {
             return e != null && e.Capture && !string.IsNullOrEmpty(e.Id) && Matches(e, "5D1A");
@@ -30,7 +33,7 @@ namespace DSiMusic
         internal static bool IsOutput(Endpoint e)
         {
             return e != null && !e.Capture && !string.IsNullOrEmpty(e.Id) &&
-                   !Matches(e, "5D1B") && !Matches(e, "5D1A") &&
+                   !IsSpeaker(e) && !Matches(e, "5D1A") &&
                    !string.Equals(e.Product, "DSi Music Speaker", StringComparison.OrdinalIgnoreCase);
         }
 
@@ -38,7 +41,7 @@ namespace DSiMusic
         public static List<Endpoint> Outputs() { return WindowsAudio.List(false).FindAll(IsOutput); }
         public static bool HasSpeaker()
         {
-            return WindowsAudio.List(false).Exists(delegate(Endpoint e) { return Matches(e, "5D1B"); });
+            return WindowsAudio.List(false).Exists(IsSpeaker);
         }
     }
 

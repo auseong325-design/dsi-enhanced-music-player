@@ -44,7 +44,19 @@ static unsigned source_id(const char *path)
     return 0;
 }
 static const char *const sources[] = {"none", "sd", "fat"};
-static const char *const codecs[] = {"none", "mp3", "flac"};
+// Names in the order of their first use. The last entry takes the rest.
+static char codecs[24][8] = {"none"};
+
+static unsigned codec_id(const char *name)
+{
+    char text[8] = "other";
+    for (unsigned i = 0; name[0] && i < sizeof(text); i++) text[i] = name[i] >= 'A' && name[i] <= 'Z' ? name[i] + 32 : name[i];
+    text[sizeof(text) - 1] = 0;
+    unsigned i = 1;
+    while (i < 23 && codecs[i][0] && strcmp(codecs[i], text)) i++;
+    if (!codecs[i][0]) strcpy(codecs[i], i < 23 ? text : "other");
+    return i;
+}
 
 static uint32_t us(uint32_t ticks)
 {
@@ -69,7 +81,7 @@ void diagnostics_sample(const now_playing_t *np, const diagnostic_window_t *w)
     sample_t *s = samples + next;
     *s = (sample_t) {
         .clock_ms=elapsed_ms, .span_ms=ms, .interval=player_interval(),
-        .source=source_id(np->path), .codec=!np->valid ? 0 : !strcmp(np->info.codec,"MP3") ? 1 : 2,
+        .source=source_id(np->path), .codec=!np->valid ? 0 : codec_id(np->info.codec),
         .rate=np->info.rate, .bits=np->info.bits, .channels=np->info.channels,
         .state=np->state, .view=w->view, .visible=w->visible, .economy=w->economy,
         .block=decoder_block_kib(), .adaptive=!decoder_get_block(),

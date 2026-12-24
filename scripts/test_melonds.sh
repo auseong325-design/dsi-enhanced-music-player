@@ -21,6 +21,7 @@ case "$flavor" in
     media) builds=(spu); evidence=emulator-media ;;
     formats) builds=(spu); evidence=emulator-formats ;;
     video) builds=(spu); evidence=emulator-video ;;
+    drawer) builds=(spu); evidence=emulator-drawer ;;
     usb) builds=(spu); evidence=emulator-usb; flags=(-DTEST_PICO) ;;
     usb-local) echo "The USB-only ROM is retired: run '$0 usb' on the standard build" >&2; exit 2 ;;
     wifi) builds=(spu); evidence=emulator-wifi ;;
@@ -28,7 +29,7 @@ case "$flavor" in
     labs) builds=(teak) ;;
     all) builds=(spu teak) ;;
     teak-dma) builds=(teak); evidence=emulator-dma ;;
-    *) echo "usage: $0 [spu|media|formats|video|usb|usb-local|wifi|wifi-local|labs|all|teak-dma]" >&2; exit 2 ;;
+    *) echo "usage: $0 [spu|media|formats|video|drawer|usb|usb-local|wifi|wifi-local|labs|all|teak-dma]" >&2; exit 2 ;;
 esac
 
 . "$root/scripts/melonds_core.sh"
@@ -38,6 +39,7 @@ g++ "${flags[@]}" -std=gnu++20 -Wall -Wextra -Werror -DARCHITECTURE_x86_64=1 -O2
     -pthread -o run
 
 export PYTHONOPTIMIZE=0 PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 PYTHONPATH="$root/scripts:$root/player/tests"
+export PLAYER_ELF="${PLAYER_ELF:-$music/arm9.elf}"
 ulimit -c 0
 for build in "${builds[@]}"; do
     if [[ "$build" == spu ]]; then
@@ -70,6 +72,10 @@ for build in "${builds[@]}"; do
         if [[ -f "$music/DSi-Music-0.53.0-dev-Samples.zip" ]]; then
             python3 -u "$src/test_samples.py" "$music" "$testmode" | tee -a summary.txt
         fi
+    elif [[ "$flavor" == drawer ]]; then
+        for part in opening covers drawer month scan camera toys; do
+            python3 -u "$src/test_$part.py" "$music" "$testmode" | tee -a summary.txt
+        done
     else
         python3 -u "$src/$casefile" "$music" "$testmode" | tee -a summary.txt
         if [[ "$flavor" == formats && -f "$music/DSi-Music-0.53.0-dev-Samples.zip" ]]; then

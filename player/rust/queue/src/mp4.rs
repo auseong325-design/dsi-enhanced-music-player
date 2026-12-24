@@ -201,7 +201,8 @@ impl<'a> Table<'a> {
         })
     }
 
-    fn fill(&self, dst: &mut [Packet], lo: u32, hi: u32, pcm: bool, video: bool) -> Option<()> {
+    // holes: an empty sample stands for a picture like the one before
+    fn fill(&self, dst: &mut [Packet], lo: u32, hi: u32, pcm: bool, video: bool, holes: bool) -> Option<()> {
         let mut run = 0;
         let mut seen = 0usize;
         let mut used = 0usize;
@@ -238,7 +239,7 @@ impl<'a> Table<'a> {
                 } else {
                     word(self.sizes, seen * 4)?
                 };
-                if len == 0 || pos < lo || pos.checked_add(len)? > hi {
+                if len == 0 && !holes || pos < lo || pos.checked_add(len)? > hi {
                     return None;
                 }
                 let mut flags = 0;
@@ -272,8 +273,9 @@ impl<'a> Table<'a> {
     }
 }
 
-// Decode-order presentation only. A multi-run stts table can describe
-// a dropped camera frame without using B pictures or composition offsets.
+// A multi-run stts table can describe a dropped camera frame. The times are
+// those of the samples in file order. MPEG-4 with B pictures shows its pictures
+// in another order, but at the same steps.
 fn video_times(
     meta: &mut Info,
     data: &[u8],
@@ -332,6 +334,7 @@ fn video_times(
     meta.variable_rate(stamp(ticks))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn parse(
     moov: &[u8],
     lo: u32,
@@ -340,6 +343,7 @@ fn parse(
     mut audio: Option<&mut [Packet]>,
     mut timestamps: Option<&mut [u32]>,
     silent: bool,
+    audio_only: bool,
 ) -> Option<Info> {
     let mut meta = Info::default();
     let main = find(moov, b"mvhd")?;
@@ -352,6 +356,7 @@ fn parse(
         return None;
     }
     let mut video_gap = 0;
+    let mut video_late = (0i64, 1i64);
     let mut audio_gap = 0;
     let mut items = Boxes(moov);
     while !items.0.is_empty() {
@@ -362,6 +367,7 @@ fn parse(
         let media = find(track, b"mdia")?;
         let ty = find(media, b"hdlr")?.get(8..12)?;
         let picture = ty == b"vide";
+        if audio_only && picture { return None; }
         if !picture && (silent || ty != b"soun" || meta.audio != 0) {
             continue;
         }
@@ -396,9 +402,16 @@ fn parse(
             return None;
         }
         if picture {
-            if meta.video != 0 || skip != 0 || find(stbl, b"ctts").is_some() {
+            // The first picture may stand later than zero when B pictures follow.
+            let mut late = -i64::from(skip);
+            if let Some(d) = find(stbl, b"ctts") {
+                late += i64::from(word(entries(d, 8)?, 4)? as i32);
+            }
+            let reorders = tag == b"mp4v" && late.unsigned_abs() <= u64::from(rate);
+            if meta.video != 0 || !reorders && (skip != 0 || find(stbl, b"ctts").is_some()) {
                 return None;
             }
+            video_late = (late, i64::from(rate));
             video_gap = gap;
             meta.width = half(desc, 24)?;
             meta.height = half(desc, 26)?;
@@ -425,10 +438,11 @@ fn parse(
                     }
                     2
                 }
+                b"s263" | b"H263" | b"h263" => 6,
                 _ => return None,
             };
             if let Some(dst) = video.take() {
-                table.fill(dst, lo, hi, false, true)?
+                table.fill(dst, lo, hi, false, true, matches!(meta.video, 2 | 6))?
             }
         } else {
             let version = half(desc, 8)?;
@@ -467,6 +481,11 @@ fn parse(
                 }
                 _ => return None,
             };
+            if audio_only {
+                if meta.audio != 4 || gap != 0 || table.count > MAX_PACKETS { return None; }
+                meta.packet_samples = if times.len() == 16 { word(times, 12)? } else { step };
+                if meta.packet_samples == 0 { return None; }
+            }
             let pcm = meta.audio <= 2;
             if !(1..=2).contains(&meta.channels) {
                 return None;
@@ -482,16 +501,35 @@ fn parse(
             }
             meta.packets = if pcm { table.chunks } else { table.count } as u32;
             if let Some(dst) = audio.take() {
-                table.fill(dst, lo, hi, pcm, false)?
+                table.fill(dst, lo, hi, pcm, false, false)?
             }
         }
     }
+    if audio_only { return (meta.audio == 4 && meta.packets > 0).then_some(meta); }
     if meta.video == 0 || meta.packets as usize > MAX_PACKETS - meta.frames as usize {
         return None;
     }
-    let shift = (video_gap as i64 - audio_gap as i64) * meta.frequency as i64 / units as i64;
-    meta.delay += shift as i32;
+    let hz = i64::from(meta.frequency);
+    let shift = (video_gap as i64 - audio_gap as i64) * hz / units as i64;
+    meta.delay += (shift + video_late.0 * hz / video_late.1) as i32;
     Some(meta)
+}
+
+/// # Safety
+/// src is a valid moov body. info and the optional packet array of
+/// capacity elements must be writable and disjoint from all other inputs.
+#[no_mangle]
+pub unsafe extern "C" fn music_m4a(src: *const u8, len: usize, lo: u32, hi: u32,
+    info: *mut Info, dst: *mut Packet, capacity: usize) -> bool {
+    if src.is_null() || info.is_null() || lo >= hi || hi > i32::MAX as u32 ||
+        len > 2*1024*1024 || capacity > MAX_PACKETS { return false; }
+    let d = unsafe { slice::from_raw_parts(src, len) };
+    let out = if dst.is_null() { None } else {
+        Some(unsafe { slice::from_raw_parts_mut(dst, capacity) })
+    };
+    let Some(meta) = parse(d,lo,hi,None,out,None,false,true) else { return false; };
+    unsafe { *info = meta; }
+    true
 }
 
 /// # Safety
@@ -518,7 +556,7 @@ pub unsafe extern "C" fn music_mp4(
     let d = unsafe { slice::from_raw_parts(src, len) };
     let m = unsafe { &mut *info };
     if v.is_null() {
-        let Some(meta) = parse(d, lo, hi, None, None, None, silent) else {
+        let Some(meta) = parse(d, lo, hi, None, None, None, silent, false) else {
             return false;
         };
         *m = meta;
@@ -543,7 +581,7 @@ pub unsafe extern "C" fn music_mp4(
     } else {
         Some(unsafe { slice::from_raw_parts_mut(timestamps, m.frames as usize) })
     };
-    parse(d, lo, hi, Some(video), audio, times, silent).is_some_and(|again| again == *m)
+    parse(d, lo, hi, Some(video), audio, times, silent, false).is_some_and(|again| again == *m)
 }
 
 #[cfg(test)]
@@ -577,16 +615,16 @@ mod tests {
             count: 2,
             fixed: 0,
         };
-        assert_eq!(t.fill(&mut packets, 100, 112, false, true), Some(()));
+        assert_eq!(t.fill(&mut packets, 100, 112, false, true, false), Some(()));
         assert_eq!((packets[0].offset, packets[0].size), (100, SYNC | 5));
         assert_eq!((packets[1].offset, packets[1].size), (105, 7));
-        assert_eq!(t.fill(&mut packets, 101, 112, false, true), None);
-        assert_eq!(t.fill(&mut packets, 100, 111, false, true), None);
+        assert_eq!(t.fill(&mut packets, 101, 112, false, true, false), None);
+        assert_eq!(t.fill(&mut packets, 100, 111, false, true, false), None);
         t.sync = Some(b"\0\0\0\x02");
-        assert_eq!(t.fill(&mut packets, 100, 112, false, true), None);
+        assert_eq!(t.fill(&mut packets, 100, 112, false, true, false), None);
         t.sync = None;
         t.offsets = b"\xff\xff\xff\xfe";
-        assert_eq!(t.fill(&mut packets, 0, u32::MAX, false, true), None);
+        assert_eq!(t.fill(&mut packets, 0, u32::MAX, false, true, false), None);
     }
 
     #[test]

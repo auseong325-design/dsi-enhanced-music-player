@@ -7,7 +7,7 @@ using DsiMusic.Wifi;
 
 // Exercise the real form in a transparent, non-activating window. Never open
 // the user's pairing store, change their audio devices or start a listener.
-internal static class Program
+internal static partial class Program
 {
     private static string output = "";
     private static string settings = "";
@@ -331,7 +331,7 @@ internal static class Program
         foreach (var size in new[] { new Size(850, 536), new Size(1540, 968) })
         {
             ui.Size = size;
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < 7; i++)
             {
                 Key(Keys.F1 + i);
                 Render((size.Width < 900 ? "small" : "large") + i);
@@ -351,7 +351,7 @@ internal static class Program
         File.WriteAllText(old, """{"Theme":"tape","Sound":false,"Motion":true,"Volume":40,"English":true,"LastPage":1,"Width":1200,"Height":700,"Unknown":5}""");
         var p = Preferences.Read(old);
         Check(p.Version == Preferences.Current && p.Theme == "tape" && !p.Sound && p.Volume == 40 && p.English &&
-              p.Blur && p.LastPage == Sheet.Send && p.Width == 1200 && p.Scale == 0 && !p.Library && p.LastFolder == "", "0.53 settings");
+              p.Blur && p.Icon && p.LastPage == Sheet.Send && p.Width == 1200 && p.Scale == 0 && !p.Library && p.LastFolder == "", "0.53 settings");
         File.WriteAllText(old, """{"Version":2,"Theme":"","Scale":133,"Library":true,"Width":-5,"Height":99999,"LastFolder":null}""");
         p = Preferences.Read(old);
         Check(p.Theme == "crystal" && p.Scale == 0 && p.Library && p.Width == 0 && p.Height == 0 && p.LastFolder == "", "Out of range values");
@@ -741,6 +741,32 @@ internal static class Program
             menu.Close();
             Render(library ? "drag-library-90" : "drag-ds-90");
             Check(ui.ScalePercent == 90 && Preferences.Read(settings).Scale == 90, "Scale from the menu");
+            // The icon beside the wordmark can be put away. The sleep timer follows it in the menu.
+            void Choose(int item, string korean, string english)
+            {
+                Click("player.menu");
+                var list = Read<ContextMenuStrip>("menu");
+                Check(list.Items[item].Text!.Contains(korean) || list.Items[item].Text!.Contains(english), "Player menu: " + list.Items[item].Text);
+                list.Items[item].PerformClick();
+                list.Close();
+            }
+            Check(Prefs.Icon, "The icon is there at first");
+            Choose(3, "로고 아이콘", "Logo icon");
+            Check(!Prefs.Icon && !Preferences.Read(settings).Icon, "The icon is put away and stays so");
+            Render(library ? "no-icon-library" : "no-icon-ds");
+            Click("mini");
+            Render("no-icon-mini");
+            Click("mini");
+            var worn = Read<ThemeBank>("bank").Current;
+            Call("SelectSkin", Read<ThemeBank>("bank").Skins.Single(s => s.Id == "itunes"), false);
+            Render(library ? "no-icon-classic" : "no-icon-itunes");
+            Call("SelectSkin", worn, false);
+            Choose(3, "로고 아이콘", "Logo icon");
+            Check(Prefs.Icon && Preferences.Read(settings).Icon, "The icon is back");
+            Choose(5, "15", "15");
+            Check(Read<long>("sleepEnd") - Read<Stopwatch>("clock").ElapsedMilliseconds is > 14 * 60000 and <= 15 * 60000, "Sleep in 15 minutes");
+            Choose(4, "끔", "Off");
+            Check(Read<long>("sleepEnd") == 0, "Sleep off");
             Drag("seek", () => ui.DisplayProgress, .4f, .45f);
             Key(Keys.Control | Keys.D0);
             Check(ui.ScalePercent == 0, "Back to Auto");
@@ -1007,7 +1033,7 @@ internal static class Program
             {
                 var bank=Read<ThemeBank>("bank");
                 var fonts=Read<Typefaces>("fonts");
-                using var sheet=new Bitmap(7*184,skins.Length*156);
+                using var sheet=new Bitmap(8*184,skins.Length*156);
                 using var grid=Graphics.FromImage(sheet);
                 grid.Clear(Color.FromArgb(36,36,36));
                 int row=0;
@@ -1498,16 +1524,19 @@ internal static class Program
         Check(Active("lyric.empty"),"Missing lyrics");
         Set("lyrics",song);
         var overlay=typeof(StudioForm).GetNestedType("Overlay",BindingFlags.NonPublic)!;
-        foreach(bool line in new[]{true,false})
+        foreach(string view in new[]{"desk-line","notice","notice-no-icon"})
         {
+            bool line=view=="desk-line";
+            Prefs.Icon=view!="notice-no-icon";
             using var popup=(Form)Activator.CreateInstance(overlay,Private,null,[ui,line],null)!;
             if(line) overlay.GetMethod("Lyric",Private)!.Invoke(popup,[song,97d]);
             else overlay.GetMethod("Notice",Private)!.Invoke(popup,[280L]);
             Check(!popup.Visible,"Overlay preview stole focus");
             var surface=(Bitmap)overlay.GetField("surface",Private)!.GetValue(popup)!;
             if(line) Check(surface.GetPixel(0,0).A==0,"Lyric transparency");
-            surface.Save(Path.Combine(output,line?"desk-line.png":"notice.png"),ImageFormat.Png);
+            surface.Save(Path.Combine(output,view+".png"),ImageFormat.Png);
         }
+        Prefs.Icon=true;
         Key(Keys.Control|Keys.Shift|Keys.Y);
         Check(Prefs.DeskLyrics,"Desktop lyrics on");
         Key(Keys.Control|Keys.Shift|Keys.Y);
@@ -1583,7 +1612,7 @@ internal static class Program
         output = Directory.CreateDirectory(Path.GetFullPath(args[0])).FullName;
         string tmp = Directory.CreateTempSubdirectory("DSi-DesktopTests-").FullName;
         settings = Path.Combine(tmp, "prefs.json");
-        Application.SetHighDpiMode(Environment.GetEnvironmentVariable("DSI_CONTACT")=="1"
+        Application.SetHighDpiMode(Environment.GetEnvironmentVariable("DSI_CONTACT")=="1" || Environment.GetEnvironmentVariable("DSI_GALLERY")?.StartsWith("1 ")==true
             ? HighDpiMode.DpiUnaware : HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
@@ -1605,6 +1634,27 @@ internal static class Program
                 Console.WriteLine("PASS unified and legacy card recognition, bad registration isolation");
             }
             using (var bank = new ThemeBank()) skins = bank.Skins.Select(s => s.Id).ToArray();
+            // The drawer page alone, with the notes the player wrote.
+            if (Environment.GetEnvironmentVariable("DSI_DRAWER") is { Length: > 0 } samples)
+            {
+                using var idle = new TestLink(@"C:\Music\DSi Inbox");
+                Notes(idle, tmp, samples);
+                return 0;
+            }
+            // The page with the song of this PC alone.
+            if (Environment.GetEnvironmentVariable("DSI_SONG") == "1")
+            {
+                using var idle = new TestLink(@"C:\Music\DSi Inbox");
+                SongPage(idle, tmp);
+                return 0;
+            }
+            // The page that keeps a card and this PC the same, alone (SyncViews.cs).
+            if (Environment.GetEnvironmentVariable("DSI_SYNC") is { Length: > 0 } heard)
+            {
+                using var idle = new TestLink(@"C:\Music\DSi Inbox");
+                SyncViews(idle, tmp, heard, Environment.GetEnvironmentVariable("DSI_SYNC_DRAWER") ?? "");
+                return 0;
+            }
             Lettering();
             if(Environment.GetEnvironmentVariable("DSI_BENCH")!="1") PixelTests();
             Migration(tmp);

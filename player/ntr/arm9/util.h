@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "song_name.h"
 
 // Copies at most 'n' bytes of 'src' (or up to its NUL) into 'dst' ('size'
 // bytes including the terminator) as well-formed UTF-8. The copy never ends
@@ -21,7 +22,8 @@ int scroll_top_at(int y, int total);
 
 // True if 'rel' is a usable path below the card root: components separated
 // by '/', none empty, "." or "..", and no character that a FAT long name
-// cannot hold. Dots inside a name ("01 A..B.mp3") are fine.
+// cannot hold. Dots inside a name ("01 A..B.mp3") are fine, and so is the
+// number of a song in its file at the end ("Game.nsf*3").
 bool fav_path_ok(const char *rel);
 // The same test for the 'n' bytes at 'rel', which need no terminator.
 bool path_ok(const char *rel, size_t n);

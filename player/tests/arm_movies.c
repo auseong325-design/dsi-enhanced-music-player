@@ -6,6 +6,10 @@
 #include <stdio.h>
 #include <string.h>
 
+// No memory of the player's MP3 decoder to borrow here
+void *fast_take(unsigned bytes) { (void)bytes; return 0; }
+void fast_give(void *p) { (void)p; }
+
 static uint8_t packet[128*1024+16] __attribute__((aligned(32)));
 static uint16_t pixels[256*192] __attribute__((aligned(32)));
 static int16_t pcm[960*2] __attribute__((aligned(32)));

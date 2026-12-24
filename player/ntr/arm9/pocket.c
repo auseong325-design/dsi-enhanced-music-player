@@ -13,7 +13,7 @@
 typedef struct { uint32_t key,key2,last,mark; } place_t;
 typedef struct {
     uint32_t magic,serial;
-    uint8_t style,scope,next,spare;
+    uint8_t style,scope,next,quiet;     // quiet: no sound at the start
     place_t places[24];
     uint32_t sum;
 } options_t;
@@ -22,7 +22,7 @@ static options_t opts;
 static bool dirty;
 static int slot=-1,reading=-1;
 bool slides;
-uint8_t saver,visual;
+uint8_t saver,visual,start_quiet;
 uint8_t levels[16];
 static uint32_t slide_due;
 
@@ -53,6 +53,7 @@ void pocket_load(void)
     }
     saver=opts.style;
     visual=opts.scope;
+    start_quiet=opts.quiet==1;
 }
 
 static void save_place(void)
@@ -70,6 +71,7 @@ bool pocket_save(void)
     opts.magic=0x31534d44;
     opts.style=saver;
     opts.scope=visual;
+    opts.quiet=start_quiet;
     opts.serial++;
     opts.sum=checksum(&opts,offsetof(options_t,sum));
     static uint8_t sector[512] __attribute__((aligned(32)));
@@ -116,6 +118,7 @@ void pocket_mark(bool recall)
 }
 
 void pocket_visual(void) { visual^=1; dirty=true; }
+void pocket_start(void) { start_quiet^=1; dirty=true; }
 void pocket_saver(void) { saver=(saver+1)%4; dirty=true; }
 void pocket_slides(void) { slides=!slides; slide_due=0; }
 

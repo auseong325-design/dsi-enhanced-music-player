@@ -18,6 +18,9 @@ internal static class UsbDesktopTests
         Require(WindowsAudio.Identify(@"USB\VID_2E8A&PID_0003\TEST") == UsbPresence.Boot, "BOOTSEL");
         Require(WindowsAudio.Identify(@"usb\vid_cafe&pid_5d1a&mi_00\test") == UsbPresence.Source, "Audio IN");
         Require(WindowsAudio.Identify(@"USB\VID_CAFE&PID_5D1B\TEST") == UsbPresence.Speaker, "Audio OUT");
+        Require(WindowsAudio.Identify(@"USB\VID_CAFE&PID_5D1C&MI_02\TEST") == UsbPresence.Speaker, "Audio OUT with remote");
+        Require(WindowsAudio.Identify(@"USB\VID_CAFE&PID_5D1D&MI_02\TEST") == UsbPresence.Speaker, "Audio OUT with remote and song");
+        Require(WindowsAudio.Identify(@"USB\VID_CAFE&PID_5D1E\TEST") == UsbPresence.None, "next PID");
         Require(WindowsAudio.Identify(@"USB\VID_CAFE&PID_5D1B1\TEST") == UsbPresence.None, "PID prefix");
         Console.WriteLine("USB identify passed");
     }

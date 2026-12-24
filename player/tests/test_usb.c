@@ -98,6 +98,7 @@ bool pico_read(unsigned ep,unsigned bank,usb_block_t *block)
     if (garbled) garbled--;
     return true;
 }
+void pico_mail(const uint8_t *report) { (void)report; abort(); }
 void pico_receive(const int16_t *pcm) { (void)pcm; abort(); }
 void pico_resync(void) { rendered=0; }
 
@@ -330,7 +331,7 @@ static void enumeration_test(void)
     assert(uac_urgent(&d));
     assert(irq(0x40000000u,&more) && more && d.buffered && !count && !uac_urgent(&d));
     available=2; events[1]=0x80000000u|(6u<<16)|256; events[0]|=18u<<16|128u<<22;
-    d.early=events[0];
+    d.early[0]=events[0];
     assert(uac_event(&d,&more) && !more && read_pos==2 && length==18);
     // Without a pending status packet or a stream the IRQ path stays out.
     event(RESET);

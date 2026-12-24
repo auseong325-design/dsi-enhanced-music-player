@@ -88,7 +88,9 @@ bool archive_open(archive_t *ar, view_stream_t *s)
         for (int i=(int)n-22;i>=0;i--)
         {
             const uint8_t *h=tail+i;
-            if (view_u32(h)!=0x06054b50 || view_u16(h+20)!=n-i-22 ||
+            // Some writers leave bytes behind the end. The directory must
+            // still stop right here.
+            if (view_u32(h)!=0x06054b50 || view_u16(h+20)>n-i-22 ||
                 view_u32(h+4) || view_u16(h+8)!=view_u16(h+10)) continue;
             pos=view_u32(h+16);
             size=view_u32(h+12);

@@ -239,7 +239,7 @@ const char *skin_selected(const char *root)
     // First run: write the file with the installed themes as comments.
     const char *def = skin_find("crystal") >= 0 ? "crystal" : nskins > 0 ? skins[0].id : "";
     int n = snprintf(ini_buf, sizeof(ini_buf),
-                     "# DSi Hi-Fi Player theme. Put the name of an installed theme on the\n"
+                     "# DSi Fliptune theme. Put the name of an installed theme on the\n"
                      "# first line that is not a comment, then restart the player.\n"
                      "# Installed:");
     for (int i = 0; i < nskins && n < (int)sizeof(ini_buf) - 40; i++)

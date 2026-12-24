@@ -760,6 +760,14 @@ static bool camera_preview(picture_t *p,view_stream_t *s,const uint8_t *h)
     return ok;
 }
 
+bool picture_jpeg(picture_t *p, view_stream_t *s)
+{
+    uint8_t h[3];
+    *p=(picture_t){0};
+    return s->size>=4 && s->size<=PHOTO_MAX_FILE && view_read(s,0,h,3) && !memcmp(h,"\xff\xd8\xff",3) &&
+           jpeg_header(p,s,0,s->size)==0xc0;
+}
+
 bool picture_refine(picture_t *p, view_stream_t *s)
 {
     if (!p->preview) return false;

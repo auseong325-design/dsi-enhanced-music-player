@@ -304,9 +304,7 @@ fn valid(b: &[u8]) -> bool {
         if !(path.starts_with("sd:/") || path.starts_with("fat:/"))
             || path[4..].split('/').any(|p| p == ".." || p == ".")
             || path.as_bytes().iter().any(|&c| c < 32 || c == b'\\')
-            || !path.rsplit_once('.').is_some_and(|(_, e)| {
-                e.eq_ignore_ascii_case("flac") || e.eq_ignore_ascii_case("mp3")
-            })
+            || !crate::formats::playable(path.as_bytes())
         {
             return false;
         }

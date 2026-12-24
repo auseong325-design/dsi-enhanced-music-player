@@ -1,4 +1,4 @@
-"""Read local DSi Music playback logs. No device commands or changes to the card."""
+"""Read local DSi Fliptune playback logs. No device commands or changes to the card."""
 import argparse
 import csv
 import io
@@ -15,7 +15,7 @@ HEADER = LEGACY_HEADER + ["window_min_frames", "window_ui_us"]
 COUNTERS = {"underruns": 16, "late": 16, "bad_frames": 32, "io_errors": 32, "clipped": 32}
 MASK = (1 << 32) - 1
 CHOICES = {
-    "build": ("spu", "usb", "teak", "wifi", "unified"), "source": ("sd", "fat", "none"), "codec": ("mp3", "flac", "none"),
+    "build": ("spu", "usb", "teak", "wifi", "unified"), "source": ("sd", "fat", "none"),
     "state": range(3), "top_view": range(4), "visible": range(2), "economy": range(2),
     "requested_kib": (16, 32, 64, 128), "auto": range(2), "attenuation_db": range(42),
     "eq": range(2), "replaygain": range(3), "channels": range(3), "bits": range(33),
@@ -46,6 +46,8 @@ def parse(data):
             if not re.fullmatch("[0-9]{1,10}", row[k]) or int(row[k]) > MASK:
                 raise ValueError(f"{line}행 숫자 오류 ({k})")
             row[k] = int(row[k])
+        if not re.fullmatch("[a-z0-9 .+-]{1,7}", row["codec"]):
+            raise ValueError(f"{line}행 범위 오류 (codec)")
         for k, choices in CHOICES.items():
             if row[k] not in choices:
                 raise ValueError(f"{line}행 범위 오류 ({k})")
@@ -114,7 +116,7 @@ def analyze(rows):
 
 
 def report(info):
-    print(f"DSi Music {info['version']} ({info['build']})   {info['windows']}회 측정   "
+    print(f"DSi Fliptune {info['version']} ({info['build']})   {info['windows']}회 측정   "
           f"{info['sampled_ms'] / 1000:g}초   {', '.join(info['sources'])}   {', '.join(info['codecs'])}")
     fifo = "미측정" if info["fifo_min_ms"] is None else f"{info['fifo_min_ms']} ms"
     print(f"FIFO 최저 {fifo}   스택 최소 여유 {info['min_stack_bytes']} B   "
@@ -131,7 +133,7 @@ def report(info):
 
 
 def main():
-    p = argparse.ArgumentParser(description="DSi Music 재생 진단 CSV 요약")
+    p = argparse.ArgumentParser(description="DSi Fliptune 재생 진단 CSV 요약")
     p.add_argument("files", nargs="+", type=Path)
     p.add_argument("--json", action="store_true")
     args = p.parse_args()

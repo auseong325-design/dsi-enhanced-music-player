@@ -89,6 +89,7 @@ typedef struct _BitStreamInfo {
     unsigned int iCache;
     int cachedBits;
     int nBytes;
+    int bad;        /* read past the end, or found a value that cannot be */
 } BitStreamInfo;
 
 /* bitstream.c */

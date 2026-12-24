@@ -9,8 +9,15 @@
 #include "tone.h"
 #include "player.h"
 #include "music_queue.h"
+#include "formats.h"
+#include "playlist.h"
+#include "presses.h"
 #include "profile.h"
 #include "resampler.h"
+#ifdef MUSIC_USB
+#include "pc_desk.h"
+#include "pico.h"
+#endif
 
 #define MAX_SEGMENTS    16
 #define OUT_CHUNK       2048     // Output frames produced per pump step
@@ -78,7 +85,7 @@ static int seg_head, seg_count;
 static const char *last_error;
 static char error_buf[80];
 
-static int32_t inbuf[4096 * 2];
+static TWL_BSS int32_t inbuf[4096 * 2];        // Leaves the first 4 MiB to common code
 
 // cpuGetTiming() ticks spent decoding and resampling (see player_take_times).
 static uint32_t time_dec, time_src;
@@ -185,10 +192,53 @@ static void use_ready(void)
     strcpy(active_path, decoder_path);
 }
 
+// Songs that are played into the void up to their target can take a while.
+// Any new key or touch ends such a seek where it is, B ends a slow opening.
+static struct { uint32_t held, start; bool seeking, brief, slow; } wait;
+void (*player_waiting)(void);
+
+static bool keep_going(void)
+{
+    uint32_t keys = presses_now() & ~KEY_LID, fresh = keys & ~wait.held;
+    wait.held &= keys;
+    if (wait.seeking)
+    {
+        wait.slow = wait.brief && !fresh && cpuGetTiming() - wait.start >= BUS_CLOCK / 2;
+        return !fresh && !wait.slow;
+    }
+    return !(fresh & KEY_B) || cpuGetTiming() - wait.start < BUS_CLOCK / 2;
+}
+
+static void wait_begin(bool seeking)
+{
+    wait.held = presses_now();
+    wait.start = cpuGetTiming();
+    wait.seeking = wait.brief = seeking;
+    wait.slow = false;
+    decoder_poll = keep_going;
+}
+
+static uint64_t seek_song(decoder_t *d, uint64_t frame)
+{
+    wait_begin(true);
+    uint64_t reached = decoder_seek(d, frame);
+    if (wait.slow)
+    {
+        // Say so once, then go on from there. Out here the stack has room to draw.
+        if (player_waiting) player_waiting();
+        wait.brief = false;
+        reached = decoder_seek(d, frame);
+    }
+    decoder_poll = NULL;
+    return reached;
+}
+
 static decoder_t *prepare_at(const music_queue_t *q, int index, uint32_t ms, const mp3_point_t *hint)
 {
     music_queue_path(q, index, decoder_path);
+    wait_begin(false);
     decoder_t *next = decoder_open(decoder_path, &ready.raw, error_buf, sizeof(error_buf));
+    decoder_poll = NULL;
     if (!next)
     {
         last_error = error_buf;
@@ -227,7 +277,7 @@ static decoder_t *prepare_at(const music_queue_t *q, int index, uint32_t ms, con
     }
     if (!matched && (ready.origin || f))
     {
-        uint64_t reached = decoder_seek(next, ready.origin + f);
+        uint64_t reached = seek_song(next, ready.origin + f);
         if (reached < ready.origin || (next->exact_seek && reached != ready.origin + f))
         {
             last_error = "Invalid seek position";
@@ -486,7 +536,7 @@ static void start_stream(int index, uint64_t seek_frame, bool paused,
     dec->exact_seek = src_origin || src_limit || loop.phase;
     if (reuse || (seek_frame && (!prepared || ready.initial != seek_frame)))
     {
-        uint64_t actual = decoder_seek(dec, src_origin + seek_frame);
+        uint64_t actual = seek_song(dec, src_origin + seek_frame);
         if (actual < src_origin || dec->io_failed)
         {
             close_decoder();
@@ -557,8 +607,40 @@ static bool open_queue_at(music_queue_t *candidate, int start, uint32_t resume_m
     return state != PS_STOPPED;
 }
 
+static void feed_audio(void);
+
+// The folder as a list, with the songs inside the selected file in its place
+static bool open_songs(const browser_t *b, int selected, unsigned songs, uint32_t resume_ms, bool paused)
+{
+    static char path[512];
+    song_list_t list = {0};
+    music_queue_t candidate = {0};
+    int start = 0;
+    for (int i = 0; i < b->count && !list.failed; i++)
+    {
+        if (!(i & 63)) feed_audio();
+        if (b->entries[i].dir || !format_find(b->entries[i].name)) continue;
+        const char *file = browser_path(b, i);
+        if (i == selected) start = list.count;
+        for (unsigned k = 1; k <= (i == selected ? songs : 1); k++)
+        {
+            int n = snprintf(path, sizeof(path), i == selected ? "%s*%u" : "%s", file, k);
+            if (n < (int)sizeof(path)) song_add(&list, &(song_t){.path = path});
+        }
+    }
+    bool ok = song_finish(&list, &candidate) && open_queue_at(&candidate, start, resume_ms, paused, false, NULL);
+    song_free(&list);
+    free(candidate.slots);
+    return ok;
+}
+
 bool player_open_folder(const browser_t *b, int selected, uint32_t resume_ms, bool paused)
 {
+    if (selected >= 0 && selected < b->count && !b->entries[selected].dir)
+    {
+        unsigned songs = decoder_songs(browser_path(b, selected));
+        if (songs > 1 && open_songs(b, selected, songs, resume_ms, paused)) return true;
+    }
     return open_folder_at(b, selected, resume_ms, paused, NULL);
 }
 
@@ -746,9 +828,7 @@ const char *player_queue_name(int pos)
         return "";
     int i = queue.slots[pos].order;
     if (queue.clips && queue.clips[i].title) return queue.text + queue.clips[i].title;
-    const char *name = queue.text + queue.slots[i].offset;
-    const char *slash = strrchr(name, '/');
-    return slash ? slash + 1 : name;
+    return format_label(queue.text + queue.slots[i].offset);
 }
 
 int player_queue_pos(void)
@@ -901,6 +981,43 @@ static bool edit_queue(const song_t *addition, int remove, bool next)
 bool player_add_song(const song_t *song, bool next) { return song && edit_queue(song, -1, next); }
 bool player_remove(int pos) { return edit_queue(NULL, pos, false); }
 
+// What the channels of a synthesizer played, by output position: the decoder is
+// up to a second ahead of the sound.
+enum { METERS = 32 };
+static TWL_BSS struct { uint64_t at; uint8_t count, level[DECODER_LEVELS]; } meters[METERS];
+static unsigned meter_next;
+
+static void note_levels(void)
+{
+    if (!dec->ops->levels && !meters[(meter_next - 1) % METERS].count) return;
+    uint64_t at = audio_frames_written();
+    if (meter_next)
+    {
+        uint64_t last = meters[(meter_next - 1) % METERS].at;
+        // The buffer was emptied: what was noted has not been heard.
+        if (at < last) meter_next = 0;
+        // Far enough apart that the table covers a full buffer
+        else if (at - last < PCM_FIFO_FRAMES / (METERS - 2)) return;
+    }
+    unsigned i = meter_next++ % METERS;
+    meters[i].at = at;
+    meters[i].count = dec->ops->levels ? dec->ops->levels(dec, meters[i].level) : 0;
+}
+
+unsigned player_channels(uint8_t level[DECODER_LEVELS])
+{
+    if (borrowed || state != PS_PLAYING) return 0;
+    uint64_t now = audio_frames_played();
+    for (unsigned k = 1; k <= METERS && k <= meter_next; k++)
+    {
+        unsigned i = (meter_next - k) % METERS;
+        if (meters[i].at > now) continue;
+        memcpy(level, meters[i].level, meters[i].count);
+        return meters[i].count;
+    }
+    return 0;
+}
+
 bool player_pump(void)
 {
     if (borrowed || state == PS_STOPPED) return false;
@@ -941,6 +1058,7 @@ bool player_pump(void)
     time_dec += t2 - t1;
     if (n > 0)
     {
+        note_levels();
         src_cursor += n;
         decoded_any = true;
         empty_tracks = 0;
@@ -1200,6 +1318,9 @@ void player_set_low_latency(bool on)
 
 bool player_audio_low(void)
 {
+#ifdef MUSIC_USB
+    if (pico_usb_speaker()) return !pico_usb_relaxed();      // the PC's sound has a much shorter queue
+#endif
     // The EQ target itself is below the normal low-water mark.
     return !draining && audio_fifo_level() < (low_latency ? LOW_FIFO / 2 : 16384) + decoder_margin();
 }

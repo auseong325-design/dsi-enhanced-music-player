@@ -20,6 +20,8 @@ typedef struct {
     int result; // -1 before first transfer
 } pc_view;
 
+// The button on the page of a connected PC that opens its remote control.
+enum { PC_REMOTE_X=68, PC_REMOTE_Y=130, PC_REMOTE_W=120 };
 const pc_view *pc_status(void);
 bool pc_visible(void);
 bool pc_waiting(void);

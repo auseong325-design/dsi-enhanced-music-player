@@ -17,9 +17,10 @@
 #include "profile.h"
 #include "library.h"
 
-#define APP_VERSION "0.54.0-alpha.10"
+#define APP_VERSION "1.0.0"
 
-typedef enum { MODE_BROWSER, MODE_PLAYER, MODE_SETTINGS, MODE_QUEUE, MODE_LIBRARY, MODE_READER, MODE_MOVIE } app_mode_t;
+typedef enum { MODE_BROWSER, MODE_PLAYER, MODE_SETTINGS, MODE_QUEUE, MODE_LIBRARY, MODE_READER, MODE_MOVIE,
+               MODE_STUDIO } app_mode_t;
 
 typedef enum {
     ACT_NONE,
@@ -40,7 +41,7 @@ typedef enum {
     ACT_VOLUME,             // arg: dB step
     ACT_SETTINGS_PAGE, ACT_SETTINGS_MOVE, ACT_SETTINGS_STEP, ACT_SETTINGS_TAP,
     ACT_BLOCK, ACT_IDLE, ACT_ECONOMY, ACT_DRIVES,
-    ACT_LANGUAGE, ACT_EFFECTS, ACT_MOTION, ACT_LID_LOCK, ACT_SAVER, ACT_SAVER_PREVIEW,
+    ACT_LANGUAGE, ACT_EFFECTS, ACT_START_SOUND, ACT_MOTION, ACT_LID_LOCK, ACT_SAVER, ACT_SAVER_PREVIEW,
     ACT_CYCLE_OPEN, ACT_CYCLE_MOVE, ACT_CYCLE_SET, ACT_CYCLE_ALL,
     ACT_BIND_OPEN, ACT_BIND_CHOOSE, ACT_BIND_MOVE, ACT_BIND_APPLY, ACT_BIND_BACK, ACT_BIND_RESET,
     ACT_REPLAYGAIN,         // 0 = off, 1 = track, 2 = album
@@ -55,6 +56,7 @@ typedef enum {
     ACT_LIST_UP,            // parent folder
     ACT_LOG_WRITE, ACT_LOG_DETAIL,
     ACT_READ_CHECK,         // storage read check of the entry under the cursor
+    ACT_CARD_TEST,          // how quickly its card reads while the music goes on
     ACT_SHOW_SETTINGS,      // arg: 1 = show, 0 = back to the previous screen, -1 = toggle
     ACT_LIST_SELECT,        // arg: entry index (moves the cursor, no open)
     ACT_LIST_TOP,           // arg: first visible entry (scrolling)
@@ -93,6 +95,14 @@ typedef enum {
     ACT_LIBRARY_KEY,        // arg: keycap id, pressed without moving the focus
     ACT_LIBRARY_FOCUS,      // arg: keycap id under the stylus
     ACT_LIBRARY_CARET,      // arg: byte offset in the typed line
+    // The drawer (studio/studio.h)
+    ACT_STUDIO,             // arg: page
+    ACT_STUDIO_CLOSE,
+    ACT_STUDIO_FILE,        // arg: page that takes the file under the cursor
+    ACT_TRASH, ACT_SCREENSHOT,
+    ACT_WALL,               // the open picture, or arg 1: the file under the cursor, behind the player
+    ACT_WALL_OFF,
+    ACT_FILM_TEXT,          // 0: next subtitle language or off, else a shift in ms
 } action_t;
 
 typedef struct {
@@ -110,6 +120,7 @@ typedef struct {
     app_mode_t mode;
     bool screens_visible;
     now_playing_t np;
+    bool pc;                // np is what a connected PC plays through this console
     audio_status_t st;
     browser_t *br;          // The UI may adjust br->top to keep the cursor in view
     int vol_db;             // 0 .. -40, -41 = mute
@@ -157,6 +168,8 @@ typedef struct {
 // "sd:/" or "fat:/" as reported by the launcher, set before app_init().
 // NULL keeps the cartridge first.
 extern const char *app_launch_drive;
+// Before app_init(), for the picture at the start: the setting on the card.
+bool app_start_sound(void);
 bool app_init(bool fat_ok);
 // After app_init: saved settings and the last track (paused where it was).
 void app_restore(void);
@@ -173,11 +186,25 @@ void app_lid(bool closed);
 void app_activity(void);
 void app_controls(const app_model_t *m, uint32_t down, uint32_t held, uint32_t up, uint32_t rep);
 void app_background(void);
+// After ui_draw(): what waits for a finished picture.
+void app_drawn(const app_model_t *m);
+#ifdef MUSIC_USB
+// What the USB page remembers (USB_PREF_*), and the screens of a console
+// whose PC went to sleep. False if they were off already.
+unsigned app_usb_memory(void);
+void app_usb_remember(unsigned bits);
+// USB_EQ and USB_TONE of the PC's sound, and its curve; NULL = no equalizer.
+const int8_t *app_usb_sound(uint8_t *choice);
+void app_usb_choose(unsigned sound);
+bool app_rest(void);
+void app_say(const char *s);            // a line for three seconds, outside the drawer
+#endif
 // Once per second: CPU accounting over 'span' cpuGetTiming() ticks.
 void app_stats(uint32_t span, uint32_t ui_ticks);
 
 // True once ACT_EXIT was requested (the main loop ends).
 bool app_exit_requested(void);
+bool app_editable(const char *path);     // a text file the memo pad can change
 
 // Provided by main.c.
 uint32_t main_stack_free(void);

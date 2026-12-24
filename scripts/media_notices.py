@@ -106,7 +106,7 @@ def write_notices(output, scripts, notices, exe=None):
 
     if sys.version.split()[0] != '3.12.10':
         raise SystemExit('Match the bundled CPython notices to the interpreter version')
-    text = ["DSi Music conversion engine", "Python " + sys.version.split()[0],
+    text = ["DSi Fliptune conversion engine", "Python " + sys.version.split()[0],
             "FFmpeg is supplied by imageio-ffmpeg. See the FFmpeg section below."]
     python_license = Path(sys.base_prefix) / "LICENSE.txt"
     if python_license.is_file():

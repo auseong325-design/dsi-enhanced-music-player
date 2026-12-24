@@ -120,7 +120,8 @@ internal sealed partial class StudioForm
                 g.Clear(s.Panel);
                 var c=new Canvas(g,s,app.fonts,scale,null,null,null);
                 c.Header(R(0,0,286,19));
-                c.Text("♪   DSi Music",R(8,0,244,19),s.Tab,12,true);
+                if(app.prefs.Icon) Brand.Icon(c,R(8,2,16,16));
+                Brand.Mark(c,app.prefs.Icon?30:9,14,9,s.Tab);
                 c.Image(app.albumArt??s.Cover,R(8,25,48,48));
                 c.Text(app.localTitle,R(64,26,213,22),s.Ink,14,true);
                 c.Text(app.localArtist,R(64,49,213,18),s.Subtle,12);

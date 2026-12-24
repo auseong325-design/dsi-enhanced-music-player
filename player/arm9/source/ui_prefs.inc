@@ -1,8 +1,9 @@
 // Both input paths use the same page, row and option numbers. Only the
-// selected row's hint is rendered, leaving all five touch targets visible.
+// selected row's hint is rendered, leaving all touch targets visible.
 #define PREF_X 82
 #define PREF_Y 49
-#define PREF_H 28
+#define PREF_H(page) ((page) == PAGE_SOUND ? 23 : 28)
+#define PREF_TOP(page, row) (PREF_Y + (row) * PREF_H(page) + ((page) == PAGE_SOUND ? 1 : 4))
 #define BIND_Y 24
 #define BIND_END 164
 #define SET_H 20
@@ -30,6 +31,9 @@ static const struct {
         {"효과음","UI sounds"}, {"대기는 음악이 멈췄을 때만 재생","Idle plays only when music is stopped."},
         {"약 · 보통은 음악을 들을 때도 재생","Soft and On also play over music."},
         4, {{"끔","Off"},{"대기","Idle"},{"약","Soft"},{"보통","On"}}},
+    [ROW_START] = {
+        {"시작 소리","Start sound"}, {"켤 때 그림과 함께 나는 소리","The sound of the opening picture."},
+        {"끄면 그림만 조용히 나옵니다","Off shows the picture in silence."}, 2},
     [ROW_SLEEP] = {
         {"취침 예약","Sleep"}, {"예약한 시간에 재생과 화면을 끕니다","Pause music and turn off both screens."},
         {"예약 시간은 이번 실행에만 적용","The timer lasts for this session."},
@@ -90,9 +94,9 @@ static const struct {
         {"자동은 저장 장치에 맞춰 선택","Auto adapts to the storage device."},
         5, {{"자동","Auto"},{"16","16"},{"32","32"},{"64","64"},{"128","128"}}},
     [ROW_CHECK] = {
-        {"읽기 검사","Read test"}, {"목록에서 고른 곡을 읽어 봅니다","Test the file selected in the browser."},
-        {"재생을 멈춘 뒤 시작하세요","Pause the music before starting."},
-        1, {{"검사 시작  ▶","Start test  ▶"}}}
+        {"읽기 검사","Read test"}, {"고른 곡 비교, 또는 카드의 속도 측정","Compare one file, or time the card."},
+        {"카드 속도는 음악을 튼 채로 재요","Leave the music on for the card speed."},
+        2, {{"고른 곡","File"},{"카드 속도","Card speed"}}}
 };
 
 static const char *const bind_keys[BIND_COUNT] = {
@@ -102,7 +106,8 @@ static const label_t bind_labels[FN_COUNT] = {
     {"기본","Default"}, {"재생","Play"}, {"목록","Files"}, {"메뉴","Menu"}, {"위 화면","View"},
     {"-10초","-10s"}, {"+10초","+10s"}, {"음량 +","Vol +"}, {"음량 -","Vol -"},
     {"이전 곡","Previous"}, {"다음 곡","Next"}, {"대기열","Queue"}, {"즐겨찾기","Favorite"},
-    {"반복","Repeat"}, {"섞기","Shuffle"}, {"구간","A-B"}, {"사용 안 함","None"}
+    {"반복","Repeat"}, {"섞기","Shuffle"}, {"구간","A-B"}, {"사용 안 함","None"},
+    {"서랍","Drawer"}, {"빠른 메모","Memo"}, {"장난감","Toys"}
 };
 static const label_t yes_no[2] = {{"끔","Off"},{"켬","On"}};
 
@@ -126,6 +131,7 @@ static int pref_value(const app_model_t *m, int item)
     case ROW_HEADROOM: return m->headroom_step;
     case ROW_GAIN: return m->replaygain;
     case ROW_EFFECTS: return m->prefs.effects;
+    case ROW_START: return m->prefs.start_sound;
     case ROW_SLEEP: return !m->sleep_min ? 0 : m->sleep_min <= 15 ? 1 : m->sleep_min <= 30 ? 2 : 3;
     case ROW_EQ: return m->eq_on;
     case ROW_THEME: return m->theme;
@@ -162,8 +168,8 @@ static uint32_t pref_key(const app_model_t *m)
 {
     uint32_t key = hi(hi(hi(101, m->settings_page), m->settings_row), language_en);
     key = hi(hi(hi(hi(key, m->eq_avail), m->eq_preset), m->tone), m->save_failed);
-    for (int i = 0; i < PREF_ROWS; i++)
-        key = hi(key, pref_value(m, m->settings_page * PREF_ROWS + i));
+    for (int i = 0; i < page_rows(m->settings_page); i++)
+        key = hi(key, pref_value(m, page_item(m->settings_page, i)));
     key = hi(hi(key, m->bind_slot), m->bind_choice);
     key = hi(hi(key, m->cycle_row), m->prefs.top_cycle);
     if (m->bind_slot >= 0)
@@ -204,7 +210,7 @@ static const char *theme_caption(int n)
 
 static void draw_pref_help(const app_model_t *m)
 {
-    int item = m->settings_page * PREF_ROWS + m->settings_row;
+    int item = page_item(m->settings_page, m->settings_row);
     uint32_t key = hi(pref_key(m), m->theme_cursor);
     if (item == ROW_SLEEP) key = hi(key, (m->sleep_left_s + 59) / 60);
     if (item == ROW_SAVER || item == ROW_TIMEOUT) key = hi(hi(key, m->idle), m->prefs.saver);
@@ -283,7 +289,7 @@ static void draw_pref_help(const app_model_t *m)
     {
         snprintf(value, sizeof(value), TX("읽기 단위  %u KiB","Read size  %u KiB"), decoder_block_kib());
         current = value;
-        if (item == ROW_CHECK) action = TX("A 검사 시작","A Start test");
+        if (item == ROW_CHECK) action = TX("◀ 고른 곡   ▶ 속도","◀ File   ▶ Speed");
     }
     else if (item == ROW_SLEEP && m->sleep_left_s)
     {
@@ -324,7 +330,7 @@ static void draw_pref_help(const app_model_t *m)
     int w=m->theme_cursor>=0 ? 240*(m->theme_cursor+1)/skin_count() :
           m->bind_choice>=0 ? 240*(m->bind_choice+1)/(FN_COUNT-1) :
           m->bind_slot>=0 ? 240*(m->bind_slot+1)/BIND_COUNT :
-          m->cycle_row>=0 ? 240*(m->cycle_row+1)/TOP_VIEWS : 48*(m->settings_row+1);
+          m->cycle_row>=0 ? 240*(m->cycle_row+1)/TOP_VIEWS : 240*(m->settings_row+1)/page_rows(m->settings_page);
     if (!put_bar(TOP, "prog_fill", 8, 128, w))
     {
         rrect(TOP, 8, 128, 240, 6, T->line);
@@ -337,7 +343,7 @@ static void draw_pref_help(const app_model_t *m)
 static void draw_bindings(const app_model_t *m)
 {
     bool picking = m->bind_choice >= 0;
-    int h = (BIND_END - BIND_Y) / (picking ? 4 : 3);
+    int h = (BIND_END - BIND_Y) / (picking ? 5 : 3);
     for (int i = 0; i < (picking ? FN_COUNT - 1 : BIND_COUNT); i++)
     {
         int x = 3 + (i % 4) * 63, y = BIND_Y + (i / 4) * h;
@@ -345,8 +351,7 @@ static void draw_bindings(const app_model_t *m)
         int fn = picking ? i + 1 : binding_action(&m->prefs, i);
         if (picking)
         {
-            if (!put_wide(BOT,on ? "btn4_on" : "btn4_off",x,y,61))
-                rrect(BOT,x,y,61,32,on ? T->accent : T->button);
+            kit_box(BOT,"btn4",x,y,61,26,on);
         }
         else if (!put_wide(BOT,on ? "seg54_on" : "seg54_off",x+3,y+3,54))
             rrect(BOT,x+3,y+3,54,20,on ? T->accent : T->button);
@@ -356,7 +361,7 @@ static void draw_bindings(const app_model_t *m)
             text_center(BOT,FONT_12,x,y+7,61,bind_keys[i],fg);
             if (m->prefs.binding[i]) rect(BOT,x+48,y+8,4,4,fg);
         }
-        text_center(BOT,FONT_12,x,y+(picking ? 10 : 26),61,
+        text_center(BOT,FONT_12,x,y+(picking ? 7 : 26),61,
                     local_label(bind_labels[fn]),picking ? fg : T->text);
     }
     button(BOT, "seg82", 4, 167, 82, SET_H, false, TX("B 뒤로","B Back"));
@@ -397,7 +402,7 @@ static void draw_cycle(const app_model_t *m)
     text_right(BOT, FONT_12, 170, 30, 77, status, T->sub);
     for (int i = 0; i < TOP_VIEWS; i++)
     {
-        int y = PREF_Y + i * PREF_H + 4;
+        int y = PREF_TOP(PAGE_DISPLAY, i);
         if (i == m->cycle_row) triangle(BOT,3,y+6,5,9,1,T->accent);
         stext(BOT, FONT_12, 9, y+4, 123, local_label(views[i]), T->text);
         bool enabled = mask & (1u<<i);
@@ -420,10 +425,10 @@ static void draw_prefs(const app_model_t *m)
         int x = i * 64;
         pref_button(x+2, 26, 60, on, local_label(pages[i]));
     }
-    for (int i = 0; i < PREF_ROWS; i++)
+    for (int i = 0; i < page_rows(m->settings_page); i++)
     {
-        int item = m->settings_page * PREF_ROWS + i;
-        int y = PREF_Y + i * PREF_H + 4;
+        int item = page_item(m->settings_page, i);
+        int y = PREF_TOP(m->settings_page, i);
         int n = rows[item].count;
         int sel = pref_value(m, item);
         if (i == m->settings_row) triangle(BOT,3,y+6,5,9,1,T->accent);
@@ -471,7 +476,7 @@ static app_action_t touch_prefs(const app_model_t *m, int px, int py)
     if (m->cycle_row >= 0)
     {
         if (py < PREF_Y) return act(ACT_NONE, 0);
-        int row = (py - PREF_Y) / PREF_H;
+        int row = (py - PREF_Y) / PREF_H(PAGE_DISPLAY);
         if (row < TOP_VIEWS)
             return act(ACT_CYCLE_SET, row * PREF_STRIDE + (px < 136 ? 0 : px < 194 ? 1 : 2));
         if (row == TOP_VIEWS && px < 94) return act(ACT_CYCLE_OPEN, 0);
@@ -483,15 +488,15 @@ static app_action_t touch_prefs(const app_model_t *m, int px, int py)
         if (py >= BIND_END) return act(px < 88 ? ACT_BIND_BACK : px >= 168 ? ACT_BIND_RESET : ACT_NONE, 0);
         if (py < BIND_Y) return act(ACT_NONE, 0);
         bool picking = m->bind_choice >= 0;
-        int h = (BIND_END - BIND_Y) / (picking ? 4 : 3);
+        int h = (BIND_END - BIND_Y) / (picking ? 5 : 3);
         int idx = ((py-BIND_Y)/h)*4 + (px >= 254 ? 3 : px < 2 ? 0 : (px-2)/63);
         if (idx >= (picking ? FN_COUNT - 1 : BIND_COUNT)) return act(ACT_NONE, 0);
         return act(picking ? ACT_BIND_APPLY : ACT_BIND_CHOOSE, idx);
     }
     if (py < PREF_Y) return act(ACT_SETTINGS_PAGE, px / 64);
-    int r = (py-PREF_Y) / PREF_H;
-    if (r >= PREF_ROWS) return act(ACT_NONE, 0);
-    int item = m->settings_page * PREF_ROWS + r, n = rows[item].count;
+    int r = (py-PREF_Y) / PREF_H(m->settings_page);
+    if (r >= page_rows(m->settings_page)) return act(ACT_NONE, 0);
+    int item = page_item(m->settings_page, r), n = rows[item].count;
     int x = px - PREF_X;
     if (item == ROW_TOP && x < 0) return act(ACT_SETTINGS_TAP, r * PREF_STRIDE + TOP_VIEWS + 1);
     if (item == ROW_SAVER && x >= 0)

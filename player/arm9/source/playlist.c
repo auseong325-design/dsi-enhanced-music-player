@@ -197,6 +197,8 @@ typedef struct { char text[512]; uint32_t a, b; } parsed_line_t;
 extern int music_playlist_line(parsed_line_t *, const void *, size_t, const char *, int, int,
                                const uint16_t *, char *);
 extern const uint16_t cp949_table[126 * 190];
+// As music_list_format counts them.
+enum { LIST_M3U, LIST_M3U8, LIST_CUE, LIST_WPL, LIST_ASX, LIST_PLS };
 typedef struct {
     int format, utf16;
     bool encoding_known;
@@ -204,7 +206,7 @@ typedef struct {
     char dir[512], path[512], artist[FIELD], album[FIELD], title[FIELD], performer[FIELD];
     char raw[MAX_LINE], scratch[4097];
     parsed_line_t line;
-    uint32_t first, end, track;
+    uint32_t first, end, track, number;
     unsigned used;
     bool in_track, indexed, same_file;
 } parser_t;
@@ -216,18 +218,17 @@ static void clear_track(parser_t *s)
     s->indexed = s->in_track = false;
 }
 
-static bool consume(parser_t *s)
+static bool apply(parser_t *s, int kind)
 {
     parsed_line_t *r = &s->line;
-    int kind = music_playlist_line(r, s->raw, s->used, s->dir, s->format, s->utf16, cp949_table, s->scratch);
-    s->used = 0;
-    bool cue = s->format == 2;
+    bool cue = s->format == LIST_CUE;
     if (kind < 0)
     {
         // A malformed CUE boundary must not silently widen the previous track.
         if (cue || kind == -2) return false;
         clear_track(s);
         s->artist[0] = s->album[0] = 0;
+        s->number = 0;
         return true;
     }
     switch (kind)
@@ -269,11 +270,23 @@ static bool consume(parser_t *s)
         break;
     case 7: s->first = r->a; s->end = r->b; return true;
     case 8: s->track = r->a; return true;
+    case 9: // PLS: the name follows its file
+        if (s->number && s->number == r->a && r->text[0])
+        {
+            s->list.rows[s->list.count - 1].clip.title = field(&s->list, r->text, FIELD);
+            s->list.clips = true;
+        }
+        return !s->list.failed;
+    case 10:
+        clear_track(s);
+        s->artist[0] = s->album[0] = 0;
+        return true;
     default: return false;
     }
     song_t song = { s->path, s->title, s->performer[0] ? s->performer : s->artist, s->album,
                     s->first, s->end, s->track };
     if (!song_add(&s->list, &song)) return false;
+    s->number = r->a;
     if (!cue)
     {
         clear_track(s);
@@ -282,12 +295,29 @@ static bool consume(parser_t *s)
     return true;
 }
 
+// The attributes of one WPL element come one by one, the path last.
+static bool consume(parser_t *s)
+{
+    bool ok = true;
+    for (int part = s->format == LIST_WPL ? 3 : 0; ok && part >= 0; part--)
+    {
+        int kind = music_playlist_line(&s->line, s->raw, s->used, s->dir, s->format | part * 16,
+                                       s->utf16, cp949_table, s->scratch);
+        if (kind == 11) break;
+        ok = apply(s, kind);
+    }
+    s->used = 0;
+    return ok;
+}
+
 static bool feed(parser_t *s, const char *p, size_t len)
 {
+    // Tags take the place of lines in a WPL or ASX file.
+    bool tags = s->format == LIST_WPL || s->format == LIST_ASX;
     if (!s->encoding_known)
     {
         s->encoding_known = true;
-        if (len >= 2 && s->format != 1)
+        if (len >= 2 && s->format != LIST_M3U8)
         {
             if (!memcmp(p, "\xff\xfe", 2)) s->utf16 = 1;
             if (!memcmp(p, "\xfe\xff", 2)) s->utf16 = 2;
@@ -304,13 +334,17 @@ static bool feed(parser_t *s, const char *p, size_t len)
         unsigned ch = b[i];
         if (s->utf16 == 1) ch |= b[i+1] << 8;
         if (s->utf16 == 2) ch = ch * 256 + b[i+1];
-        if (ch == '\r' || ch == '\n')
+        if (tags ? ch == '>' : ch == '\r' || ch == '\n')
         {
             if (s->used && !consume(s)) return false;
         }
         else
         {
-            if (s->used + width > sizeof(s->raw)) return false;
+            if (s->used + width > sizeof(s->raw))
+            {
+                if (!tags) return false;
+                continue; // A cut element is not a song
+            }
             s->raw[s->used++] = p[i];
             if (width == 2) s->raw[s->used++] = p[i+1];
         }
@@ -320,7 +354,7 @@ static bool feed(parser_t *s, const char *p, size_t len)
 
 static parser_t *new_parser(const char *dir, size_t n, int format)
 {
-    if (n >= 512 || !n || dir[n-1] != '/' || format < 0 || format > 2) return NULL;
+    if (n >= 512 || !n || dir[n-1] != '/' || format < 0 || format > LIST_PLS) return NULL;
     parser_t *s = calloc(1, sizeof(*s));
     if (s)
     {

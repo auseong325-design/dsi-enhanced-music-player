@@ -37,6 +37,7 @@ internal sealed partial class StudioForm
                 T("Switch to English", "한국어로 전환"), () =>
                 {
                     prefs.English = !prefs.English;
+                    messageUntil = 0;       // the last notice is in the other language
                     Remember(); ShowFiles();
                 });
             Divider(c, start - 117 - gap, y);

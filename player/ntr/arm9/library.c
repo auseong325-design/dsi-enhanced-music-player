@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 
 #include "decoder.h"
+#include "formats.h"
 #include "lang.h"
 #include "library.h"
 #include "pocket.h"
@@ -42,9 +43,9 @@ void lib_init(void (*p)(void), void (*scan)(uint32_t))
 {
     pump = p;
     progress = scan;
-    // A valid list from the start: the root with its two virtual rows.
+    // A valid list from the start: the root with its virtual rows.
     free_names(&lib);
-    lib = (list_t){ .kind = LIST_FOLDER, .cwd = LIB_ROOT, .virt = 2 };
+    lib = (list_t){ .kind = LIST_FOLDER, .cwd = LIB_ROOT, .virt = ROOT_ROWS };
 }
 
 // Called every few entries of a folder read and from the sort: keeps the
@@ -147,7 +148,8 @@ static add_t add(list_t *l, int *cap, size_t *bytes, const char *name, bool dir)
 static bool hidden_root(const char *name)
 {
     return !strcasecmp(name, "_dsmusic") || !strcasecmp(name, "_dsimusic") ||
-           !strcasecmp(name, "_dsiplayer") || !strcasecmp(name, "System Volume Information");
+           !strcasecmp(name, "_dsiplayer") || !strcasecmp(name, "System Volume Information") ||
+           !strcasecmp(name, "Drawer");     // its own row opens it
 }
 
 int lib_total(void)
@@ -155,27 +157,44 @@ int lib_total(void)
     return lib.virt + lib.count;
 }
 
+// Also true for a numbered song of the listed file, but not for its neighbours.
+static bool same_entry(const char *listed, const char *name)
+{
+    size_t n = song_split(name, strlen(name), NULL);
+    return !strcmp(listed, name) || (!strncmp(listed, name, n) && !listed[n]);
+}
+
 static void select_name(const char *name)
 {
     if (!name || !name[0])
         return;
+    int found = -1;
     for (int i = 0; i < lib.count; i++)
-        if (!strcmp(lib.entries[i].name, name))
-        {
-            lib_set_cursor(lib.virt + i);
-            return;
-        }
+    {
+        const char *listed = lib.entries[i].name;
+        if (!same_entry(listed, name)) continue;
+        found = i;
+        if (!strcmp(listed, name)) break;
+    }
+    if (found >= 0) lib_set_cursor(lib.virt + found);
 }
 
+#define DECLARE(e, o, f) extern const decoder_ops_t o __attribute__((weak));
+MUSIC_FORMATS(DECLARE)
 static ui_row_kind_t file_kind(const char *name)
 {
     const char *ext=strrchr(name,'.');
     if (!ext) return UI_ROW_INFO;
-    if (!strcasecmp(ext,".mp3")) return UI_ROW_MP3;
-    if (!strcasecmp(ext,".flac")) return UI_ROW_FLAC;
-    if (!strcasecmp(ext,".wav")) return UI_ROW_WAV;
     if (!strcasecmp(ext,".dpg")) return UI_ROW_FILM;
-    if (decoder_supported(name)) return UI_ROW_RETRO;
+    const music_format_t *f = format_find(name);
+    if (f)
+    {
+        static const decoder_ops_t *const lossless[] = {&flac_ops, &tta_ops, &wv_ops, &ape_ops},
+            *const played[] = {&midi_ops, &xmp_ops, &gme_ops, &vgm_ops, &sdat_ops, &gsf_ops};
+        for (unsigned i = 0; i < sizeof(lossless) / sizeof(*lossless); i++) if (f->ops == lossless[i]) return UI_ROW_FLAC;
+        for (unsigned i = 0; i < sizeof(played) / sizeof(*played); i++) if (f->ops == played[i]) return UI_ROW_RETRO;
+        return f->ops == &pcm_ops ? UI_ROW_WAV : UI_ROW_MP3;
+    }
     if (!strcasecmp(ext,".m3u") || !strcasecmp(ext,".m3u8")) return UI_ROW_LIST;
     if (!strcasecmp(ext,".txt") || !strcasecmp(ext,".md")) return UI_ROW_TEXT;
     if (!strcasecmp(ext,".jpg") || !strcasecmp(ext,".jpeg") || !strcasecmp(ext,".bmp") ||
@@ -234,7 +253,7 @@ bool lib_open_folder(const char *path, const char *select)
         return false;
     snprintf(next.cwd, sizeof(next.cwd), "%s%s", path, path[len - 1] == '/' ? "" : "/");
     bool root = !strcmp(next.cwd, LIB_ROOT);
-    next.virt = root ? 2 : 0;
+    next.virt = root ? ROOT_ROWS : 0;
 
     DIR *d = lib_card_ok ? opendir(next.cwd) : NULL;
     if (!d && !root)
@@ -350,7 +369,7 @@ bool lib_open_at(const char *dir, const char *name, bool favorites)
     // The cursor is on the entry only if the list still has it: a removed
     // favourite or an emptied folder leaves it on another row or on none.
     int i = lib.cursor - lib.virt;
-    return i >= 0 && i < lib.count && !lib.entries[i].dir && !strcmp(lib.entries[i].name, name);
+    return i >= 0 && i < lib.count && !lib.entries[i].dir && same_entry(lib.entries[i].name, name);
 }
 
 static void parent(const char *cwd, char *out, size_t n, char *child, size_t cn)
@@ -381,7 +400,7 @@ void lib_up(void)
     }
     if (lib.kind != LIST_FOLDER)
     {
-        int row = lib.kind == LIST_FAVORITES ? 0 : 1;
+        int row = lib.kind == LIST_FAVORITES ? ROOT_FAVORITES : ROOT_SETTINGS;
         if (lib_open_folder(LIB_ROOT, NULL))
             lib_set_cursor(row);
         return;
@@ -448,7 +467,7 @@ ui_row_kind_t lib_row_kind(int i)
     if (lib.kind == LIST_SETTINGS)
         return i >= SET_INFO_CPU ? UI_ROW_INFO : UI_ROW_SETTING;
     if (i < lib.virt)
-        return i == 0 ? UI_ROW_FAVORITES : UI_ROW_SETTINGS;
+        return i == ROOT_FAVORITES ? UI_ROW_FAVORITES : i == ROOT_SETTINGS ? UI_ROW_SETTINGS : UI_ROW_DRAWER;
     i -= lib.virt;
     if (i < 0 || i >= lib.count)
         return UI_ROW_INFO;
@@ -511,6 +530,7 @@ static void setting_text(int i, char *buf)
         k=settings.english ? "Visualizer" : "시각화";
         v=visual ? (settings.english ? "Spectrum" : "스펙트럼") : (settings.english ? "Stereo" : "좌우 레벨");
         break;
+    case SET_START: k=settings.english ? "Start sound" : "시작 소리"; v=start_quiet ? T(T_V_OFF) : T(T_V_ON); break;
     case SET_FIND: k=settings.english ? "Find in folder" : "폴더 검색"; v="SELECT + UP"; break;
 #endif
     case SET_INFO_CPU: snprintf(buf, 128, "%s", lib_info_cpu); return;
@@ -539,7 +559,7 @@ void lib_row(int i, ui_row_t *row, char *buf, const char *audible)
     }
     if (i < lib.virt)
     {
-        snprintf(buf, 128, "%s", T(i == 0 ? T_FAVORITES : T_SETTINGS));
+        snprintf(buf, 128, "%s", T(i == ROOT_FAVORITES ? T_FAVORITES : i == ROOT_SETTINGS ? T_SETTINGS : T_DRAWER));
         return;
     }
     if (i - lib.virt >= lib.count)
@@ -548,10 +568,18 @@ void lib_row(int i, ui_row_t *row, char *buf, const char *audible)
     row->name = lib.kind != LIST_FOLDER ? base_name(e->name) : e->name;
     if (e->dir)
         return;
+    unsigned song;
+    size_t length = song_split(row->name, strlen(row->name), &song);
+    if (song)
+    {
+        utf8_copy(buf, 120, row->name, length);
+        sprintf(buf + strlen(buf), " #%u", song);
+        row->name = buf;
+    }
     if (audible && audible[0])
     {
         size_t n = strlen(lib.cwd);
-        if (!strncmp(audible, lib.cwd, n) && !strcmp(audible + n, e->name))
+        if (!strncmp(audible, lib.cwd, n) && same_entry(e->name, audible + n))
             row->flags |= UI_ROWF_PLAYING;
     }
     // The star does not depend on anything being played.
@@ -590,7 +618,7 @@ bool fav_contains_rel(const char *name, const char *cwd)
         return false;
     size_t dn = strlen(dir);
     for (int i = 0; i < nfavs; i++)
-        if (!strncmp(favs[i], dir, dn) && !strcmp(favs[i] + dn, name))
+        if (!strncmp(favs[i], dir, dn) && same_entry(name, favs[i] + dn))
             return true;
     return false;
 }

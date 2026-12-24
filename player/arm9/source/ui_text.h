@@ -10,7 +10,8 @@
 #include "app.h"
 
 void uit_init(void);
-void uit_boot(const char *text);
+// The layers of the upper screen, also after the opening picture.
+void uit_top(void);
 // keep_bottom: leave the bottom bitmap's pixels (the caller repaints them
 // all); its console and text slots are still reset.
 void uit_repaint(bool keep_bottom);

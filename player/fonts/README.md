@@ -12,11 +12,16 @@ notices and the full license texts accompany the tables.
   © 2014–2021 Adobe (http://www.adobe.com/).
   [License](Noto-OFL.txt). This supplies 2,112 fallback characters in each table.
 
-Each table maps 20,454 Unicode characters, including the 11,172 modern
+Each table maps 20,861 Unicode characters, including the 11,172 modern
 Hangul syllables. The generator selects a subset, adjusts baselines and
 spacing, fits overheight glyphs, resolves missing compatibility forms and
 rasterizes the remaining outlines. Four symbols are drawn for this project.
-The fonts take 552,284 and 715,916 bytes. There is no run-time font engine.
+The fonts take 563,272 and 730,160 bytes. There is no run-time font engine.
+
+The toys carry letters as parts of their pictures. The printed ones are
+Galmuri11, and the handwriting is Nanum Pen Script, copyright 2010 NHN
+Corporation, under the same license ([text](NanumPen-OFL.txt)). The font
+files themselves are not in the player.
 
 A regular build uses these precompiled tables. To regenerate them from the
 pinned upstream downloads, use Python with Pillow 13.0.0 and FreeType 2.14.3.

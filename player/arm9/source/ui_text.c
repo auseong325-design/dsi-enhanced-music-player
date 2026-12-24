@@ -10,10 +10,12 @@
 #include <nds.h>
 
 #include "ui_text.h"
+#include "opening.h"
 #ifdef MUSIC_USB
 #include "pico.h"
 #endif
 #include "utext.h"
+#include "formats.h"
 
 // File list: 12 px Unicode lines, 14 px apart, below a 14 px header.
 #define LIST_ROWS 11
@@ -129,6 +131,13 @@ static void meter(char *out, int width, uint16_t peak)
 // ---------------------------------------------------------------------------
 // Setup
 
+static int top_layers(void)
+{
+    videoSetModeSub(MODE_5_2D);
+    consoleInit(&top, 0, BgType_Text4bpp, BgSize_T_256x256, 0, 1, false, true);
+    return bgInitSub(2, BgType_Bmp16, BgSize_B16_256x256, 2, 0);
+}
+
 void uit_init(void)
 {
     // The main engine (the only one with 3D, for the cover flow) drives the
@@ -136,22 +145,20 @@ void uit_init(void)
     // over a 16-bit bitmap on BG2 (32..128 KB) for Unicode text. Bottom:
     // 3D on BG0, console on BG1. Top (sub engine): console on BG0.
     videoSetMode(MODE_5_3D);
-    videoSetModeSub(MODE_5_2D);
     lcdMainOnBottom();
     vramSetBankA(VRAM_A_MAIN_BG);
     vramSetBankC(VRAM_C_SUB_BG);
-    consoleInit(&top, 0, BgType_Text4bpp, BgSize_T_256x256, 0, 1, false, true);
+    const int bg_top = top_layers();
     consoleInit(&bottom, 1, BgType_Text4bpp, BgSize_T_256x256, 0, 1, true, true);
-    int bg_top = bgInitSub(2, BgType_Bmp16, BgSize_B16_256x256, 2, 0);
     int bg_bottom = bgInit(2, BgType_Bmp16, BgSize_B16_256x256, 2, 0);
     utext_init(bg_top, bg_bottom);
     select_screen(SCREEN_TOP);
 }
 
-void uit_boot(const char *text)
+void uit_top(void)
 {
-    select_screen(SCREEN_TOP);
-    printf("%s", text);
+    top_layers();
+    clear_screen(SCREEN_TOP);
 }
 
 void uit_repaint(bool keep_bottom)
@@ -174,8 +181,9 @@ void uit_repaint(bool keep_bottom)
 
 void uit_fatal(const char *msg)
 {
+    if (isDSiMode()) opening_stop();    // its code is out of reach in DS mode
     clear_screen(SCREEN_TOP);
-    printf("DSi Hi-Fi Player\n\n\x1b[31mCANNOT START\x1b[39m\n\n%s\n", msg);
+    printf("DSi Fliptune\n\n\x1b[31mCANNOT START\x1b[39m\n\n%s\n", msg);
     while (1)
         swiWaitForVBlank();
 }
@@ -200,15 +208,15 @@ static void draw_top(const app_model_t *m)
     select_screen(SCREEN_TOP);
 
     char t[64], a[64];
-    row(0, "\x1b[36mDSi Hi-Fi Player\x1b[39m  v" APP_VERSION);
+    row(0, "\x1b[36mDSi Fliptune\x1b[39m  v" APP_VERSION);
     row(1, "--------------------------------");
     if (np->valid)
     {
-        const char *name = strrchr(np->path, '/');
+        const char *name = format_label(np->path);
         for (int y = 2; y <= 6; y++)
             row(y, "");
         utext_line(SCREEN_TOP, 0, 0, 16, 256,
-                   np->info.tags.title[0] ? np->info.tags.title : (name ? name + 1 : np->path), UTEXT_WHITE);
+                   np->info.tags.title[0] ? np->info.tags.title : name, UTEXT_WHITE);
         utext_line(SCREEN_TOP, 1, 0, 29, 256, np->info.tags.artist, UTEXT_WHITE);
         utext_line(SCREEN_TOP, 2, 0, 42, 256, np->info.tags.album, UTEXT_WHITE);
         row(7, "%s %d.%dkHz %dbit %s %dk%s", np->info.codec, np->info.rate / 1000,
@@ -318,11 +326,11 @@ static void draw_player(const app_model_t *m)
     const now_playing_t *np = &m->np;
     select_screen(SCREEN_BOTTOM);
 
-    const char *base = np->valid ? strrchr(np->path, '/') : NULL;
+    const char *base = np->valid ? format_label(np->path) : "";
     row(0, "Now playing %d/%d", np->valid ? np->index + 1 : 0, np->count);
     row(1, "");
     row(2, "");
-    utext_line(SCREEN_BOTTOM, 0, 0, 9, 256, np->valid ? (base ? base + 1 : np->path) : "",
+    utext_line(SCREEN_BOTTOM, 0, 0, 9, 256, base,
                UTEXT_WHITE);
 
     uint32_t pos = dragging ? drag_ms : np->pos_ms;
@@ -384,7 +392,7 @@ static void draw_browser(const app_model_t *m)
         if (idx >= br->count)
         {
             utext_line(SCREEN_BOTTOM, 1 + i, 0, y, 256,
-                       i == 0 && br->count == 0 ? "(no folders or MP3/FLAC files)" : "",
+                       i == 0 && br->count == 0 ? "(no folders or music files)" : "",
                        UTEXT_WHITE);
             continue;
         }

@@ -141,6 +141,9 @@ namespace DSiMusic
             Expect(Devices.IsOutput(Ep(false, "{0.0.0}.{k}", @"HDAUDIO\FUNC_01&VEN_10EC", "Speakers")), "ordinary output");
             Expect(Devices.IsOutput(Ep(false, "{0.0.0}.{l}", null, null)), "output without hardware id");
             Expect(!Devices.IsOutput(Ep(false, "{0.0.0}.{m}", @"USB\VID_CAFE&PID_5D1B&MI_00\1", "Renamed")), "DSi speaker by id rejected");
+            Expect(!Devices.IsOutput(Ep(false, "{0.0.0}.{q}", @"USB\VID_CAFE&PID_5D1C&MI_00\1", "Renamed")), "DSi speaker with remote rejected");
+            Expect(!Devices.IsOutput(Ep(false, "{0.0.0}.{s}", @"USB\VID_CAFE&PID_5D1D&MI_00\1", "Renamed")), "DSi speaker with song rejected");
+            Expect(!Devices.IsSource(Ep(true, "{0.0.1}.{r}", @"USB\VID_CAFE&PID_5D1C&MI_00\1", null)), "DSi speaker is not a source");
             Expect(!Devices.IsOutput(Ep(false, "{0.0.0}.{n}", @"USB\VID_CAFE&PID_5D1A&MI_00\1", null)), "DSi source render side rejected");
             Expect(!Devices.IsOutput(Ep(false, "{0.0.0}.{o}", @"BTHENUM\x", "dsi music speaker")), "speaker product name rejected");
             Expect(!Devices.IsOutput(Ep(true, "{0.0.1}.{p}", @"HDAUDIO\x", "Mic")), "capture is not an output");

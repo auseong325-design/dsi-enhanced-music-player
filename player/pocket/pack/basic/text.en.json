@@ -1,0 +1,12 @@
+{"menu": "Menu", "pause": "Pause", "play": "Play", "date": "{2}, {3} {1}", "days": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+ "months": ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], "quiet": "No song just now",
+ "link": "Connecting", "cut": "Hanging up", "packets": "{0} pkt", "won": "{0} won",
+ "home1": "1 Games", "home2": "2 My bill", "fresh": "New game", "select": "Select", "back": "Back",
+ "fee": "Price 2,000", "extra": "plus air time", "yours": "It is yours", "get": "Get it", "getting": "Wait", "got": "All here", "kb": "{0} / 150 KB", "start": "Start", "download": "Get a game",
+ "bill": "{3} bill", "base": "Basic", "notes": "21 texts", "games": "1 game", "air": "Air time", "sum": "Sum", "cap": "Cap 30,000 won", "fake": "Toy bill", "close": "Back",
+ "note": "A note", "note1": "This month:", "note2": "20,000 won", "note3": "At 30,000", "note4": "{0} rests", "ok": "OK", "look": "Bill",
+ "rest": "{0} rests", "rest1": "Open again on", "rest2": "the 1st", "rest3": "Your games", "rest4": "go on working", "mine": "My games",
+ "none1": "None so far", "none2": "{0} has one", "here": "This song", "top": "Best", "houses": "{0}",
+ "ready": "OK to fly", "over": "{0} roofs behind", "record": "A new best!", "near": "Best here: {0}", "again": "OK: once more", "paused": "Paused", "go_on": "OK: fly on", "lie": "Lay it flat", "best": "Best {0}",
+ "escaped": "Got away!", "escape": "{0} s, {1} won", "fastest": "Never faster",
+ "call": "Call", "clear": "Clear", "calling": "Calling", "hang": "End", "no_answer1": "Nobody", "no_answer2": "answers", "help1": "Emergency calls", "help2": "are not made"}

@@ -6,6 +6,8 @@
 #define ENABLE_HARDENING 1
 #define NONTHREADSAFE_PSEUDOSTACK 1
 #define OVERRIDE_celt_fatal 1
+// dsi_mdct.c
+#define OVERRIDE_clt_mdct_backward 1
 #define HAVE_STDINT_H 1
 #define HAVE_LRINT 1
 #define HAVE_LRINTF 1

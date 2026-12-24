@@ -2,6 +2,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <string.h>
@@ -10,7 +11,7 @@
 #include "player.h"
 #include "storage.h"
 
-static bool playing, loading;
+static bool playing, loading, full;
 static unsigned fail_at;
 ssize_t __real_write(int fd, const void *data, size_t n);
 ssize_t __wrap_write(int fd, const void *data, size_t n)
@@ -20,6 +21,7 @@ ssize_t __wrap_write(int fd, const void *data, size_t n)
 }
 bool player_playing(void) { return playing; }
 bool player_loading(void) { return loading; }
+bool player_background_ready(void) { return full; }
 static uint16_t pixels[96*96] __attribute__((aligned(32)));
 static uint16_t expected[96*96] __attribute__((aligned(32)));
 static const char *file="sd:/_dsimusic/covers.bin";
@@ -179,6 +181,172 @@ static void folders(void)
          "kept per folder, 293 of 4137 long names then give up, interrupt, 1200 short names");
 }
 
+// ---------------------------------------------------------------------------
+// Pieces: enough() stops at every question from the one numbered from on.
+static unsigned asked, from;
+static bool stop_now(void) { return ++asked>=from; }
+static unsigned turns;
+static cover_result_t look(const char *song, const track_info_t *info, unsigned step)
+{
+    cover_result_t got;
+    memset(pixels,0x11,sizeof(pixels));
+    turns=0;
+    do
+    {
+        asked=0;
+        from=step;
+        got=cover_fetch(song,info,pixels,96,0x8000,stop_now);
+        assert(++turns<200000);
+    } while (got==COVER_LATER);
+    return got;
+}
+
+static void want(const char *from_file, const track_info_t *info)
+{
+    art_src_t s={0};
+    strcpy(s.path,from_file);
+    if (info) { s.offset=info->art_offset; s.size=info->art_size; }
+    assert(art_decode(&s,expected,96,0x8000) && !memcmp(pixels,expected,sizeof(pixels)));
+}
+
+static unsigned descriptors(void)
+{
+    unsigned n=0;
+    DIR *d=opendir("/proc/self/fd");
+    while (readdir(d)) n++;
+    closedir(d);
+    return n;
+}
+
+// Two songs of an album: other words in front, the same picture
+static track_info_t song(const char *path, const char *picture, unsigned words, unsigned after)
+{
+    struct stat st;
+    assert(!stat(picture,&st));
+    put(picture,path);
+    int fd=open(path,O_RDWR);
+    char *all=malloc(st.st_size);
+    assert(fd>=0 && all && read(fd,all,st.st_size)==st.st_size);
+    for (unsigned i=0;i<words;i++) assert(pwrite(fd,path+i%8,1,i)==1);
+    assert(pwrite(fd,all,st.st_size,words)==st.st_size);
+    for (unsigned i=0;i<after;i++) assert(pwrite(fd,path+i%8,1,words+st.st_size+i)==1);
+    free(all);
+    assert(!close(fd));
+    return (track_info_t){.art_offset=words,.art_size=(uint32_t)st.st_size};
+}
+
+static bool drawn_for(const char *path, const track_info_t *info, char *out, size_t size)
+{
+    (void)info;
+    if (!strstr(path,"02.mp3")) return false;
+    snprintf(out,size,"edges-61.png");
+    return true;
+}
+
+static void in_pieces(void)
+{
+    static const char *dir="sd:/Album";
+    wipe(dir);
+    unlink(file);
+    assert(!mkdir(dir,0755));
+    const char *picture="scene-0.jpg";
+    const track_info_t one=song("sd:/Album/01.mp3",picture,700,3000), two=song("sd:/Album/02.mp3",picture,1333,10);
+    const unsigned open_files=descriptors();
+
+    // Cut anywhere, the picture is the same; the copy is written by the call after it.
+    for (unsigned step=1;step<=9;step++)
+    {
+        assert(look("sd:/Album/01.mp3",&one,step)==COVER_READY && art_last_error==200 && turns>1);
+        want("sd:/Album/01.mp3",&one);
+        assert(length()==-1);
+        if (step<9) { playing=true; cover_settle(); cover_drop(); playing=false; assert(length()==-1); }
+    }
+    cover_settle();
+    assert(length()==2048+19456);
+    // The other song of the album finds it, without a second copy.
+    assert(look("sd:/Album/02.mp3",&two,1)==COVER_READY && art_last_error==400 && turns==1);
+    want("sd:/Album/01.mp3",&one);
+    cover_settle();
+    assert(length()==2048+19456);
+    // A picture that differs only near its end is another one.
+    track_info_t end=song("sd:/Album/03.mp3",picture,700,0);
+    flip(0);                        // of the cache: both headers must hold
+    assert(look("sd:/Album/01.mp3",&one,1)==COVER_READY);
+    cover_settle();
+    int fd=open("sd:/Album/03.mp3",O_RDWR);
+    assert(fd>=0 && pwrite(fd,"\1\2\3\4",4,700+end.art_size-40)==4 && !close(fd));
+    look("sd:/Album/03.mp3",&end,1);
+    assert(art_last_error!=400);
+    cover_drop();
+
+    // While a song plays the copy waits for a full buffer, but nobody waits for the copy.
+    unlink(file);
+    playing=true;
+    assert(look("sd:/Album/01.mp3",&one,3)==COVER_READY);
+    for (int i=0;i<5;i++) cover_settle();
+    assert(length()==-1);
+    full=true;
+    cover_settle();
+    assert(length()==2048+19456);
+    unlink(file);
+    full=false;
+    assert(look("sd:/Album/01.mp3",&one,3)==COVER_READY && look("sd:/Album/none.mp3",NULL,1)==COVER_NONE);
+    full=true;
+    cover_settle();
+    assert(length()==-1);
+    assert(look("sd:/Album/01.mp3",&one,3)==COVER_READY);
+    cover_settle();
+    assert(length()==2048+19456);
+    assert(look("sd:/Album/02.mp3",&two,3)==COVER_READY && art_last_error==400);
+    playing=full=false;
+
+    // Dropped or left for another song at any point: nothing stays open.
+    unlink(file);
+    const unsigned all=(look("sd:/Album/01.mp3",&one,1),turns);
+    cover_drop();
+    unlink(file);
+    for (unsigned n=1;n<all;n+=all/40+1)
+    {
+        for (unsigned i=0;i<n;i++)
+        {
+            asked=0; from=1;
+            assert(cover_fetch("sd:/Album/01.mp3",&one,pixels,96,0x8000,stop_now)==COVER_LATER);
+        }
+        if (n&1) cover_drop();
+        assert(cover_fetch("sd:/Album/none.mp3",NULL,pixels,96,0x8000,NULL)==COVER_NONE);
+        assert(descriptors()==open_files && length()==-1);
+    }
+
+    // The search through a folder goes on where it stopped.
+    char name[64];
+    for (int i=10;i<400;i++) { snprintf(name,sizeof(name),"sd:/Album/%03d.mp3",i); put(NULL,name); }
+    put("edges-61.png","sd:/Album/front.png");
+    cover_forget();
+    assert(look("sd:/Album/010.mp3",NULL,1)==COVER_READY && turns>390/16);
+    want("edges-61.png",NULL);
+    // Damaged inside: the file of the folder. None there either: none.
+    track_info_t bad={.art_offset=0,.art_size=3000};
+    assert(look("sd:/Album/02.mp3",&bad,1)==COVER_READY);
+    want("edges-61.png",NULL);
+    cover_drop();
+    assert(!unlink("sd:/Album/front.png"));
+    cover_forget();
+    assert(look("sd:/Album/02.mp3",&bad,1)==COVER_NONE);
+    // A cover drawn by hand comes first.
+    cover_drawn=drawn_for;
+    assert(look("sd:/Album/02.mp3",&two,1)==COVER_READY);
+    want("edges-61.png",NULL);
+    assert(look("sd:/Album/01.mp3",&one,1)==COVER_READY);
+    want("sd:/Album/01.mp3",&one);
+    cover_drawn=NULL;
+    cover_drop();
+    assert(descriptors()==open_files);
+    unlink(file);
+    wipe(dir);
+    printf("Pieces PASS: cut at every question, one copy for an album, written behind a full buffer, "
+           "dropped at %u points, folder search goes on\n",all<40 ? all : 40);
+}
+
 int main(void)
 {
     config_set_root("sd:/");
@@ -245,4 +413,5 @@ int main(void)
     assert(access("fat:/_dsimusic/covers.bin",F_OK)<0);
     puts("Cache PASS: 128 slots, 2492416 bytes, idle-only writes, rotated indexes, file identity, CRC");
     folders();
+    in_pieces();
 }

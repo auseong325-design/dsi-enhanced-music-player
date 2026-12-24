@@ -8,7 +8,7 @@ fn kind(path: &[u8]) -> u32 {
     };
     let ext = &path[dot + 1..];
     let matches = |choices: &[&[u8]]| choices.iter().any(|s| ext.eq_ignore_ascii_case(s));
-    if matches(&[b"mp3", b"flac"]) || (cfg!(feature = "ntr") && matches(&[b"wav", b"mod", b"xm", b"s3m", b"nsf", b"gbs", b"vgm"])) {
+    if crate::formats::playable(path) {
         return 0;
     }
     if matches(&[
@@ -31,7 +31,7 @@ fn kind(path: &[u8]) -> u32 {
     } else if matches(&[b"avi"]) {
         5
     } else if matches(&[
-        b"wmv", b"ogv", b"asf", b"mxf", b"ogg", b"rm", b"rmvb", b"dv", b"h265", b"hevc", b"av1",
+        b"wmv", b"ogv", b"mxf", b"rm", b"rmvb", b"dv", b"h265", b"hevc", b"av1",
     ]) {
         6
     } else if matches(&[
@@ -43,7 +43,7 @@ fn kind(path: &[u8]) -> u32 {
     ]) {
         9
     } else if matches(&[
-        b"docx", b"odt", b"fodt", b"hwpx", b"hml", b"epub", b"kepub", b"htm", b"html", b"xhtml",
+        b"docx", b"pptx", b"pptm", b"ppsx", b"xlsx", b"xlsm", b"odt", b"fodt", b"hwp", b"hwt", b"hwpx", b"hml", b"epub", b"kepub", b"htm", b"html", b"xhtml",
         b"xht", b"fb2", b"fbz", b"mobi", b"prc", b"azw", b"azw3", b"kf8", b"pdb", b"tcr", b"rtf",
     ]) || (path.len() >= 8 && path[path.len() - 8..].eq_ignore_ascii_case(b".fb2.zip"))
     {
@@ -72,43 +72,220 @@ pub unsafe extern "C" fn music_view_kind(path: *const u8) -> u32 {
     kind(unsafe { CStr::from_ptr(path.cast()) }.to_bytes())
 }
 
+/// The double-byte tables of the C side. Without the Japanese ones their
+/// characters stay unknown.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct Tables {
+    korean: *const u16,
+    rows: *const u8,
+    japanese: *const u16,
+}
+impl Tables {
+    pub fn korean(&self, code: usize) -> u32 {
+        if self.korean.is_null() {
+            return 0;
+        }
+        let cp = unsafe { slice::from_raw_parts(self.korean, 126 * 190) };
+        tags::valid_pair(cp, (code >> 8) as u8, code as u8).map_or(0, |c| c as u32)
+    }
+    pub fn shift_jis(&self, code: usize) -> u32 {
+        let (a, b) = (code >> 8, code & 255);
+        if a == 0 {
+            return if (0xa1..0xe0).contains(&b) {
+                0xff61 + b as u32 - 0xa1
+            } else {
+                0
+            };
+        }
+        if a < 0x80 || b < 0x40 || b == 0x7f || b > 0xfc || self.rows.is_null() {
+            return 0;
+        }
+        let rows = unsafe { slice::from_raw_parts(self.rows, 128) };
+        let table = unsafe { slice::from_raw_parts(self.japanese, 47 * 188) };
+        match rows[a - 0x80] as usize {
+            0 => 0,
+            row => table[(row - 1) * 188 + b - 0x40 - (b > 0x7f) as usize] as u32,
+        }
+    }
+    /// JIS X 0208 with both high bits set.
+    pub fn euc_jp(&self, code: usize) -> u32 {
+        let (a, b) = (code >> 8, code & 255);
+        if a == 0x8e && b >= 0xa1 {
+            return self.shift_jis(b);
+        }
+        if !(0xa1..0xff).contains(&a) || !(0xa1..0xff).contains(&b) {
+            return 0;
+        }
+        self.jis((a - 0xa1) * 94 + b - 0xa1)
+    }
+    /// Counted through the rows of 94 characters.
+    pub fn jis(&self, n: usize) -> u32 {
+        let (row, col) = (n / 188, n % 188);
+        let a = row + if row < 31 { 0x81 } else { 0xc1 };
+        self.shift_jis(a << 8 | (col + 0x40 + (col >= 0x3f) as usize))
+    }
+    pub fn ksx(&self, n: usize) -> u32 {
+        self.korean((n / 94 + 0xa1) << 8 | (n % 94 + 0xa1))
+    }
+    /// The Hangul that CP949 adds, counted from 0x8141.
+    pub fn uhc(&self, n: usize) -> u32 {
+        let (a, t) = if n < 32 * 178 {
+            (0x81 + n / 178, n % 178)
+        } else {
+            let n = n - 32 * 178;
+            (0xa1 + n / 84, n % 84)
+        };
+        let b = match t {
+            0..=25 => 0x41 + t,
+            26..=51 => 0x61 + t - 26,
+            _ => 0x81 + t - 52,
+        };
+        self.korean(a << 8 | b)
+    }
+}
+
 const MAX_TEXT: usize = 2 * 1024 * 1024;
 
-/// Return 0 for an in-place UTF-8 buffer, positive for converted capacity,
-/// negative for invalid input. UTF-16 needs a BOM. Never guess binary as text.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Code {
+    Utf16,
+    Korean,
+    ShiftJis,
+    EucJp,
+}
+
+/// What a text without a mark is written in. Korean is the usual one here:
+/// a file that is valid CP949 only becomes Japanese if it would make no
+/// sense in Korean. Also returns the number of narrow katakana.
+fn detect(src: &[u8], t: &Tables) -> Option<(Code, usize)> {
+    let korean = pairs(src, |a, b| {
+        t.korean((a as usize) << 8 | b as usize) != 0
+    });
+    if t.rows.is_null() {
+        return korean.then_some((Code::Korean, 0));
+    }
+    // Shift-JIS: narrow katakana are single bytes, kana have the leads 82, 83.
+    let (mut i, mut narrow, mut kana, mut all, mut odd, mut hangul) = (0, 0, 0, 0, 0, 0);
+    let mut sound = true;
+    while let Some(&a) = src.get(i) {
+        i += 1;
+        match a {
+            0..=0x7f => continue,
+            0xa1..=0xdf => {
+                narrow += 1;
+                continue;
+            }
+            _ => (),
+        }
+        let Some(&b) = src.get(i).filter(|b| (0x40..0xfd).contains(*b) && **b != 0x7f) else {
+            sound = false;
+            break;
+        };
+        if !matches!(a, 0x81..=0x9f | 0xe0..=0xfc) {
+            sound = false;
+            break;
+        }
+        i += 1;
+        all += 1;
+        odd += (t.shift_jis((a as usize) << 8 | b as usize) == 0) as usize;
+        kana += (a == 0x82 && b >= 0x9f || a == 0x83 && b <= 0x96) as usize;
+    }
+    if sound && kana >= 2 && kana * 5 >= all && narrow <= kana && odd * 200 <= all {
+        // The syllables of common words are the ones of KS X 1001.
+        let mut i = 0;
+        while korean && i < src.len() {
+            if src[i] < 128 {
+                i += 1;
+                continue;
+            }
+            hangul += ((0xb0..=0xc8).contains(&src[i]) && src[i + 1] >= 0xa1) as usize;
+            i += 2;
+        }
+        if !korean || hangul == 0 {
+            return Some((Code::ShiftJis, narrow));
+        }
+    }
+    // EUC-JP: nearly always valid CP949 as well, with the kana as single
+    // letters. The second half of them are letters no longer in use.
+    let (mut kana, mut old, mut seen, mut all, mut odd, mut narrow) = (0, 0, 0u128, 0, 0, 0);
+    let japanese = pairs(src, |a, b| {
+        all += 1;
+        if a == 0x8e {
+            narrow += 1;
+            return (0xa1..0xe0).contains(&b);
+        }
+        odd += (t.euc_jp((a as usize) << 8 | b as usize) == 0) as usize;
+        if a == 0xa4 || a == 0xa5 {
+            kana += 1;
+            old += (a == 0xa4 && b >= 0xd5) as usize;
+            seen |= 1 << (b & 127);
+        }
+        a >= 0xa1 && b >= 0xa1
+    });
+    if japanese
+        && odd * 200 <= all
+        && kana * 3 >= all
+        && (!korean || old * 8 >= kana && old >= 4 && seen.count_ones() >= 10)
+        && kana >= 4
+    {
+        return Some((Code::EucJp, narrow));
+    }
+    korean.then_some((Code::Korean, 0))
+}
+
+fn pairs(src: &[u8], mut valid: impl FnMut(u8, u8) -> bool) -> bool {
+    let mut bytes = src.iter();
+    while let Some(&a) = bytes.next() {
+        if a >= 128 && !bytes.next().is_some_and(|&b| valid(a, b)) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Text of a file as UTF-8. Return 0 for an in-place UTF-8 buffer, positive
+/// for converted capacity, negative for invalid input. UTF-16 needs a BOM.
+/// Never guess binary as text.
 /// # Safety
-/// Input and output do not overlap. cp points at the shared 126x190 table.
+/// Input and output do not overlap. The tables are those of the C side.
 /// pump may refill music, but must not mutate any of those buffers.
 #[no_mangle]
-pub unsafe extern "C" fn music_document(
+pub unsafe extern "C" fn music_text(
     src: *const u8,
     n: usize,
     dst: *mut u8,
     cap: usize,
-    cp: *const u16,
+    tables: *const Tables,
     pump: Option<extern "C" fn()>,
 ) -> i32 {
-    if src.is_null() || n > MAX_TEXT || cp.is_null() {
+    if src.is_null() || n > MAX_TEXT || tables.is_null() || unsafe { (*tables).korean.is_null() } {
         return -1;
     }
     let src = unsafe { slice::from_raw_parts(src, n) };
-    let cp = unsafe { slice::from_raw_parts(cp, 126 * 190) };
+    let t = unsafe { *tables };
     let utf16 = src.starts_with(&[0xff, 0xfe]) || src.starts_with(&[0xfe, 0xff]);
-    if !utf16 {
+    let (code, narrow) = if !utf16 {
         if src.contains(&0) {
             return -1;
         }
         if str::from_utf8(src).is_ok() {
             return 0;
         }
+        let Some(found) = detect(src, &t) else {
+            return -1;
+        };
+        found
     } else if n % 2 != 0 {
         return -1;
-    }
-    let need = n * 3 / 2 + 1;
+    } else {
+        (Code::Utf16, 0)
+    };
+    let need = n * 3 / 2 + narrow * 2 + 1;
     if dst.is_null() {
         return need as i32;
     }
-    if cap < need || cap > MAX_TEXT * 3 / 2 + 1 {
+    if cap < need || cap > MAX_TEXT * 3 + 1 {
         return -1;
     }
     let out = unsafe { slice::from_raw_parts_mut(dst, cap) };
@@ -143,21 +320,49 @@ pub unsafe extern "C" fn music_document(
     } else {
         let mut bytes = src.iter().copied();
         while let Some(a) = bytes.next() {
-            let c = if a < 128 {
-                a as char
-            } else {
-                let Some(c) = bytes.next().and_then(|b| tags::valid_pair(cp, a, b)) else {
-                    return -1;
-                };
-                c
+            let single = a < 128 || code == Code::ShiftJis && (0xa1..0xe0).contains(&a);
+            let c = match (single, code) {
+                (true, _) if a < 128 => a as u32,
+                (true, _) => t.shift_jis(a as usize),
+                _ => {
+                    let Some(b) = bytes.next() else {
+                        return -1;
+                    };
+                    let pair = (a as usize) << 8 | b as usize;
+                    match code {
+                        Code::ShiftJis => t.shift_jis(pair),
+                        Code::EucJp => t.euc_jp(pair),
+                        _ => t.korean(pair),
+                    }
+                }
             };
-            if !put(c) {
+            if !put(char::from_u32(c).filter(|c| *c != '\0').unwrap_or('〓')) {
                 return -1;
             }
         }
     }
     out[used] = 0;
     used as i32
+}
+
+/// The same without the Japanese tables.
+/// # Safety
+/// As music_text(). cp points at the shared 126x190 table.
+#[no_mangle]
+pub unsafe extern "C" fn music_document(
+    src: *const u8,
+    n: usize,
+    dst: *mut u8,
+    cap: usize,
+    cp: *const u16,
+    pump: Option<extern "C" fn()>,
+) -> i32 {
+    let tables = Tables {
+        korean: cp,
+        rows: core::ptr::null(),
+        japanese: core::ptr::null(),
+    };
+    unsafe { music_text(src, n, dst, cap, &tables, pump) }
 }
 
 #[cfg(test)]
@@ -182,6 +387,7 @@ mod tests {
             ("clip.Ts", 8),
             ("clip.m2ts", 8),
             ("song.mp3", 0),
+            ("track.M4A", 0),
             ("file.dspg", 3),
             ("title.txt.mp3", 0),
             ("a.txt", 1),

@@ -11,7 +11,7 @@ python -m venv .venv || goto failed
 :install
 ".venv\Scripts\python.exe" -m pip install --only-binary=:all: --disable-pip-version-check -r requirements.txt || goto failed
 ".venv\Scripts\python.exe" -c "import PIL, pillow_heif, defusedxml, pypdfium2, imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_version())" || goto failed
-echo Converter ready. Return to DSi Music and press F4.
+echo Converter ready. Return to DSi Fliptune and press F4.
 if /I not "%~1"=="--quiet" pause
 exit /b 0
 :failed

@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <ftw.h>
+#include <setjmp.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,6 +44,38 @@ int open(const char *path, int flags, ...)
     if ((flags&(O_CREAT|O_EXCL))==(O_CREAT|O_EXCL)) exclusive_opens++;
     if (excl_model==NO_EXCL || (excl_model==LIBNDS && !(flags&O_TRUNC))) flags&=~O_EXCL;
     return (int)syscall(SYS_openat,AT_FDCWD,path,flags,mode);
+}
+
+// The power goes at a change of the card: `cut` counts down, then the test
+// goes on as if the console had been started again.
+static int cut=-1, changes;
+static jmp_buf power;
+static void change(void)
+{
+    changes++;
+    if (cut>=0 && !cut--) longjmp(power,1);
+}
+int rename(const char *from, const char *to)
+{
+    change();
+    return (int)syscall(SYS_renameat,AT_FDCWD,from,AT_FDCWD,to);
+}
+int unlink(const char *path)
+{
+    change();
+    return (int)syscall(SYS_unlinkat,AT_FDCWD,path,0);
+}
+int mkdir(const char *path, mode_t mode)
+{
+    change();
+    return (int)syscall(SYS_mkdirat,AT_FDCWD,path,mode);
+}
+ssize_t write(int fd, const void *p, size_t n)
+{
+    // Half of a block may still arrive.
+    if (cut==0 && fd>2) syscall(SYS_write,fd,p,n/2);
+    if (fd>2) change();
+    return syscall(SYS_write,fd,p,n);
 }
 
 // ---- Player fixtures -------------------------------------------------------
@@ -715,6 +748,74 @@ static void test_paths(void)
     unlink(at("_dsimusic/secret.bin"));
 }
 
+// The drawer: new files only where the console itself keeps such files.
+static void test_drawer(void)
+{
+    size_t out;
+    unsigned char *got; uint32_t len;
+    static const char *const bad[]={
+        "drawer/a.txt","Drawer/2026-12","Drawer/Trash","Drawer/month.ini","Drawer/Todo.txt/a","Drawer/todo","Drawer/Days.txt2",
+        "Drawer/Trash/1223-2114.txt","drawer/TRASH/a.txt","Drawer/Trash /a.txt","Drawer/Other/a.txt","Drawer/2026-1/a.txt",
+        "Drawer/2026_12/a.txt","Drawer/2026-1a/a.txt","Drawer/202612-/a.txt","Drawer/2026-123/a.txt","Drawer/2026-12/sub/a.txt",
+        "Drawer/undated/Trash/a.txt","Drawer/2026-12/../Trash/a.txt","Drawer/2026-12/..","Drawer/../music/a.mp3","Drawer/./Todo.txt",
+        "Drawer/2026-12/","Drawer/2026-12//a.txt","Drawer//a.txt","Drawer/","Drawer","Drawer/2026-12/month.ini.dsnew",
+        "Drawer/2026-12/a.DSOLD","Drawer/Todo.txt.dsnew","Drawer/2026-12/con.txt","Drawer/2026-12/.a","Drawer/2026-12/a\\b",
+        "Drawerx/2026-12/a.txt","Drawe/2026-12/a.txt","music/2026-12/a.txt","music/Mixtapes/a.m3u8","photo/GIF/a.gif",
+        "Drawer/\xef\xbc\x92""026-12/a.txt","Drawer/Mixtapes2/a.m3u8","Drawer/GI/a.gif","Drawer/GIFF/a.gif","_dsimusic/drawer.dat",
+    };
+    unsigned before=count_dir("");
+    for (unsigned i=0;i<sizeof bad/sizeof bad[0];i++)
+    {
+        unsigned s0=starts;
+        CHECK(put(bad[i],strlen(bad[i]),1)==LINK_REJECTED,"PUT accepted %s",bad[i]);
+        CHECK(starts==s0,"transfer started for %s",bad[i]);
+    }
+    CHECK(count_dir("")==before && !present("Drawer") && parts()==0,"nothing made for refused names");
+    // Every prefix of a good name is refused or stays in place.
+    static const char whole[]="Drawer/2026-12/1223-2114.txt";
+    for (size_t n=0;n<=14;n++) CHECK(put(whole,n,1)==LINK_REJECTED,"prefix %u",(unsigned)n);
+    CHECK(!present("Drawer"),"prefixes made a folder");
+
+    // The first file makes both folders.
+    static const char *const good[]={
+        "Drawer/2026-12/1223-2114.txt","Drawer/2026-12/month.ini","drawer/2026-11/그림.png","Drawer/undated/메모.txt","Drawer/UNDATED/b.txt",
+        "Drawer/Stickers/stamp-001.png","Drawer/Mixtapes/민지에게.m3u8","Drawer/GIF/20261223-211455.gif","Drawer/Todo.txt","Drawer/days.TXT",
+    };
+    for (unsigned i=0;i<sizeof good/sizeof good[0];i++)
+    {
+        // This host is case-sensitive, FAT is not.
+        char path[64];
+        snprintf(path,sizeof path,"%s",good[i]);
+        unsigned char b[3]={(unsigned char)i,7,9};
+        CHECK(upload(path,b,sizeof b)==LINK_OK,"upload %s",path);
+        CHECK(same_file(path,b,sizeof b),"bytes %s",path);
+        CHECK(download(path,&got,&len)==LINK_OK && len==3 && got && !memcmp(got,b,3),"download %s",path);
+        free(got);
+        CHECK(put(path,strlen(path),3)==LINK_EXISTS && same_file(path,b,sizeof b),"never over %s",path);
+    }
+    CHECK(parts()==0,"slots cleared");
+    // The bin is read like any other folder and never written.
+    make_dir("Drawer/Trash");
+    put_file("Drawer/Trash/old.txt","gone",4);
+    CHECK(download("Drawer/Trash/old.txt",&got,&len)==LINK_OK && len==4 && !memcmp(got,"gone",4),"bin is readable");
+    free(got);
+    CHECK(put("Drawer/Trash/new.txt",20,1)==LINK_REJECTED && !present("Drawer/Trash/new.txt"),"bin is closed");
+    CHECK(list_all("",0)==LINK_OK && find("Drawer"),"drawer in the root listing");
+    CHECK(list_all("Drawer",6)==LINK_OK && find("2026-12") && find("Trash") && find("Todo.txt"),"drawer listing");
+    CHECK(list_all("Drawer/2026-12",14)==LINK_OK && find("1223-2114.txt") && find("month.ini"),"month listing");
+    // A month that is a file or leads elsewhere.
+    put_file("Drawer/2025-01","x",1);
+    CHECK(put("Drawer/2025-01/a.txt",20,1)==LINK_DISK,"file in place of a month");
+    if (!symlink("../_dsimusic",at("Drawer/2025-02")))
+    {
+        CHECK(put("Drawer/2025-02/a.txt",20,1)==LINK_DISK && !present("_dsimusic/a.txt"),"month that is a link");
+        CHECK(req(LINK_LIST,"Drawer/2025-02",14,&out)==LINK_DISK,"list a link");
+        unlink(at("Drawer/2025-02"));
+    }
+    CHECK(parts()==0,"no scratch left");
+    idle_ok("drawer");
+}
+
 static void test_lengths(void)
 {
     size_t out;
@@ -995,6 +1096,316 @@ static void test_misc(void)
     idle_ok("misc");
 }
 
+// ---- Matching with the PC (match.twl.c) --------------------------------------
+static bool in_player;
+static bool fx_playing(link_client *cl) { (void)cl; return in_player; }
+static unsigned record_op;
+static size_t record_n;
+static enum link_result fx_record(link_client *cl, unsigned op, size_t n, size_t *out)
+{
+    record_op=op;
+    record_n=n;
+    if (op==LINK_HELLO) { memset(cl->data,0,LINK_HELLO_SIZE); cl->data[0]=LINK_VERSION; *out=LINK_HELLO_SIZE; }
+    if (op==LINK_TRASH && link_exists(cl->final))
+    {
+        if (!(cl->flags&LINK_REPLACE)) return LINK_EXISTS;
+        char to[LINK_FULL+20];
+        snprintf(to,sizeof to,"%sDrawer/Trash%s",cl->root,strrchr(cl->final,'/'));
+        return rename(cl->final,to)?LINK_DISK:LINK_OK;
+    }
+    return LINK_OK;
+}
+static enum link_result begin(const char *rel, const void *buf, uint32_t len, unsigned flags, uint32_t *have)
+{
+    uint8_t body[37+LINK_PATH+40];
+    size_t out, n=strlen(rel);
+    if (n>LINK_PATH+40) n=LINK_PATH+40;
+    link_put32(body,len);
+    body[4]=(uint8_t)flags;
+    sha(buf,len,body+5);
+    memcpy(body+37,rel,n);
+    enum link_result r=req(LINK_OPEN,body,37+n,&out);
+    while (r==LINK_AGAIN)
+    {
+        CHECK(out==4 && link_u32(c.data)<len,"progress %zu",out);
+        r=req(LINK_MORE,NULL,0,&out);
+    }
+    if (r!=LINK_OK) return r;
+    CHECK(out==4,"OPEN out %zu",out);
+    *have=link_u32(c.data);
+    return LINK_OK;
+}
+static unsigned sent_bytes;
+// Sends what is missing, at most `blocks` of it, then ends the session.
+static enum link_result match(const char *rel, const void *buf, uint32_t len, unsigned flags, int blocks)
+{
+    uint32_t have;
+    size_t out;
+    enum link_result r=begin(rel,buf,len,flags,&have);
+    if (r!=LINK_OK) return r;
+    CHECK(have<=len,"have %u of %u",have,len);
+    while (have<len)
+    {
+        if (!blocks--) { link_clear(&c,LINK_STOP); return LINK_STOP; }
+        uint32_t k=len-have>LINK_CHUNK?LINK_CHUNK:len-have;
+        r=req(LINK_SEND,(const uint8_t *)buf+have,k,&out);
+        if (r!=LINK_OK) return r;
+        have+=k;
+        sent_bytes+=k;
+    }
+    r=req(LINK_FINISH,NULL,0,&out);
+    CHECK(r!=LINK_OK || out==4,"FINISH out %zu",out);
+    return r;
+}
+
+static void test_match_resume(void)
+{
+    static unsigned char song[40*LINK_CHUNK+777], other[2*LINK_CHUNK+5];
+    fill(song,sizeof song,21);
+    fill(other,sizeof other,22);
+    const char *name="music/가수/앨범/01 곡.mp3";
+    // Cut after every block, each time a little further. Nothing is sent twice.
+    unsigned tries=0;
+    sent_bytes=0;
+    enum link_result r;
+    while ((r=match(name,song,sizeof song,0,3))==LINK_STOP)
+    {
+        CHECK(!present(name) && parts()==1,"half a song has a name");
+        idle_ok("cut");
+        if (++tries>40) break;
+    }
+    CHECK(r==LINK_OK && same_file(name,song,sizeof song) && parts()==0,"resumed %d after %u",r,tries);
+    CHECK(tries==13 && sent_bytes==sizeof song,"%u tries, %u bytes",tries,sent_bytes);
+    CHECK(match(name,song,sizeof song,0,99)==LINK_EXISTS && parts()==0,"not without leave");
+
+    // The card kept less than was written, or something else.
+    CHECK(match("music/b.mp3",song,sizeof song,0,30)==LINK_STOP,"cut");
+    char part[LINK_FULL];
+    strcpy(part,c.temp);
+    CHECK(!truncate(part,5*LINK_CHUNK+100),"truncate");
+    sent_bytes=0;
+    CHECK(match("music/b.mp3",song,sizeof song,0,99)==LINK_OK && same_file("music/b.mp3",song,sizeof song),"shorter part");
+    CHECK(sent_bytes==sizeof song-5*LINK_CHUNK-100,"sent %u",sent_bytes);
+    CHECK(match("music/damaged.mp3",song,sizeof song,0,30)==LINK_STOP,"cut");
+    int fd=open(part,O_WRONLY);
+    CHECK(fd>=0 && pwrite(fd,"x",1,100)==1 && !close(fd),"damage");
+    CHECK(match("music/damaged.mp3",song,sizeof song,0,99)==LINK_MISMATCH,"damaged part");
+    CHECK(!present("music/damaged.mp3") && parts()==0,"damaged part left");
+    idle_ok("damaged part");
+    CHECK(match("music/damaged.mp3",song,sizeof song,0,99)==LINK_OK,"again from the start");
+    // A part longer than the file is not one of it.
+    CHECK(match("music/d.mp3",song,sizeof song,0,1)==LINK_STOP && !truncate(part,sizeof song+1),"longer");
+    CHECK(match("music/d.mp3",song,sizeof song,0,99)==LINK_OK && same_file("music/d.mp3",song,sizeof song),"longer part");
+    CHECK(match("documents/none.txt","",0,0,0)==LINK_OK && present("documents/none.txt"),"empty file");
+
+    // Replacing. The old file is kept only where the PC asks for it.
+    CHECK(match("music/b.mp3",other,sizeof other,LINK_REPLACE,99)==LINK_OK && same_file("music/b.mp3",other,sizeof other),"replace");
+    CHECK(count_dir("_dsimusic/trash/music")==0,"nothing kept");
+    CHECK(match("music/b.mp3",song,sizeof song,LINK_REPLACE|LINK_KEEP,99)==LINK_OK,"replace and keep");
+    CHECK(same_file("_dsimusic/trash/music/b.mp3",other,sizeof other),"kept");
+    CHECK(match("music/b.mp3",other,sizeof other,LINK_REPLACE|LINK_KEEP,99)==LINK_OK,"replace and keep");
+    CHECK(same_file("_dsimusic/trash/music/b (2).mp3",song,sizeof song),"kept beside it");
+    in_player=true;
+    CHECK(match("music/b.mp3",song,sizeof song,LINK_REPLACE,99)==LINK_OK && same_file("_dsimusic/trash/music/b (3).mp3",other,sizeof other),"the song in the player stays readable");
+    in_player=false;
+    make_dir("music/folder.mp3");
+    CHECK(match("music/folder.mp3",other,sizeof other,LINK_REPLACE,99)==LINK_EXISTS,"a folder stays");
+
+    // Out of order
+    size_t out;
+    uint32_t have;
+    CHECK(begin("music/e.mp3",other,sizeof other,0,&have)==LINK_OK && !have,"open");
+    CHECK(req(LINK_FINISH,NULL,0,&out)==LINK_INVALID && parts()==1,"too early");
+    CHECK(begin("music/e.mp3",other,sizeof other,0,&have)==LINK_OK,"open");
+    CHECK(req(LINK_MORE,NULL,0,&out)==LINK_INVALID,"nothing to read again");
+    CHECK(begin("music/e.mp3",other,sizeof other,0,&have)==LINK_OK,"open");
+    uint8_t digest[32]; sha(other,sizeof other,digest);
+    CHECK(req(LINK_FINISH,digest,32,&out)==LINK_INVALID,"the older FINISH");
+    CHECK(begin("music/e.mp3",other,sizeof other,0,&have)==LINK_OK && req(LINK_CANCEL,NULL,0,&out)==LINK_OK && parts()==1,"cancel keeps the part");
+    CHECK(match("music/e.mp3",other,sizeof other,0,99)==LINK_OK && parts()==0,"after a cancel");
+    CHECK(begin("music/e.mp3",other,sizeof other,8,&have)==LINK_REJECTED,"unknown flag");
+
+    // Unfinished uploads do not pile up.
+    for (int i=0;i<20;i++)
+    {
+        unsigned char block[600];
+        fill(block,sizeof block,100+i);
+        snprintf(part,sizeof part,"music/part %02d.mp3",i);
+        CHECK(begin(part,block,sizeof block,0,&have)==LINK_OK,"part %d",i);
+        link_clear(&c,LINK_STOP);
+    }
+    CHECK(parts()==8,"parts %u",parts());
+    DIR *d=opendir(at("_dsimusic/wifi"));
+    for (struct dirent *e;(e=readdir(d));)
+        if (strstr(e->d_name,".part")) { snprintf(part,sizeof part,"_dsimusic/wifi/%s",e->d_name); unlink(at(part)); }
+    closedir(d);
+}
+
+static void test_match_power(void)
+{
+    static unsigned char was[LINK_CHUNK+9], now[70*LINK_CHUNK+3];
+    fill(was,sizeof was,31);
+    fill(now,sizeof now,32);
+    const char *name="music/x/power.mp3", *old="_dsimusic/trash/music/x/power.mp3";
+    volatile int steps=0;
+    for (volatile int flags=0;flags<=3;flags++)
+        for (volatile int k=0;;k++)
+        {
+            unlink(at(name));
+            unlink(at(old));
+            make_dir("music/x");
+            if (flags) put_file(name,was,sizeof was);
+            if (flags==LINK_KEEP) unlink(at(name));
+            cut=k;
+            volatile bool done=false;
+            if (!setjmp(power)) { CHECK(match(name,now,sizeof now,flags,999)==LINK_OK,"upload"); done=true; }
+            cut=-1;
+            if (!done)
+            {
+                // Never half a song under its name, and the old one is somewhere.
+                bool fresh=same_file(name,now,sizeof now), before=same_file(name,was,sizeof was);
+                CHECK(!present(name) || fresh || before,"cut %d: mixed",k);
+                if (flags&LINK_REPLACE)
+                {
+                    CHECK(fresh || before || same_file(old,was,sizeof was),"cut %d: lost",k);
+                    if (flags&LINK_KEEP) CHECK(before || same_file(old,was,sizeof was),"cut %d: not kept",k);
+                }
+                if (c.fd>=0) close(c.fd);
+                mbedtls_sha256_free(&c.sha);
+                c.fd=-1;
+                c.dir=NULL;
+                c.keep=c.writing=c.cancel=false;
+                ends=starts;
+                if (!fresh)
+                    CHECK(match(name,now,sizeof now,flags,999)==LINK_OK,"cut %d: next try",k);
+                CHECK(same_file(name,now,sizeof now) && parts()==0,"cut %d: after the next try",k);
+                if (flags==(LINK_REPLACE|LINK_KEEP)) CHECK(same_file(old,was,sizeof was),"cut %d: old one kept",k);
+            }
+            else { steps+=k; CHECK(k>70,"flags %d: %d steps",flags,k); break; }
+        }
+    unlink(at(name));
+    unlink(at(old));
+    printf("test_files: power cut at %d steps of an upload\n",steps);
+}
+
+static void test_match_cards(void)
+{
+    size_t out;
+    CHECK(req(LINK_HELLO,"\1",1,&out)==LINK_OK && out==LINK_HELLO_SIZE && c.data[0]==LINK_VERSION,"hello");
+    CHECK(req(LINK_HELLO,"\0",1,&out)==LINK_INVALID && req(LINK_HELLO,NULL,0,&out)==LINK_INVALID,"hello without a version");
+    CHECK(req(LINK_RESUME,NULL,0,&out)==LINK_OK && record_op==LINK_RESUME && !record_n,"resume");
+    CHECK(req(LINK_HEARD,NULL,0,&out)==LINK_INVALID && req(LINK_NOTE,NULL,0,&out)==LINK_INVALID,"empty records");
+    CHECK(req(LINK_HEARD,"#",1,&out)==LINK_OK && record_op==LINK_HEARD && record_n==1,"heard");
+    c.record=NULL;
+    CHECK(req(LINK_HELLO,"\1",1,&out)==LINK_INVALID,"no records");
+    c.record=fx_record;
+    CHECK(req(LINK_BOOK,NULL,0,&out)==LINK_OK && record_op==LINK_BOOK && !record_n,"book");
+    CHECK(req(LINK_BOOK+1,NULL,0,&out)==LINK_INVALID && req(LINK_SONG,NULL,0,&out)==LINK_INVALID,"later request");
+
+    // Listing with dates
+    make_dir("music/dated");
+    char name[64];
+    for (int i=0;i<300;i++)
+    {
+        snprintf(name,sizeof name,"music/dated/%03d.mp3",i);
+        put_file(name,name,(size_t)(i%50));
+        struct timespec t[2]={{1700000000+i*2,0},{1700000000+i*2,0}};
+        CHECK(!utimensat(AT_FDCWD,at(name),t,0),"date");
+    }
+    unsigned seen=0;
+    int rounds=0;
+    for (enum link_result r=req(LINK_FOLDER,"music/dated",11,&out);;r=req(LINK_MORE,NULL,0,&out),rounds++)
+    {
+        CHECK(r==LINK_OK || r==LINK_AGAIN,"folder %d",r);
+        for (size_t i=0;i<out;)
+        {
+            const uint8_t *p=c.data+i;
+            size_t len=p[9]|p[10]<<8;
+            char want[16];
+            int k=atoi((const char *)p+11);
+            snprintf(want,sizeof want,"%03d.mp3",k);
+            CHECK(!p[0] && len==7 && !memcmp(p+11,want,7) && link_u32(p+1)==(uint32_t)k%50 && link_u32(p+5)==1700000000u+(uint32_t)k*2,"entry %d",k);
+            i+=11+len;
+            seen++;
+        }
+        if (r!=LINK_AGAIN) break;
+    }
+    CHECK(seen==300 && rounds>=1,"%u entries in %d",seen,rounds);
+
+    // The trash
+    CHECK(req(LINK_TRASH,"music/dated/007.mp3",19,&out)==LINK_OK && !present("music/dated/007.mp3") && present("_dsimusic/trash/music/dated/007.mp3"),"trash");
+    put_file("music/dated/007.mp3","again",5);
+    CHECK(req(LINK_TRASH,"music/dated/007.mp3",19,&out)==LINK_OK && same_file("_dsimusic/trash/music/dated/007 (2).mp3","again",5),"trash twice");
+    CHECK(req(LINK_TRASH,"music/dated/007.mp3",19,&out)==LINK_DISK,"gone already");
+    CHECK(req(LINK_TRASH,"music/dated",11,&out)==LINK_DISK && present("music/dated"),"folders stay");
+    // The drawer has its own, and a list that knows about its files: both are
+    // the record's business, never _dsimusic/trash.
+    uint32_t there;
+    make_dir("Drawer/2026-12");
+    make_dir("Drawer/Trash");
+    put_file("Drawer/2026-12/page.txt","before",6);
+    CHECK(match("Drawer/2026-12/page.txt","after!!",7,LINK_REPLACE,999)==LINK_OK && record_op==LINK_TRASH && !record_n,"page replaced");
+    CHECK(same_file("Drawer/2026-12/page.txt","after!!",7) && same_file("Drawer/Trash/page.txt","before",6) && !present("_dsimusic/trash/Drawer"),"old page");
+    CHECK(begin("Drawer/2026-12/late.txt","mine",4,0,&there)==LINK_OK && req(LINK_SEND,"mine",4,&out)==LINK_OK,"late page");
+    put_file("Drawer/2026-12/late.txt","theirs",6);
+    CHECK(req(LINK_FINISH,NULL,0,&out)==LINK_EXISTS && same_file("Drawer/2026-12/late.txt","theirs",6),"written meanwhile");
+    CHECK(req(LINK_TRASH,"Drawer/2026-12/late.txt",23,&out)==LINK_OK && same_file("Drawer/Trash/late.txt","theirs",6),"into the drawer's trash");
+    CHECK(req(LINK_TRASH,"Drawer/2026-12/late.txt",23,&out)==LINK_DISK,"page gone already");
+    record_op=0;
+    CHECK(req(LINK_FOLDER,"music/dated",11,&out)==LINK_AGAIN && !record_op && req(LINK_CANCEL,NULL,0,&out)==LINK_OK,"no record for music");
+    CHECK(req(LINK_FOLDER,"Drawer/2026-12",14,&out)==LINK_OK && record_op==LINK_FOLDER && record_n==14 && out>=11+8,"cut saves first %zu",out);
+    static const char *const closed[]={"_dsimusic/wifi/random.dat","_dsimusic/heard/2026-12.dat","music","../music/a.mp3","music/../a.mp3",
+        "Drawer/2026-12/month.ini","drawer/undated/MONTH.INI","Drawer/Trash/late.txt","Drawer/2026-12/page.txt.dsnew","system/a.mp3","music/a/b/c/d/e/f/g/h.mp3","music//a.mp3",""};
+    for (unsigned i=0;i<sizeof(closed)/sizeof(*closed);i++)
+    {
+        uint32_t have;
+        CHECK(req(LINK_TRASH,closed[i],strlen(closed[i]),&out)==LINK_REJECTED,"trash %s",closed[i]);
+        if (*closed[i]) CHECK(begin(closed[i],"x",1,3,&have)==LINK_REJECTED,"open %s",closed[i]);
+    }
+
+    // Fingerprints
+    static unsigned char big[600001];
+    fill(big,sizeof big,41);
+    static const uint32_t sizes[]={0,1,LINK_CHUNK,196608,196609,500000,600001};
+    for (unsigned i=0;i<sizeof(sizes)/sizeof(*sizes);i++)
+    {
+        uint32_t n=sizes[i];
+        put_file("music/sum.mp3",big,n);
+        static unsigned char all[4+196608];
+        size_t k=4;
+        link_put32(all,n);
+        if (n<=196608) { memcpy(all+4,big,n); k+=n; }
+        else
+        {
+            memcpy(all+k,big,65536); k+=65536;
+            memcpy(all+k,big+((n/2-32768)&~511u),65536); k+=65536;
+            memcpy(all+k,big+n-65536,65536); k+=65536;
+        }
+        uint8_t want[32];
+        sha(all,k,want);
+        CHECK(req(LINK_SUM,"music/sum.mp3",13,&out)==LINK_OK && out==36 && link_u32(c.data)==n && !memcmp(c.data+4,want,32),"sum of %u",n);
+    }
+    CHECK(req(LINK_SUM,"music/none.mp3",14,&out)==LINK_DISK && req(LINK_SUM,"_dsimusic/wifi/random.dat",25,&out)==LINK_REJECTED,"no sum");
+
+    // What was heard can be read, nothing else beside it.
+    make_dir("_dsimusic/heard");
+    put_file("_dsimusic/heard/2026-12.dat","heard",5);
+    put_file("_dsimusic/heard/2026-12.dat.bak","older",5);
+    unsigned char *got; uint32_t len;
+    CHECK(download("_dsimusic/heard/2026-12.dat",&got,&len)==LINK_OK && len==5 && !memcmp(got,"heard",5),"heard");
+    free(got);
+    CHECK(download("_dsimusic/heard/2026-12.dat.bak",&got,&len)==LINK_OK && len==5,"the one before");
+    free(got);
+    CHECK(req(LINK_FOLDER,"_dsimusic/heard",15,&out)==LINK_OK && out==2*11+11+15,"months %zu",out);
+    static const char *const hidden[]={"_dsimusic/heard/2026-12.txt","_dsimusic/heard/2026-1x.dat","_dsimusic/heard/2026-12.dat.old","_dsimusic/heardx2026-12.dat",
+        "_dsimusic/heard.dat","_dsimusic/wifi/pairing.dat","_dsimusic/heard/","_dsimusic/heard/../wifi/x"};
+    for (unsigned i=0;i<sizeof(hidden)/sizeof(*hidden);i++)
+        CHECK(req(LINK_GET,hidden[i],strlen(hidden[i]),&out)==LINK_REJECTED,"get %s",hidden[i]);
+    CHECK(req(LINK_FOLDER,"_dsimusic",9,&out)==LINK_REJECTED && req(LINK_LIST,"_dsimusic/wifi",14,&out)==LINK_REJECTED,"folders");
+    CHECK(upload("_dsimusic/heard/2026-11.dat","x",1)==LINK_REJECTED,"no upload there");
+    idle_ok("match");
+}
+
 int main(void)
 {
     strcpy(base,"/tmp/dsim-files-XXXXXX");
@@ -1006,6 +1417,7 @@ int main(void)
     c.send=no_send; c.recv=no_recv; c.io=NULL;
     c.wait=fx_wait; c.phase=fx_phase; c.activity=fx_activity;
     c.info=fx_info; c.control=fx_control; c.transfer=fx_transfer;
+    c.record=fx_record; c.playing=fx_playing;
     // Registered by the PC side: only the scratch folder exists.
     make_dir("_dsimusic");
     make_dir("_dsimusic/wifi");
@@ -1018,10 +1430,14 @@ int main(void)
     test_cancel();
     test_existing();
     test_paths();
+    test_drawer();
     test_lengths();
     test_pages();
     test_tracks();
     test_misc();
+    test_match_resume();
+    test_match_power();
+    test_match_cards();
 
     link_clear(&c,LINK_STOP);
     CHECK(starts==ends,"unbalanced transfers %u/%u",starts,ends);

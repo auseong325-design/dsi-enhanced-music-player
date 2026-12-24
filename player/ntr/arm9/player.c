@@ -15,7 +15,9 @@
 #include <strings.h>
 
 #include "audio.h"
+#include "codecs.h"
 #include "ntr_ipc.h"
+#include "formats.h"
 #include "lang.h"
 #include "player.h"
 #include "resampler.h"
@@ -83,7 +85,7 @@ static bool want_play, draining, switch_wait, refill_mode, loaded;
 static uint16_t switch_timer;
 static int repeat_mode;
 static bool shuffle_on;
-static uint32_t serial;
+static uint32_t serial, queue_serial;
 static int audible_index = -1;
 static char audible_path[512];
 static const char *message;
@@ -174,13 +176,41 @@ static uint64_t segment_frame(const segment_t *s)
 
 // --- Decoders -------------------------------------------------------------
 
+// Songs that are played into the void up to their target can take a while.
+// Any new key or touch ends such a seek where it is, B ends a slow opening.
+static struct { uint32_t held, start; bool seeking, brief, slow; } wait;
+void (*player_waiting)(void);
+
+static bool keep_going(void)
+{
+    uint32_t keys = pads_now() & ~KEY_LID, fresh = keys & ~wait.held;
+    wait.held &= keys;
+    if (wait.seeking)
+    {
+        wait.slow = wait.brief && !fresh && cpuGetTiming() - wait.start >= BUS_CLOCK / 2;
+        return !fresh && !wait.slow;
+    }
+    return !(fresh & KEY_B) || cpuGetTiming() - wait.start < BUS_CLOCK / 2;
+}
+
+static void wait_begin(bool seeking)
+{
+    wait.held = pads_now();
+    wait.start = cpuGetTiming();
+    wait.seeking = wait.brief = seeking;
+    wait.slow = false;
+    decoder_poll = keep_going;
+}
+
 static decoder_t *open_track(int index, track_info_t *info)
 {
-    char path[512], err[64];
+    char path[512], err[64] = "";
     queue_path(index, path);
+    wait_begin(false);
     decoder_t *d = decoder_open(path, info, err, sizeof(err));
-    if (d && (info->channels < 1 || info->channels > 2 || info->rate < 8000 ||
-              info->rate > 192000 || !decoder_prime(d, info->channels)))
+    decoder_poll = NULL;
+    if (d && (info->channels < 1 || info->channels > 2 || !resampler_find(info->rate) ||
+              !decoder_prime(d, info->channels)))
     {
         decoder_close(d);
         d = NULL;
@@ -188,7 +218,9 @@ static decoder_t *open_track(int index, track_info_t *info)
     if (!d)
     {
         stats.open_failures++;
-        message = T(T_CANNOT_PLAY);
+        static char reason[64];
+        snprintf(reason, sizeof(reason), "%s", err);
+        message = *reason ? decoder_reason(reason, settings.english) : T(T_CANNOT_PLAY);
         return NULL;
     }
     // Tag title falls back to the file name in the UI.
@@ -217,12 +249,19 @@ static uint16_t direct_timer(int rate)
     return t < 128 ? 128 : t > 2048 ? 2048 : (uint16_t)t;
 }
 
+// The console puts out 10 bits. The filter for more than 16 would take twice
+// the time for nothing.
+static bool filter_init(const track_info_t *info)
+{
+    return resampler_init(&rs, info->rate, info->channels, 16, HEADROOM);
+}
+
 // Output path for a fresh start (ring flushed and stopped).
 static void setup_output(void)
 {
     direct = sound_mode == SOUND_DIRECT;
     rs_ready = false;
-    if (!direct && resampler_init(&rs, dec_info.rate, dec_info.channels, dec_info.bits, HEADROOM))
+    if (!direct && filter_init(&dec_info))
     {
         rs_ready = true;
         audio_set_timer(NTR_TIMER_MIXER);
@@ -236,7 +275,7 @@ static void setup_output(void)
 
 static bool same_format(const track_info_t *a, const track_info_t *b)
 {
-    return a->rate == b->rate && a->channels == b->channels && (a->bits <= 16) == (b->bits <= 16);
+    return a->rate == b->rate && a->channels == b->channels;
 }
 
 // --- Start, seek ----------------------------------------------------------
@@ -249,6 +288,28 @@ static void reset_stream(void)
     close_next();
     draining = switch_wait = refill_mode = false;
     scan_left = 0;
+}
+
+static uint64_t seek_song(int index, uint64_t frame)
+{
+    wait_begin(true);
+    uint64_t reached = decoder_seek(dec, frame);
+    if (wait.slow)
+    {
+        // Say so once, with the place on the screens, then go on from there.
+        if (player_waiting)
+        {
+            setup_output();
+            segment_add(index, &dec_info, frame);
+            loaded = true;
+            player_waiting();
+            segments_clear();
+        }
+        wait.brief = false;
+        reached = decoder_seek(dec, frame);
+    }
+    decoder_poll = NULL;
+    return reached;
 }
 
 // Restarts output at queue[index], 'ms' into the track. Tries the following
@@ -265,7 +326,9 @@ static bool begin(int index, uint32_t ms)
         if (dec_index != index || !dec || ms == 0 || dec_eof)
         {
             close_current();
+            span_begin();
             dec = open_track(index, &dec_info);
+            span_end(PT_OPEN);
         }
         if (dec)
         {
@@ -277,7 +340,7 @@ static bool begin(int index, uint32_t ms)
                 frame = music_seek_frame(ms, dec_info.rate);
                 if (dec_info.total_frames && frame >= dec_info.total_frames)
                     frame = dec_info.total_frames > 1 ? dec_info.total_frames - 1 : 0;
-                frame = decoder_seek(dec, frame);
+                frame = seek_song(index, frame);
             }
             if (!dec->io_failed)
             {
@@ -304,8 +367,8 @@ static uint32_t seed(void)
     return shuffle_on ? ((uint32_t)rand() << 1 | 1u) ^ cpuGetTiming() : 0;
 }
 
-bool player_play(const char *cwd, const entry_t *entries, int count, int selected, uint32_t ms,
-                 bool paused)
+static bool play_list(const char *cwd, const entry_t *entries, int count, int selected, uint32_t ms,
+                      bool paused)
 {
     if (selected>=0 && selected<count && !entries[selected].dir)
     {
@@ -354,11 +417,47 @@ bool player_play(const char *cwd, const entry_t *entries, int count, int selecte
     slots = mem;
     qtext = (const char *)(mem + plan.count);
     qcount = (int)plan.count;
+    queue_serial++;
     audible_index = -1;
     want_play = !paused;
     if (!begin((int)plan.first, ms))
         return false;
     return true;
+}
+
+bool player_play(const char *cwd, const entry_t *entries, int count, int selected, unsigned song,
+                 uint32_t ms, bool paused)
+{
+    unsigned songs = 1, numbered = 0;
+    const char *name = selected >= 0 && selected < count ? entries[selected].name : "";
+    const music_format_t *format = format_find(name);
+    format_split(name, &numbered);
+    if (format && (format->flags & F_SONGS) && !numbered)
+    {
+        char path[512];
+        // Its decoder may need the memory of the one that plays
+        reset_stream();
+        close_current();
+        loaded = false;
+        if (snprintf(path, sizeof(path), "%s%s", cwd, name) < (int)sizeof(path)) songs = decoder_songs(path);
+    }
+    if (songs < 2) return play_list(cwd, entries, count, selected, ms, paused);
+
+    size_t each = strlen(name) + 6;         // "*999" and the end, rounded up
+    int total = count + songs - 1;
+    entry_t *all = malloc(total * sizeof(*all) + songs * each);
+    if (!all) return play_list(cwd, entries, count, selected, ms, paused);
+    char *text = (char *)(all + total);
+    memcpy(all, entries, selected * sizeof(*all));
+    memcpy(all + selected + songs, entries + selected + 1, (count - selected - 1) * sizeof(*all));
+    for (unsigned i = 0; i < songs; i++, text += each)
+    {
+        sprintf(text, "%s%c%u", name, SONG_MARK, i + 1);
+        all[selected+i] = (entry_t){.name = text};
+    }
+    bool ok = play_list(cwd, all, total, selected + (song && song <= songs ? song - 1 : 0), ms, paused);
+    free(all);
+    return ok;
 }
 
 void player_seek(uint32_t ms)
@@ -367,6 +466,31 @@ void player_seek(uint32_t ms)
     if (!loaded || !s)
         return;
     begin(s->index, ms);
+}
+
+static uint32_t now_ms(const segment_t *s)
+{
+    if (!s || !s->info.rate)
+        return 0;
+    return (uint32_t)(segment_frame(s) * 1000 / (uint32_t)s->info.rate);
+}
+
+void player_rest(bool on)
+{
+    static bool resting;
+    segment_t *s = segment_current();
+    if (on && loaded && s && dec)
+    {
+        close_next();
+        close_current();
+        codecs_trim();
+        resting = true;
+    }
+    else if (!on && resting)
+    {
+        resting = false;
+        begin(s->index, now_ms(s));
+    }
 }
 
 // --- Transport ------------------------------------------------------------
@@ -400,13 +524,6 @@ void player_toggle(void)
         player_pause();
     else
         player_resume();
-}
-
-static uint32_t now_ms(const segment_t *s)
-{
-    if (!s || !s->info.rate)
-        return 0;
-    return (uint32_t)(segment_frame(s) * 1000 / (uint32_t)s->info.rate);
 }
 
 void player_next(void)
@@ -445,7 +562,24 @@ void player_set_shuffle(bool on)
     {
         segment_t *s = segment_current();
         mq_order(slots, qcount, s ? s->index : 0, seed());
+        queue_serial++;
     }
+}
+
+uint32_t player_queue_serial(void) { return queue_serial; }
+
+bool player_queue_at(int at, char path[512])
+{
+    if (at < 0 || at >= qcount) return false;
+    queue_path(slots[at].order, path);
+    return true;
+}
+
+void player_play_at(int at)
+{
+    if (at < 0 || at >= qcount) return;
+    want_play = true;
+    begin(slots[at].order, 0);
 }
 
 void player_set_repeat(int mode)
@@ -498,6 +632,9 @@ static bool advance(void)
 {
     if (!next_dec)
     {
+        // Its memory may be what the next one needs. begin() opens it again.
+        decoder_close(dec);
+        dec = NULL;
         if (scan_left <= 0)
         {
             scan_left = qcount;
@@ -546,7 +683,7 @@ static bool advance(void)
     {
         if (!flush_tail())
             return false;
-        if (!resampler_init(&rs, next_info.rate, next_info.channels, next_info.bits, HEADROOM))
+        if (!filter_init(&next_info))
         {
             // Unsupported rate for the filter: finish the queue here.
             close_next();
@@ -626,8 +763,6 @@ static bool step(void)
             return true;
         }
     }
-    if (!dec)
-        return false;
     if (dec_eof)
     {
         span_begin();
@@ -635,6 +770,8 @@ static bool step(void)
         span_end(PT_OPEN);
         return did;
     }
+    if (!dec)
+        return false;
 
     int n;
     if (direct)

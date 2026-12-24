@@ -118,6 +118,65 @@ internal sealed partial class Skin
                 Box(9,2,1,4,outline); Box(3,8,10,6,outline); Box(4,9,8,5,paper);
                 Box(5,10,6,1,Accent);
                 break;
+            case 14:
+                // A chest of two drawers.
+                Tile(1,0,14,15,Color.BurlyWood); Box(2,7,12,1,edge); Box(2,8,12,3,Blend(Color.BurlyWood,Color.White,.48));
+                Box(6,3,4,2,outline); Box(6,11,4,2,outline);
+                Box(2,15,2,1,edge); Box(12,15,2,1,edge);
+                break;
+            case 15:
+                Tile(2,0,12,16,paper);
+                for(int i=3;i<12;i+=3) Box(4,i,8,1,blue);
+                Box(4,12,5,1,blue);
+                break;
+            case 16:
+                Box(1,1,14,10,edge); Box(1,11,10,4,edge);
+                for(int i=0;i<4;i++) Box(11,11+i,4-i,1,edge);
+                Box(2,2,12,8,Color.FromArgb(255,232,120)); Box(2,10,8,4,Color.FromArgb(255,232,120));
+                Box(11,11,2,1,paper); Box(11,12,1,1,paper);
+                Box(4,5,8,1,outline); Box(4,8,5,1,outline);
+                break;
+            case 17:
+                Tile(0,2,14,14,paper); Box(2,11,10,3,green); Box(3,5,3,3,Color.Gold,true);
+                for(int i=0;i<9;i++) Box(6+i,9-i,2,2,i==0?outline:edge);
+                for(int i=1;i<8;i++) Box(7+i,8-i,1,2,gold);
+                break;
+            case 18:
+                Tile(2,0,12,16,blue); Box(4,1,1,14,outline);
+                Tile(6,2,7,7,paper); Box(8,3,3,3,Color.Gold,true); Box(7,7,5,1,green);
+                Box(6,11,7,1,paper); Box(6,13,5,1,paper);
+                break;
+            case 19:
+                Tile(5,0,11,11,paper); Tile(3,2,11,11,paper); Tile(0,4,12,12,paper);
+                for(int i=0;i<4;i++) Box(4+i,7+i,1,7-2*i,blue);
+                break;
+            case 20:
+                Tile(5,0,6,10,gold,true); Box(6,3,4,1,edge); Box(6,5,4,1,edge);
+                Box(3,6,1,4,edge); Box(12,6,1,4,edge); Box(4,10,1,1,edge); Box(11,10,1,1,edge); Box(5,11,6,1,edge);
+                Box(7,12,2,3,edge); Box(4,15,8,1,edge);
+                break;
+            case 21:
+                Box(4,1,8,3,edge); Box(5,2,6,2,paper); Tile(0,3,16,12,blue);
+                Tile(4,4,8,9,paper,true); Box(6,6,4,5,outline,true); Box(7,7,1,1,paper); Box(13,5,1,2,Color.Gold);
+                break;
+            case 22:
+                Tile(2,0,12,16,paper); Box(9,1,4,4,outline); Box(10,1,3,3,blue);
+                Box(4,8,8,1,outline); Box(4,11,8,1,outline);
+                break;
+            case 23:
+                Tile(0,2,16,12,blue); Box(2,4,12,6,paper); Box(3,5,10,1,Color.Crimson);
+                Box(4,7,3,3,outline,true); Box(9,7,3,3,outline,true); Box(5,8,1,1,paper); Box(10,8,1,1,paper);
+                Box(4,11,8,2,outline);
+                break;
+            case 24:
+                Tile(5,0,6,6,gold,true); Box(6,5,4,4,edge); Box(7,5,2,4,gold);
+                Tile(1,8,14,5,Color.Crimson); Box(3,14,10,1,edge);
+                break;
+            case 25:
+                Box(6,0,4,2,edge); Tile(1,1,14,4,blue);
+                Box(2,5,12,11,edge); Box(3,5,10,10,paper);
+                for(int i=5;i<12;i+=3) Box(i,6,1,8,outline);
+                break;
             default:
                 Tile(1,1,14,14,green,true); Tile(4,4,8,8,paper,true);
                 Box(10,0,5,6,Panel); Box(10,4,6,3,edge);

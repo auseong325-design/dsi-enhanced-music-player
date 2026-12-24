@@ -24,7 +24,7 @@ typedef struct {
 enum { FILE_MUSIC, FILE_TEXT, FILE_MD, FILE_PAGES, FILE_PDF, FILE_AVI, FILE_VIDEO, FILE_DOCUMENT, FILE_MOVIE,
        FILE_PICTURE, FILE_BOOK, FILE_COMIC, FILE_PHOTO_PC };
 uint32_t music_view_kind(const char *path);
-int music_list_format(const char *path); // -1 = other, 0 M3U, 1 M3U8, 2 CUE
+int music_list_format(const char *path); // -1 = other, 0 M3U, 1 M3U8, 2 CUE, 3 WPL, 4 ASX, 5 PLS
 void browser_set_pump(void (*pump)(void));
 void browser_close(browser_t *b);
 bool browser_open(browser_t *b, const char *path);

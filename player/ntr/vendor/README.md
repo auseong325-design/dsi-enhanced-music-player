@@ -1,4 +1,4 @@
-DS Music NTR, public alpha
+DS Fliptune (NTR)
 
 - libxmp-lite from https://github.com/libxmp/libxmp at 5c63c2f7809dc6f17342df738a3dde5ca65221c9. Core build, IT disabled. MIT, see xmp/LICENSE.txt.
 - Game_Music_Emu from https://github.com/libgme/game-music-emu at 579fc3b64ae20fe3c1adbd4561c44c9f222136b9. DS-specific gme_types.h selects NSF, GBS and VGM. Uses the GENS backend, fast Blip and base NES APU. LGPL 2.1, see gme/LICENSE.txt. Local fixes restore the fast Blip constructor, omit FDS mappings and a sixth name in the five-voice APU build, and check voice allocation failures.

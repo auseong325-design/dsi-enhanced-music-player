@@ -34,10 +34,14 @@ static int outgoing(void *ctx, const unsigned char *p, size_t n)
     return (int)write(STDOUT_FILENO,p,n>577 ? 577 : n);
 }
 
+// client CARD [BYTES]: the console is switched off after so many bytes.
+static long left=-1;
 static int incoming(void *ctx, unsigned char *p, size_t n)
 {
     (void)ctx;
-    return (int)read(STDIN_FILENO,p,n>691 ? 691 : n);
+    int got=(int)read(STDIN_FILENO,p,n>691 ? 691 : n);
+    if (left>=0 && got>0 && (left-=got)<0) _exit(9);
+    return got;
 }
 
 static bool wait_io(link_client *c, bool sending)
@@ -112,9 +116,16 @@ static void transfer(link_client *c, bool start, enum link_result reason)
     (void)c; (void)start; (void)reason;
 }
 
+#ifdef MATCH_CARD
+// The requests of match_card.twl.c, with match_player.c as the player.
+#include "match_card.h"
+static bool plays(link_client *c) { return match_playing(c); }
+#endif
+
 int main(int argc,char **argv)
 {
-    assert(argc==2);
+    assert(argc==2 || argc==3);
+    if (argc==3) left=atol(argv[2]);
     signal(SIGPIPE,SIG_IGN);
     link_client *c=&link_test;
     assert(link_pair(c,argv[1]));
@@ -126,6 +137,10 @@ int main(int argc,char **argv)
     c->info=info;
     c->control=control;
     c->transfer=transfer;
+#ifdef MATCH_CARD
+    c->record=match_card;
+    c->playing=plays;
+#endif
     uint8_t beacon[40], ip[]={192,168,137,1};
     FILE *f=fopen("beacon.bin","rb");
     assert(f && fread(beacon,1,sizeof(beacon),f)==sizeof(beacon));

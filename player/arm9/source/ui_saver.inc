@@ -1,5 +1,6 @@
 // Draw directly on the sub bitmap. Never decode more art, open a file, or
 // redraw the bottom screen in this state. All time is wall or player time.
+// dim 0: only the segments that are lit.
 static void clock_digit(int x, int y, int value, uint16_t lit, uint16_t dim)
 {
     static const uint8_t segments[] = {63,6,91,79,102,109,125,7,127,111,64};
@@ -10,7 +11,8 @@ static void clock_digit(int x, int y, int value, uint16_t lit, uint16_t dim)
     for (int i = 0; i < 7; i++)
     {
         const uint8_t *b = bounds[i];
-        rrect(TOP, x+b[0], y+b[1], b[2], b[3], segments[value] & (1<<i) ? lit : dim);
+        const bool on = segments[value] >> i & 1;
+        if (on || dim) rrect(TOP, x+b[0], y+b[1], b[2], b[3], on ? lit : dim);
     }
 }
 

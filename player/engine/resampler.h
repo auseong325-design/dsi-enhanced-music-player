@@ -8,12 +8,23 @@
 
 #include "src_tables.h"
 
-// Output rate of the DSi I2S interface in 47 kHz mode.
+// Output rate: the DSi I2S interface in 47 kHz mode, or the DS mixer.
 #define OUT_RATE_NUM 33513982
+#ifdef MUSIC_NTR
+#define OUT_RATE_DEN 1024
+#else
 #define OUT_RATE_DEN 704
+#endif
+// Whole-number rate at which synthesizers render. Passes the resampler as is.
+#define SYNTH_RATE ((OUT_RATE_NUM + OUT_RATE_DEN / 2) / OUT_RATE_DEN)
 
 // Input frames buffered internally (per channel), excluding filter history.
+// The DSi takes a whole packet of HE-AAC at once.
+#ifdef MUSIC_NTR
 #define SRC_BLOCK 1024
+#else
+#define SRC_BLOCK 2048
+#endif
 #define SRC_MAX_TAPS 96
 
 typedef struct {
@@ -39,9 +50,13 @@ typedef struct {
 
 // Returns the table for a rate, or NULL if unsupported.
 const src_table_t *resampler_find(int rate);
+// A table outside src_tables.c, made on first use (src_design.twl.c). active
+// is the coefficient set the running filter reads.
+const src_table_t *resampler_design(int rate, const int32_t *active);
+#define FAST_COEF_BYTES 12288   // Must match TABLE_BYTES in gen_src_tables.py
 
-// bits: source bit depth. <= 16 selects the packed 16-bit path (the Q31 input
-// then must have zero low 16 bits). headroom_q15: linear gain applied inside
+// bits: source bit depth. <= 16 selects the packed 16-bit path, which rounds
+// Q31 input to 16 bits. headroom_q15: linear gain applied inside
 // the filter (32768 = 0 dB). Returns false if the rate is unsupported.
 bool resampler_init(resampler_t *rs, int rate, int channels, int bits, int32_t headroom_q15);
 void resampler_set_gain(resampler_t *rs, int32_t q15);

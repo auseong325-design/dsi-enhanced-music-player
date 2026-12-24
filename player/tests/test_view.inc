@@ -34,13 +34,13 @@ static void viewer_matrix(bool extras)
         if (extras && m.mode==MODE_BROWSER)
         {
             press(KEY_X);
-            assert(m.menu_count==6);
+            assert(m.menu_count>8 && m.menu[5].name && !m.menu[6].name);
             app_do(ACT_MENU_GO,3);
             frame();
-            if (!strcmp(name,"hd_high.mp4") || !strcmp(name,"mp4v_mp3.avi"))
+            if (!strcmp(name,"hd_high.mp4"))
             {
                 assert(m.mode==MODE_BROWSER && m.notice);
-                puts(strstr(name,"mp4v") ? "Xvid guard PASS" : "HD guard PASS");
+                puts("HD guard PASS");
                 continue;
             }
             assert(v->forced && m.mode==MODE_MOVIE);
@@ -57,6 +57,9 @@ static void viewer_matrix(bool extras)
             if (!strncmp(name,"m2",2)) assert(v->mpeg2 && !v->forced);
             if (strstr(name,".h264")) assert(v->avc && !v->forced);
             if (strstr(name,"raw420.")) assert(v->y4m);
+            if (strstr(name,"mp4v") || strstr(name,"asp_")) assert(v->m4v && !v->h263 && !v->div3 && v->sound);
+            if (strstr(name,"div3")) assert(v->m4v && v->div3 && !v->forced && v->mp3);
+            if (strstr(name,"h263")) assert(v->m4v && v->h263 && !v->forced && v->aac);
             press(KEY_A);
             assert(v->paused);
             app_do(ACT_VIEW_MOVE,MOV_SEEK+450);
@@ -346,6 +349,63 @@ static void reading_test(void)
     puts("Books PASS: 2 orientations, bookmarks, resume, contents, timer, comics, GIF, pan and queue isolation");
 }
 
+// An animated memo is a film whose pages can be turned by hand
+static void memo_test(void)
+{
+    const uint32_t pos=m.np.pos_ms;
+    choose_view("memo.ppm");
+    const movie_t *v=movie_state();
+    assert(m.mode==MODE_MOVIE && v->memo && v->sound && running && !v->error);
+    assert(v->image.w==256 && v->image.h==192 && v->duration==2000 && v->rate==1200 && v->scale==100);
+    char path[600];
+    snprintf(path,sizeof(path),"%s",browser_path(m.br,m.br->cursor));
+    strcpy(strrchr(path,'.'),".ref");
+    FILE *f=fopen(path,"rb");
+    static uint8_t want[24][4+2*6144];
+    assert(f && !fseek(f,8,SEEK_SET) && fread(want,1,sizeof(want),f)==sizeof(want) && !fclose(f));
+    static const uint16_t pens[4]={0,0,0x94bf,0xfce1};
+    press(KEY_RIGHT);
+    press(KEY_LEFT);
+    press(KEY_LEFT);
+    for (int i=23, n=0; n<30; n++, i=(i+(n<4 ? 23 : 1))%24)
+    {
+        // Back from the first page to the last, on around the end
+        const uint8_t *w=want[i];
+        assert(v->paused && !running && !v->error && v->shown==(unsigned)i+1);
+        uint16_t paper=w[0] ? 0xffff : 0x8421, ink=w[0] ? 0x8421 : 0xffff;
+        for (int p=0; p<256*192; p++)
+        {
+            uint16_t c=w[4+p/8]>>(p&7)&1 ? (w[1]<2 ? ink : pens[w[1]]) :
+                       w[4+6144+p/8]>>(p&7)&1 ? (w[2]<2 ? ink : pens[w[2]]) : paper;
+            assert(v->image.px[p]==c);
+        }
+        press(n<3 ? KEY_LEFT : KEY_RIGHT);
+    }
+    press(KEY_A);
+    assert(!v->paused && running);
+    // Two seconds a round, and it goes on until B
+    unsigned rounds=0, last=v->shown, loud=0;
+    for (int i=0; i<500; i++)
+    {
+        // Only the end of a round leaves less than a frame of sound
+        assert(running && written>played);
+        for (unsigned j=0; j<790 && played<written; j++,played++)
+            loud+=abs(sample_window[(played&(PCM_FIFO_FRAMES-1))*2])>1000;
+        movie_tick();
+        frame();
+        movie_prepare();
+        assert(!v->error && !v->ended && m.np.pos_ms==pos);
+        if (v->shown<last) rounds++;
+        last=v->shown;
+    }
+    assert(rounds==5 && v->skipped==0 && loud>20000);
+    snapshot("memo");
+    press(KEY_B);
+    assert(m.mode==MODE_BROWSER && running);
+    choose_view("badmemo.ppm");
+    assert(m.mode==MODE_BROWSER && m.notice && running);
+}
+
 static void viewer_test(void)
 {
     movie_pixels();
@@ -412,12 +472,22 @@ static void viewer_test(void)
     press(KEY_L);
     assert(!r->sheet && !r->error && !strcmp(r->rows[0].text,"한글문서"));
     press(KEY_B);
-    const char *bad[]={"classic.avi","cif.avi","loop.pdf","bad.mpg","large.mp4","bad.dpg","bad.flv","bad.mkv","short.avi","bad.mp4","invalid.txt","missing.mp4","bad.dspg","huge.txt","bad.avi"};
+    const char *bad[]={"loop.pdf","bad.mpg","large.mp4","bad.dpg","bad.flv","bad.mkv","short.avi","bad.mp4","invalid.txt","missing.mp4","bad.dspg","huge.txt","bad.avi"};
     for (unsigned i=0; i<sizeof(bad)/sizeof(*bad); i++)
     {
         choose_view(bad[i]);
         assert(m.mode==MODE_BROWSER && m.notice && running);
     }
+    const char *xvid[]={"classic.avi","cif.avi"};
+    for (unsigned i=0; i<2; i++)
+    {
+        choose_view(xvid[i]);
+        const movie_t *x=movie_state();
+        assert(m.mode==MODE_MOVIE && x->m4v && !x->forced && !x->error && x->shown && x->image.w==(i ? 234 : 256));
+        press(KEY_B);
+        assert(m.mode==MODE_BROWSER && running);
+    }
+    memo_test();
     uint32_t pos=m.np.pos_ms;
     choose_view("clip.avi");
     const movie_t *v=movie_state();
@@ -571,5 +641,5 @@ static void viewer_test(void)
     press(KEY_B);
     assert(m.mode==MODE_BROWSER && !running && m.np.state==PS_PAUSED);
     library_free();
-    puts("Viewer PASS: UTF-8 Markdown / UTF-16 / CP949 / PDF native + prepared / MJPEG+PCM / Xvid rejection / H.264+AAC / MOV / M4V / 3GP / MKV / FLV / DPG+MP2 / MPEG-PS / M1V / QVGA / portrait /  RGB / seek / pause / damage / music restore");
+    puts("Viewer PASS: UTF-8 Markdown / UTF-16 / CP949 / PDF native + prepared / MJPEG+PCM / Xvid / H.264+AAC / MOV / M4V / 3GP / MKV / FLV / DPG+MP2 / MPEG-PS / M1V / QVGA / portrait /  RGB / seek / pause / damage / music restore");
 }

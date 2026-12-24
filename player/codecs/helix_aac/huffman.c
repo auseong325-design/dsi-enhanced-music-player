@@ -284,13 +284,13 @@ static void UnpackPairsEsc(BitStreamInfo *bsi, int cb, int nVals, int *coef)
 
         if (y == 16) {
             n = 4;
-            while (GetBits(bsi, 1) == 1)
+            while (n < 16 && GetBits(bsi, 1) == 1)
                 n++;
             y = (1 << n) + GetBits(bsi, n);
         }
         if (z == 16) {
             n = 4;
-            while (GetBits(bsi, 1) == 1)
+            while (n < 16 && GetBits(bsi, 1) == 1)
                 n++;
             z = (1 << n) + GetBits(bsi, n);
         }
@@ -367,6 +367,10 @@ void DecodeSpectrumLong(PSInfoBase *psi, BitStreamInfo *bsi, int ch)
         offset = sfbTab[pi->startSFB];
         for (i = 0; i < pi->numPulse; i++) {
             offset += pi->offset[i];
+            if (offset >= NSAMPS_LONG) {
+                bsi->bad = 1;
+                break;
+            }
             if (coef[offset] > 0)
                 coef[offset] += pi->amp[i];
             else

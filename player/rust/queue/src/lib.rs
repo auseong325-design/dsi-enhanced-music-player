@@ -4,16 +4,23 @@ mod archive;
 mod browser;
 mod ebook;
 mod edit;
+mod formats;
+mod hwp;
 mod library;
 mod lyrics;
+mod markdown;
 mod mp4;
+mod office;
 mod pdf;
 mod playlist;
 mod png;
+mod ppm;
 mod tiff;
 mod reader;
 mod settings;
 mod snapshot;
+mod subtitle;
+mod table;
 mod tags;
 mod transport;
 
@@ -108,6 +115,12 @@ pub unsafe extern "C" fn music_list_format(name: *const u8) -> i32 {
         1
     } else if ext.eq_ignore_ascii_case(b"cue") {
         2
+    } else if ext.eq_ignore_ascii_case(b"wpl") {
+        3
+    } else if ext.eq_ignore_ascii_case(b"asx") {
+        4
+    } else if ext.eq_ignore_ascii_case(b"pls") {
+        5
     } else {
         -1
     }

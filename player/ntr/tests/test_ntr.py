@@ -124,6 +124,11 @@ class Seq:
         self.wait(hold, mask)
         self.wait(gap)
 
+    def files(self):
+        """From row 0 of the root to the first file, behind Favorites, Settings and the drawer."""
+        for _ in range(3):
+            self.press(DOWN)
+
     def combo(self, mask):
         """SELECT + button."""
         self.wait(3, SELECT)
@@ -148,8 +153,8 @@ class Seq:
 def script():
     s = Seq()
     s.wait(150)
-    s.shot("root")                       # Favorites, Settings, Big, Music
-    for _ in range(3):
+    s.shot("root")                       # Favorites, Settings, Drawer, Big, Music
+    for _ in range(4):
         s.press(DOWN)
     s.press(A)                           # Music
     s.wait(20)
@@ -182,7 +187,7 @@ def script():
     s.wait(10)
     s.press(B)                           # root
     s.wait(10)
-    for _ in range(2):
+    for _ in range(3):
         s.press(UP)                      # Settings (row 1)
     s.press(A)
     s.wait(20)
@@ -211,7 +216,7 @@ def script():
     # Broken folder: the damaged file is skipped, the next one plays.
     s.press(SELECT | B)                  # root
     s.wait(20)
-    for _ in range(3):
+    for _ in range(4):
         s.press(DOWN)                    # Music
     s.press(A)
     s.wait(20)
@@ -226,8 +231,7 @@ def script():
     s.mark("big")
     s.press(SELECT | B)
     s.wait(20)
-    s.press(DOWN)
-    s.press(DOWN)                        # Big
+    s.files()                            # Big
     s.press(A)
     s.wait(60)
     for _ in range(10):
@@ -263,7 +267,7 @@ def script():
     s.wait(10)
     s.press(SELECT | B)
     s.wait(20)
-    for _ in range(3):
+    for _ in range(4):
         s.press(DOWN)
     s.press(A)
     s.wait(20)
@@ -455,7 +459,7 @@ def group_main(work, album, check):
     check("native DS mode (isDSiMode() == 0)", all(r["dsi_mode"] == 0 for r in rows))
     check("DLDI card mounted", first["card_ok"] == 1)
     root = at(rows, seq.shots["root"])
-    check("root list: 2 virtual rows + Big + Music + notes", root["list_count"] == 5, str(root["list_count"]))
+    check("root list: 3 fixed rows + Big + Music + notes", root["list_count"] == 6, str(root["list_count"]))
 
     # Main album run: 440 -> 1000 -> 660 -> 1500 -> 300 Hz.
     w = windows(pcm, frames, seq.marks["play"] + 40, seq.marks["ended"])
@@ -475,7 +479,7 @@ def group_main(work, album, check):
               if rms > TONE_RMS and p < 0.97 and end_t and t < end_t - 0.1]
     # Track joins fall into a window or two each.
     check("clean tone between joins (spectral purity >= 0.97)", len(impure) <= 8, str(impure))
-    pause_w = [x for x in w if pause_t[0] + 0.3 <= x[0] <= pause_t[1] - 0.3]
+    pause_w = [x for x in w if pause_t[0] + 0.3 <= x[0] <= pause_t[1] - 0.45]    # Sound returns within 0.1 s
     check("pause silences output", pause_w and max(x[2] for x in pause_w) < 5,
           f"{max((x[2] for x in pause_w), default=-1):.1f}")
     ended = at(rows, seq.marks["ended"] + 40)
@@ -589,7 +593,7 @@ def group_persist(work, album, check):
     tone(sd / "Odd" / ODD, 520, 44100, 6, "libmp3lame", extra=["-b:a", "128k"])
     tone(sd / "Zlong" / "long.mp3", 480, 44100, 60, "libmp3lame", extra=["-b:a", "128k"])
     card = sd / "_dsmusic"
-    # Root rows: Favorites, Settings, Music, Odd, Zlong.
+    # Root rows: Favorites, Settings, Drawer, Music, Odd, Zlong.
 
     # 1. Nothing has played since boot: three edits, then idle.
     s = Seq()
@@ -619,7 +623,7 @@ def group_persist(work, album, check):
     s = Seq()
     s.wait(150)
     s.shot("restored")
-    open_album(s, 2)
+    open_album(s, 3)
     s.wait(200)
     s.press(START)                       # pause
     s.mark("paused")
@@ -650,7 +654,7 @@ def group_persist(work, album, check):
     s.shot("resumed")
     s.combo(B)                           # root
     s.wait(20)
-    for _ in range(3):
+    for _ in range(4):
         s.press(DOWN)                    # Odd
     s.press(A)
     s.wait(30)
@@ -693,14 +697,14 @@ def group_persist(work, album, check):
     s = Seq()
     s.wait(180)
     s.shot("idle_boot")
-    for _ in range(3):
+    for _ in range(4):
         s.press(DOWN)                    # Odd
     s.press(A)
     s.wait(40)
     s.shot("fav_idle")
     s.press(B)                           # root, cursor on Odd
     s.wait(20)
-    for _ in range(3):
+    for _ in range(4):
         s.press(UP)                      # Favorites
     s.press(A)
     s.wait(30)
@@ -746,7 +750,7 @@ def group_persist(work, album, check):
     s.press(A)
     s.combo(B)
     s.wait(20)
-    for _ in range(4):
+    for _ in range(5):
         s.press(DOWN)                    # Zlong
     s.press(A)
     s.wait(30)
@@ -785,16 +789,16 @@ def group_scan(work, album, check):
     utf = sd.joinpath(*dirs)
     tone(utf / UTF_FILE, 700, 44100, 5, "libmp3lame", extra=["-b:a", "128k"],
          meta={"title": UTF_TITLE, "artist": "긴 이름", "album": "UTF-8"})
-    # Root rows: Favorites, Settings, Music, Scan, UTF.
+    # Root rows: Favorites, Settings, Drawer, Music, Scan, UTF.
 
     s = Seq()
     s.wait(150)
-    open_album(s, 2)
+    open_album(s, 3)
     s.wait(120)
-    s.combo(B)                           # root (five entries: quick)
+    s.combo(B)                           # root (six entries: quick)
     s.wait(30)
     s.mark("quick")
-    for _ in range(3):
+    for _ in range(4):
         s.press(DOWN)                    # Scan
     s.mark("scan")
     s.press(A)
@@ -833,7 +837,7 @@ def group_scan(work, album, check):
           0 < drawn <= ((done or 0) - b.seq.marks["scan"]) / 59.83 * 10 + 2, str(drawn))
     check("quick folder opens draw no progress",
           b.mark("scan")["scan_frames"] == 0 and b.rows[-1]["scan_frames"] == drawn and
-          b.mark("quick2")["list_count"] == 5, f'{b.mark("scan")["scan_frames"]} / {b.rows[-1]["scan_frames"]}')
+          b.mark("quick2")["list_count"] == 6, f'{b.mark("scan")["scan_frames"]} / {b.rows[-1]["scan_frames"]}')
     w = b.windows(b.seq.marks["scan"], b.seq.marks["scan_done"])
     quiet = [round(x[0], 2) for x in w if x[2] < TONE_RMS]
     check("audio keeps playing during the slow read (no underrun, no silent window)",
@@ -877,12 +881,11 @@ def group_load(work, album, check):
     years.mkdir()
     for i in range(LOAD_COUNT):
         (years / f"{LOAD_STEM}{i + 1:04d}.mp3").write_bytes(b"")
-    # Root rows: Favorites, Settings, Music, Years.
+    # Root rows: Favorites, Settings, Drawer, Music, Years.
 
     s = Seq()
     s.wait(150)
-    s.press(DOWN)
-    s.press(DOWN)
+    s.files()
     s.press(A)                           # Music
     s.wait(36)
     s.press(A)                           # 01 load.mp3
@@ -905,7 +908,7 @@ def group_load(work, album, check):
     done = next((r["frame"] for r in span if r["list_count"] == 4096), None)
     took = (done - b.seq.marks["open"]) / 59.83 if done else -1
     check("heavy track plays before the folder is opened",
-          start["state"] == 2 and start["rate"] == 44100 and start["underruns"] == 0 and start["list_count"] == 4,
+          start["state"] == 2 and start["rate"] == 44100 and start["underruns"] == 0 and start["list_count"] == 5,
           f'state {start["state"]}')
     check("large folder of long names is listed up to the entry limit",
           done is not None and end["list_count"] == 4096 and end["scan_seen"] == 0 and
@@ -942,18 +945,18 @@ def group_longpath(work, album, check):
     assert len(folder.encode()) > 255 and len(rel) > 255 and len(full) <= 511, (len(folder.encode()), len(full))
     want_path = full[:159].decode("utf-8", "ignore").replace(" ", "_")
     hz = [t[1] for t in DEEP_TRACKS] + ALBUM_HZ
-    # Root rows: Favorites, Settings, Deep, Music.
+    # Root rows: Favorites, Settings, Drawer, Deep, Music.
 
     # 1. A track with an ordinary resume point first, then the second track
     #    six folders down: favourite it and pause.
     s = Seq()
     s.wait(150)
-    open_album(s, 3)
+    open_album(s, 4)
     s.wait(200)
     s.mark("prior")
     s.combo(B)                           # root
     s.wait(20)
-    for _ in range(2):
+    for _ in range(3):
         s.press(DOWN)                    # Deep
     for _ in DEEP_DIRS:
         s.press(A)                       # one folder down
@@ -1038,7 +1041,7 @@ def group_readonly(work, album, check):
     shutil.copytree(album, sd / "Music" / "Album")
     s = Seq()
     s.wait(150)
-    open_album(s, 2)
+    open_album(s, 3)
     s.mark("play")
     s.wait(1200)
     s.press(X)                           # an edit that cannot be written either
@@ -1076,8 +1079,8 @@ def group_nocard(work, album, check):
     s.shot("nocard_settings")
     b = check.boot(work, "nocard", "session", s, mode="nocard")
     r, end = b.shot("nocard"), b.rows[-1]
-    check("no card: boots to the root with its two virtual rows",
-          r["card_ok"] == 0 and r["list_count"] == 2 and r["state"] == 0 and r["ui_frames"] > 0,
+    check("no card: boots to the root with its three fixed rows",
+          r["card_ok"] == 0 and r["list_count"] == 3 and r["state"] == 0 and r["ui_frames"] > 0,
           f'card {r["card_ok"]} rows {r["list_count"]}')
     check("no card: edits apply, nothing is written or reported as failed",
           (end["volume"], end["palette"], end["english"]) == (25, 1, 1) and end["saves"] == 0 and
@@ -1104,8 +1107,7 @@ def group_pocket(work, album, check):
     Image.new("RGB", (190, 130), (38, 96, 236)).save(sd/"05 Ocean.jpg")
     s=Seq()
     s.wait(175)
-    s.press(DOWN)
-    s.press(DOWN)
+    s.files()
     s.press(A)
     s.wait(118)
     for i,name in enumerate(names):
@@ -1215,6 +1217,7 @@ def group_synth(work, album, check):
     s = Seq()
     s.wait(160)
     s.press(DOWN)
+    s.press(DOWN)
     formats = ["mod", "xm", "s3m", "nsf", "gbs", "vgm"]
     for name in formats:
         s.press(DOWN)
@@ -1238,8 +1241,7 @@ def group_cinema(work, album, check):
     extras.cinema(work / "cinema" / "sd")
     s = Seq()
     s.wait(160)
-    s.press(DOWN)
-    s.press(DOWN)
+    s.files()
     s.press(A)
     s.wait(120)
     s.shot("movie")
@@ -1282,8 +1284,7 @@ def group_convert(work, album, check):
                     str(source), str(sd/"Film.dpg")], check=True)
     s = Seq()
     s.wait(175)
-    s.press(DOWN)
-    s.press(DOWN)
+    s.files()
     s.press(A)
     s.wait(100)
     s.shot("first")
@@ -1309,8 +1310,7 @@ def group_timer(work, album, check):
     tone(sd / "Radio.wav", 480, 16000, 924, "pcm_u8", channels=1)
     s = Seq()
     s.wait(150)
-    s.press(DOWN)
-    s.press(DOWN)
+    s.files()
     s.press(A)
     s.wait(130)
     s.mark("timer")
@@ -1349,8 +1349,7 @@ def group_covers(work, album, check):
     tone(sd / "03 Studio.wav", 920, 44100, 9, "pcm_s32le")
     s = Seq()
     s.wait(150)
-    s.press(DOWN)
-    s.press(DOWN)
+    s.files()
     s.press(A)
     for i, name in enumerate(("id3", "folder", "studio")):
         if i:
@@ -1402,9 +1401,8 @@ def group_media(work, album, check):
     src = {p.name: p.read_bytes() for p in sd.iterdir()}
     s = Seq()
     s.wait(145)
-    # Two virtual rows, then Rust places playlists ahead of normal files.
-    for _ in range(3):
-        s.press(DOWN)
+    # Behind the fixed rows sound files and playlists come ahead of the others.
+    s.files()
     s.press(A)
     s.wait(42)
     s.shot("wav")
@@ -1419,7 +1417,8 @@ def group_media(work, album, check):
             for _ in range(4):
                 s.press(UP)
         else:
-            s.press(DOWN)
+            for _ in range(3 if label == "book" else 1):
+                s.press(DOWN)
         s.press(A)
         s.wait(108)
         s.shot(label)
@@ -1458,7 +1457,7 @@ def group_media(work, album, check):
     check("only the audible duplicate marked", bits(flags, 0) & 2 and not bits(flags, 2) & 2, hex(flags))
     heard = b.tones(s.shots["wav"], s.shots["back"], [550, 890])
     check("16-bit stereo and 24-bit mono WAV", heard == [550, 890, 550], str(heard))
-    check("playlist back", b.shot("back")["list_kind"] == 0 and b.shot("back")["cursor"] == 2)
+    check("playlist back", b.shot("back")["list_kind"] == 0 and b.shot("back")["cursor"] == 4)
     check("all media unchanged", all((sd / key).read_bytes() == data for key, data in src.items()))
 
 

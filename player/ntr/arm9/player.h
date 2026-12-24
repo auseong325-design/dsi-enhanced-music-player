@@ -46,11 +46,12 @@ void player_init(void);
 
 // Replaces the queue with the music entries of a list ("cwd" ends with '/';
 // entry names may contain '/' for favourites) and plays entries[selected]
-// from 'ms'. Returns false if the list has no such music entry (queue
+// from 'ms'. A file with several songs becomes as many entries, 'song' (1..,
+// or 0) is the one to start with. Returns false if the list has no such music entry (queue
 // unchanged), if memory is short even without the old queue (then nothing
 // is loaded) or if no file of the new queue could be opened.
 bool player_play(const char *cwd, const entry_t *entries, int count, int selected,
-                 uint32_t ms, bool paused);
+                 unsigned song, uint32_t ms, bool paused);
 
 void player_toggle(void);
 void player_pause(void);
@@ -72,8 +73,19 @@ void player_tick(void);
 
 void player_now(pl_now_t *now);
 void player_stats(pl_stats_t *st);
+// The queue in the order of playing. False behind its end.
+bool player_queue_at(int at, char path[512]);
+void player_play_at(int at);
+uint32_t player_queue_serial(void);     // changes with the list or its order
 // The audible track as queue folder + entry name (for the resume point).
 bool player_queue_entry(const char **dir, const char **name);
+// Lends the memory of the open song: the ring plays on for two seconds, then
+// player_rest(false) opens the song again where it is heard.
+void player_rest(bool on);
+// Called once in a seek that takes longer than half a second.
+extern void (*player_waiting)(void);
+// The keys and the stylus at this moment (main.c): a new one ends a long seek.
+uint32_t pads_now(void);
 // Transient status (error, skipped track) since the last call, or NULL.
 const char *player_take_message(void);
 

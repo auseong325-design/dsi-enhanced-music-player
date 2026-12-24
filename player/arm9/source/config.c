@@ -15,7 +15,7 @@ extern int music_settings(config_t *, size_t, const char *, size_t, int);
 #define BUF_SIZE 1536
 
 bool language_en;
-_Static_assert(sizeof(preferences_t) == 18 && SAVER_COUNT == 7 && TONE_COUNT == 5 && FN_COUNT == 17 && ALL_VIEWS == 15, "settings ABI");
+_Static_assert(sizeof(preferences_t) == 21 && SAVER_COUNT == 7 && TONE_COUNT == 5 && FN_COUNT == 20 && ALL_VIEWS == 15, "settings ABI");
 
 static char root[16] = "fat:/";
 
@@ -45,6 +45,7 @@ bool config_load(config_t *c)
     c->list_flow = 1;
     c->prefs.effects = FX_IDLE;
     c->prefs.top_cycle = ALL_VIEWS;
+    c->prefs.start_sound = 1;
 
     char path[64];
     file_path(path, sizeof(path));
@@ -58,7 +59,8 @@ bool config_save(const config_t *c)
         || strpbrk(c->path, "\n\r") || strpbrk(c->theme_id, "\n\r")) return false;
     const preferences_t *p = &c->prefs;
     if (p->english > 1 || p->effects >= FX_COUNT || p->still > 1 ||
-        p->saver >= SAVER_COUNT || p->lid_lock > 1) return false;
+        p->saver >= SAVER_COUNT || p->lid_lock > 1 || p->start_sound > 1 || p->usb > USB_PREFS ||
+        USB_TONE(p->usb_sound) >= TONE_COUNT || USB_EQ(p->usb_sound) > (unsigned)eq_preset_count) return false;
     char keys[BIND_COUNT + 1];
     for (int b = 0; b < BIND_COUNT; b++)
     {
@@ -74,13 +76,13 @@ bool config_save(const config_t *c)
                      "volume=%d\nheadroom=%d\nreplaygain=%d\nlist_big=%d\ntop_view=%d\nrepeat=%d\nshuffle=%d\ntheme=%d\n"
                      "theme_id=%s\nlist_flow=%d\nblock=%d\nidle=%d\neconomy=%d\nqueue_crc=%lu\nqueue_track=%lu\n"
                      "eq_on=%d\neq_preset=%d\neq_custom=%s\ntone=%d\npath=%s\npos_ms=%lu\n"
-                     "english=%u\neffects=%u\nstill=%u\nsaver=%u\nlid_lock=%u\nbuttons=%s\ntop_cycle=%u\n"
+                     "english=%u\neffects=%u\nstill=%u\nsaver=%u\nlid_lock=%u\nbuttons=%s\ntop_cycle=%u\nusb=%u\nusb_sound=%u\nstart_sound=%u\n"
                      "mp3_point=%lu,%lu,%lu,%lu,%lu,%lu\n",
                      c->vol_db, c->headroom_step, c->replaygain, c->list_big, c->top_view, c->repeat, c->shuffle, c->theme,
                      c->theme_id, c->list_flow, c->block, c->idle, c->economy,
                      (unsigned long)c->queue_crc, (unsigned long)c->queue_track,
                      c->eq_on, c->eq_preset, eqc, c->tone, c->path, (unsigned long)c->pos_ms,
-                     p->english, p->effects, p->still, p->saver, p->lid_lock, keys, view_mask(p),
+                     p->english, p->effects, p->still, p->saver, p->lid_lock, keys, view_mask(p), p->usb, p->usb_sound, p->start_sound,
                      (unsigned long)(uint32_t)c->point.sample, (unsigned long)(c->point.sample >> 32),
                      (unsigned long)c->point.ordinal, (unsigned long)c->point.offset,
                      (unsigned long)c->point.guard, (unsigned long)c->point.estimated);

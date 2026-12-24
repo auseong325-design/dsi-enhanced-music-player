@@ -726,7 +726,11 @@ static void test_ipc_limits(void)
           "reject non-RAM addresses");
     spu_cue_t cue = {0};
     check(spu_cue_valid(&cue), "explicit cue stop");
-    cue = (spu_cue_t){0x02fff800, 512, 32};
+    cue.volume = SPU_CUE_VOLUME;
+    check(spu_cue_valid(&cue), "volume of the running cue");
+    cue.volume++;
+    check(!spu_cue_valid(&cue), "reject excess gain of the running cue");
+    cue = (spu_cue_t){0x03000000 - 4 * SPU_CUE_WORDS, SPU_CUE_WORDS, SPU_CUE_VOLUME};
     check(spu_cue_valid(&cue), "maximum cue at RAM boundary");
     cue.source += 4;
     check(!spu_cue_valid(&cue), "reject overrun");
@@ -735,10 +739,10 @@ static void test_ipc_limits(void)
     cue.source = 0x02000000;
     cue.words = 1;
     check(!spu_cue_valid(&cue), "reject ADPCM header without samples");
-    cue.words = 513;
+    cue.words = SPU_CUE_WORDS + 1;
     check(!spu_cue_valid(&cue), "reject long cue");
     cue.words = 2;
-    cue.volume = 33;
+    cue.volume = SPU_CUE_VOLUME + 1;
     check(!spu_cue_valid(&cue), "reject excess gain");
     cue.volume = 0;
     check(!spu_cue_valid(&cue), "reject invalid stop");

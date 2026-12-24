@@ -152,6 +152,7 @@ internal static partial class TestLink
         link.Changed-=CancelFirst;
         Check(!File.Exists("card/inbox/interrupt.bin") && !File.Exists("card/inbox/fresh.txt") &&
               !Directory.EnumerateFiles("card","*.part",SearchOption.AllDirectories).Any(),"cancel cleanup");
+        await Drawer(link);
         link.Control(Transport.Next);
         await Until(link,v=>v.PositionMs==3000,"still connected after cancel");
         // A slider moved on one song must not seek the next one. The seek is
@@ -174,6 +175,79 @@ internal static partial class TestLink
               $"a seek for the previous song reached the next one: {link.View.Track} {link.View.PositionMs}");
         Console.WriteLine("PASS stale seek dropped after a song change");
         Console.WriteLine($"PASS 10 controls, {names.Length} bidirectional files, {lengths.Sum()} bytes each way, duplicates, cancel");
+    }
+
+    // The console's notes both ways: each file in its own month, nothing over
+    // an existing one, nothing into the bin.
+    private static async Task Drawer(DeviceLink link)
+    {
+        string backup=Path.GetFullPath("pc/Drawer 2026-12-23 2130"), loose=Path.GetFullPath("pc/loose");
+        (string File,string Remote)[] sent=[
+            (backup+"/2026-12/1223-2114.txt","2026-12/1223-2114.txt"), (backup+"/2026-11/1223-2114.txt","2026-11/1223-2114.txt"),
+            (backup+"/2026-12/month.ini","2026-12/month.ini"), (backup+"/undated/바다 그림.png","undated/바다 그림.png"),
+            (backup+"/Stickers/stamp-001.png","Stickers/stamp-001.png"), (backup+"/Mixtapes/민지에게.m3u8","Mixtapes/민지에게.m3u8"),
+            (backup+"/GIF/20261223-211455.gif","GIF/20261223-211455.gif"), (backup+"/Todo.txt","Todo.txt")];
+        foreach (var (file,_) in sent)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllBytes(file,RandomNumberGenerator.GetBytes(40000));
+        }
+        // The files of a backup find their place alone.
+        link.Send(sent.Select(f=>f.File).ToArray(),"auto");
+        await Until(link,v=>!v.Busy && v.Pending==0 && v.LastResult.StartsWith("8건 완료"),"send notes");
+        foreach (var (file,remote) in sent)
+            Check(File.ReadAllBytes(file).SequenceEqual(File.ReadAllBytes("card/Drawer/"+remote)),"note differs "+remote);
+        Check(Directory.GetFiles("card/Drawer","*",SearchOption.AllDirectories).Length==sent.Length,"notes in other places");
+        // Other files go to the drawer when it is chosen.
+        Directory.CreateDirectory(loose);
+        foreach (string name in new[]{"메모.txt","tape.m3u8"}) File.WriteAllText(Path.Combine(loose,name),name);
+        link.Send([Path.Combine(loose,"메모.txt"),Path.Combine(loose,"tape.m3u8")],TransferPaths.Drawer);
+        await Until(link,v=>!v.Busy && v.Pending==0 && File.Exists("card/Drawer/undated/메모.txt") && File.Exists("card/Drawer/Mixtapes/tape.m3u8"),"loose notes");
+        // Never over a note.
+        File.WriteAllText(sent[0].File,"changed");
+        link.Send([sent[0].File],TransferPaths.Drawer);
+        await Until(link,v=>!v.Busy && v.LastResult.Contains("DSi에 같은 이름"),"refuse to replace a note");
+        Check(File.ReadAllBytes("card/Drawer/2026-12/1223-2114.txt").Length==40000,"note replaced");
+        // The bin can be read, but nothing goes in.
+        Directory.CreateDirectory("card/Drawer/Trash");
+        File.WriteAllText("card/Drawer/Trash/old.txt","버린 글");
+        foreach (string folder in new[]{"2026-12","2026-11","Trash"})
+        {
+            link.Browse("Drawer/"+folder);
+            await Until(link,v=>v.Folder=="Drawer/"+folder && !v.Listing,"browse "+folder);
+            link.Receive(link.View.Entries.ToArray());
+            await Until(link,v=>!v.Busy && v.Pending==0 && link.View.Entries.All(e=>File.Exists(Path.Combine("inbox","Drawer",folder,e.Name))),"receive "+folder);
+        }
+        foreach (string file in new[]{"2026-12/1223-2114.txt","2026-12/month.ini","2026-11/1223-2114.txt","Trash/old.txt"})
+            Check(File.ReadAllBytes("card/Drawer/"+file).SequenceEqual(File.ReadAllBytes("inbox/Drawer/"+file)),"received note differs "+file);
+        Check(!Directory.EnumerateFiles(".","*.part",SearchOption.AllDirectories).Any(),"parts left");
+        Console.WriteLine($"PASS drawer: {sent.Length+2} files to their folders, months received apart, no note replaced, bin only read");
+        link.Browse("");
+        await Until(link,v=>v.Folder=="" && v.Entries.Any(e=>e.Name=="Drawer"),"drawer in the root");
+    }
+
+    private static void DrawerPaths()
+    {
+        foreach (string good in new[]{"music/a.mp3","inbox/x","Drawer/2026-12/1223-2114.txt","drawer/2026-12/month.ini","Drawer/undated/메모.txt",
+                 "Drawer/STICKERS/a.png","Drawer/Mixtapes/민지에게.m3u8","Drawer/GIF/a.gif","Drawer/Todo.txt","Drawer/days.txt"})
+            Check(TransferPaths.Writable(good),"refused "+good);
+        foreach (string bad in new[]{"","music","music/a/b.mp3","Drawer","Drawer/a.txt","Drawer/2026-12","Drawer/Trash","Drawer/month.ini","Drawer/Trash/a.txt","Drawer/trash/a.txt",
+                 "Drawer/Other/a.txt","Drawer/2026-1/a.txt","Drawer/2026-1a/a.txt","Drawer/2026_12/a.txt","Drawer/2026-12/sub/a.txt","Drawer/2026-12/../Trash/a.txt","Drawer/../music/a.mp3",
+                 "Drawer/2026-12/","Drawer//a.txt","Drawer/2026-12/a.txt.dsnew","Drawer/2026-12/a.DSOLD","Drawer/2026-12/con.txt","Drawer/２０２６-12/a.txt","Drawer/2026-12/a\\b","photo/GIF/a.gif"})
+            Check(!TransferPaths.Writable(bad),"accepted "+bad);
+        string at=Path.GetFullPath("x");
+        foreach (var (file,remote) in new[]{("Drawer/2026-12/a.txt","Drawer/2026-12/a.txt"),("copy/gif/a.gif","Drawer/GIF/a.gif"),("a.txt","Drawer/undated/a.txt"),("Trash/a.txt","Drawer/undated/a.txt"),
+                 ("a.m3u8","Drawer/Mixtapes/a.m3u8"),("photos/a.png","Drawer/undated/a.png"),("Drawer/Todo.txt","Drawer/Todo.txt"),("2026-12/month.ini","Drawer/2026-12/month.ini")})
+            Check(TransferPaths.Place(TransferPaths.Drawer,Path.Combine(at,file))==remote,"place of "+file);
+        foreach (string file in new[]{"month.ini","Trash/month.ini",new string('가',30)+".txt","2026-12/a.dsnew"})
+            try { TransferPaths.Place(TransferPaths.Drawer,Path.Combine(at,file)); throw new Exception("placed "+file); }
+            catch (IOException) { }
+        HashSet<string> none=[];
+        foreach (var (file,root) in new[]{("Drawer/2026-12/a.txt","Drawer"),("Drawer 2026-12-23 2130/Stickers/a.png","Drawer"),("Drawer/Days.txt","Drawer"),("Drawer/a.txt","documents"),
+                 ("Drawer/Trash/a.txt","documents"),("2026-12/a.png","photo"),("Drawers/2026-12/a.txt","documents"),("a.hwp","documents"),("a.HWT","documents"),("a.pptx","documents"),
+                 ("a.pptm","documents"),("a.ppsx","documents"),("a.xlsx","documents"),("a.xlsm","documents")})
+            Check(TransferPaths.Destination(Path.Combine(at,file),none)==root,"destination of "+file);
+        Console.WriteLine("PASS places in the drawer and new document types");
     }
 
     // A 0.53.0-dev.2 player, built from that release's link sources. It answers
@@ -277,6 +351,7 @@ internal static partial class TestLink
               TransferPaths.Classify("글.HWPX")=="documents" && TransferPaths.Classify("녹화.M2TS")=="video" &&
               TransferPaths.Classify("가사.LRC")=="music","media and matching page sidecars");
         Console.WriteLine("PASS LAN scope, path policy and media classification");
+        DrawerPaths();
         Directory.CreateDirectory("send");
         Directory.CreateDirectory("inbox");
         Card("card");

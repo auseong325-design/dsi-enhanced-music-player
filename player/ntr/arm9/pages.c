@@ -5,6 +5,7 @@
 #include <string.h>
 #include <strings.h>
 #include <unistd.h>
+#include "codecs.h"
 #include "library.h"
 #include "pages.h"
 #include "pocket.h"
@@ -198,13 +199,14 @@ static bool jpeg(stream_t *s)
     if (!pool) return false;
     bool ok=jd_prepare(&jd,input,pool,16384,s)==JDR_OK && jd.width && jd.height &&
             jd.width<=2048 && jd.height<=2048;
-    if (s->width==96 && (jd.width>1024 || jd.height>1024)) ok=false;
+    if (s->height==96 && (jd.width>1024 || jd.height>1024)) ok=false;
     if (ok)
     {
         int shift=0;
         while (shift<3 && (jd.width>>(shift+1)) && (jd.height>>(shift+1)) &&
                ((jd.width>>(shift+1))>=s->width || (jd.height>>(shift+1))>=s->height)) shift++;
         fit(s,jd.width>>shift,jd.height>>shift);
+        jd.quick=s->height!=96;         // the cover is seen longest: not that one
         ok=jd_decomp(&jd,output,shift)==JDR_OK;
     }
     free(pool);
@@ -299,6 +301,27 @@ bool pages_cover(const pl_now_t *now)
     return art_valid;
 }
 
+bool pages_jpeg(const char *path,uint16_t *px,int w,int h)
+{
+    int fd=open(path,O_RDONLY);
+    if (fd<0) return false;
+    stream_t *s=aligned_alloc(32,sizeof(*s));
+    bool ok=false;
+    if (s)
+    {
+        memset(s,0,sizeof(*s));
+        s->fd=fd;
+        s->remaining=8*1024*1024;
+        s->width=w;
+        s->height=h;
+        s->pixels=px;
+        ok=jpeg(s);
+    }
+    free(s);
+    close(fd);
+    return ok;
+}
+
 static void fit_image(void)
 {
     unsigned w=image.pixels.w,h=image.pixels.h,dw=256,dh=192;
@@ -330,6 +353,7 @@ bool pages_animate(uint32_t t)
 bool pages_open(const char *path,int kind)
 {
     pages_close();
+    codecs_trim();
     service();
     const char *ext=strrchr(path,'.');
     if (kind==UI_ROW_PHOTO && ext && (!strcasecmp(ext,".png") || !strcasecmp(ext,".gif")))

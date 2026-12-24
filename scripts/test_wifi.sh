@@ -26,6 +26,13 @@ missing = types - set(re.findall(r'"\.([a-z0-9]+)"', wire))
 if missing:
     raise SystemExit(f"Missing Wi-Fi classifications: {sorted(missing)}")
 print(f"PASS {len(types)} reader extensions classified")
+rust = Path("player/rust/queue/src/formats.rs").read_text().split("pub(crate) fn music(",1)[0].split("const BOTH",1)[1]
+table = Path("player/engine/formats.h").read_text().split("#define MUSIC_FORMATS",1)[1].split("#define SONG_MARK",1)[0]
+pc = Path("tools/wifi/Wire.cs").read_text(encoding="utf8").split("formats = new(",1)[1].split(").Split",1)[0]
+lists = [sorted(re.findall(p, s)) for p, s in ((r'"([a-z0-9]+)"', rust), (r'X\("([a-z0-9]+)"', table), (r'[a-z0-9]+', pc))]
+if lists[0] != lists[1] or lists[0] != lists[2]:
+    raise SystemExit("The music formats of formats.h, formats.rs and Wire.cs differ")
+print(f"PASS {len(lists[0])} music extensions agree")
 PY
 dotnet.exe build "$tests/Integration.csproj" -c Release --nologo
 suite=$(wslpath -w "$root/$tests/bin/Release/net10.0-windows/Integration.dll")
@@ -33,19 +40,23 @@ mkdir "$cases/test-host"
 dotnet.exe "$suite" "$(wslpath -w "$cases/form")" --form
 bash scripts/wifi_tls.sh host "$tls" "$root/tools/downloads" "$lib/music_tls_config.h" \
     >"$stage/tls.log" 2>&1 || { tail -20 "$stage/tls.log"; exit 1; }
-flags=(-std=gnu11 -Wall -Wextra -Werror -I"$lib" -I"$tls/include" -L"$tls/library")
+flags=(-std=gnu11 -Wall -Wextra -Werror -I"$lib" -Iplayer/engine -Iplayer/codecs/drflac -I"$tls/include" -L"$tls/library")
 gcc "${flags[@]}" -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer \
-    -fno-sanitize-recover=all "$lib/files.twl.c" "$tests/test_files.c" \
+    -fno-sanitize-recover=all "$lib/files.twl.c" "$lib/match.twl.c" player/engine/formats.twl.c "$tests/test_files.c" \
     -lmbedcrypto -o "$stage/files"
 "$stage/files"
-gcc "${flags[@]}" -O2 "$lib/files.twl.c" "$lib/tls.twl.c" "$tests/client.c" \
+gcc "${flags[@]}" -O2 "$lib/files.twl.c" "$lib/match.twl.c" player/engine/formats.twl.c "$lib/tls.twl.c" "$tests/client.c" \
     -lmbedtls -lmbedx509 -lmbedcrypto -o "$stage/client"
 dotnet.exe "$suite" "$(wslpath -w "$cases/test-host")" "$stage/client"
+bash scripts/test_wifi_sync.sh link "$stage" "$cases" "$tls"
+bash scripts/test_wifi_song.sh link "$stage" "$cases" "$tls"
 flavor=wifi
 . "$root/scripts/melonds_core.sh"
 cd "$root"
 fixture="$stage/fixture"
 bash scripts/wifi_fixture.sh "$fixture" "$stage"
+bash scripts/test_wifi_sync.sh dsi "$stage" "$cases" "$fixture"
+bash scripts/test_wifi_song.sh dsi "$stage" "$cases" "$fixture"
 for path in radio manual; do
     folder="$cases/test-$path"
     mkdir -p "$folder/themes"

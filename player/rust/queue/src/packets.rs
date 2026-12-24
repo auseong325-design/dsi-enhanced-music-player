@@ -3,7 +3,11 @@
 //! store video at the front and audio at the back of a bounded allocation.
 //! No attachment extraction, linked segments, encrypted blocks or scripting.
 use super::{Info, Packet, MAX_PACKETS, SYNC};
-use core::{ffi::c_void, mem::MaybeUninit, slice};
+use core::{
+    ffi::c_void,
+    mem::{self, MaybeUninit},
+    slice,
+};
 
 #[path = "program.rs"]
 mod program;
@@ -214,24 +218,22 @@ impl<'a> Index<'a> {
                     return None;
                 }
                 self.first = ms;
-            } else {
-                self.last_delta = ms.checked_sub(self.last)?;
-                if !(15..=10_000).contains(&self.last_delta) {
-                    return None;
-                }
-                // Intersect all constant-rate intervals allowing for millisecond
-                // rounding. Only retain the full table for variable frame rates.
-                let elapsed = (ms - self.first) as u64;
-                self.min_period = self
-                    .min_period
-                    .max(elapsed.saturating_sub(2) * 1_000_000 / u64::from(m.frames));
-                self.max_period = self
-                    .max_period
-                    .min((elapsed + 2) * 1_000_000 / u64::from(m.frames));
+            } else if m.video != 2 {
+                let (last, n) = (self.last, m.frames);
+                self.step(last, ms, n)?;
             }
-            self.times
-                .get_mut(m.frames as usize)?
-                .write(ms - self.first);
+            let m = &mut self.meta;
+            self.times.get_mut(m.frames as usize)?.write(ms);
+            if m.video == 2 {
+                // Blocks come in the order of decoding. Playback wants the
+                // times in order: move a B picture's in front of the few later.
+                let mut at = m.frames as usize;
+                let from = at.saturating_sub(16);
+                while at > from && unsafe { self.times[at - 1].assume_init() } > ms {
+                    self.times.swap(at - 1, at);
+                    at -= 1;
+                }
+            }
             self.last = ms;
             m.frames += 1;
             m.frames as usize - 1
@@ -311,10 +313,40 @@ impl<'a> Index<'a> {
         Some(())
     }
 
-    fn finish(self) -> Option<Info> {
-        let mut m = self.meta;
+    // Intersect all constant-rate intervals allowing for millisecond
+    // rounding. Only retain the full table for variable frame rates.
+    fn step(&mut self, last: u32, ms: u32, n: u32) -> Option<()> {
+        self.last_delta = ms.checked_sub(last)?;
+        if !(15..=10_000).contains(&self.last_delta) {
+            return None;
+        }
+        let elapsed = u64::from(ms - self.first);
+        self.min_period = self
+            .min_period
+            .max(elapsed.saturating_sub(2) * 1_000_000 / u64::from(n));
+        self.max_period = self.max_period.min((elapsed + 2) * 1_000_000 / u64::from(n));
+        Some(())
+    }
+
+    fn finish(mut self) -> Option<Info> {
+        let mut m = mem::take(&mut self.meta);
         if m.frames < 2 || m.audio != 0 && m.packets == 0 || m.video == 3 && m.bytes == 0 {
             return None;
+        }
+        // push() has written these times.
+        let time = |x: &Self, i: u32| unsafe { x.times[i as usize].assume_init() };
+        self.first = time(&self, 0);
+        if m.video == 2 {
+            self.last = self.first;
+            for i in 1..m.frames {
+                let (last, ms) = (self.last, time(&self, i));
+                self.step(last, ms, i)?;
+                self.last = ms;
+            }
+        }
+        for t in &mut self.times[..m.frames as usize] {
+            let ms = unsafe { t.assume_init() };
+            t.write(ms - self.first);
         }
         let elapsed = u64::from(self.last - self.first);
         let ticks = u64::from(m.frames - 1);
@@ -384,8 +416,18 @@ fn track(f: &mut Input, mut entries: Span, x: &mut Index<'_>) -> Option<()> {
         x.meta.video = match name {
             b"V_MJPEG" => 1,
             b"V_MPEG4/ISO/ASP" | b"V_MPEG4/ISO/SP" => 2,
+            b"V_MPEG4/MS/V3" => 7,
             b"V_MPEG4/ISO/AVC" => 3,
             b"V_VP8" => 4,
+            b"V_MS/VFW/FOURCC" => {
+                // A Windows bitmap header, then the stream's own
+                let code = f.bytes::<40>(private.take(40)?)?;
+                match &code[16..20] {
+                    b"XVID" | b"xvid" | b"DIVX" | b"divx" | b"DX50" | b"FMP4" | b"MP4V" => 2,
+                    b"DIV3" | b"div3" | b"MP43" | b"mp43" => 7,
+                    _ => return None,
+                }
+            }
             _ => return None,
         };
         if private.len() != 0 {
@@ -405,7 +447,8 @@ fn track(f: &mut Input, mut entries: Span, x: &mut Index<'_>) -> Option<()> {
             || h == 0
             || w > 1024
             || h > 768
-            || x.meta.video != 1 && (w > 640 || h > 640 || w * h > 640 * 480 || (w | h) & 1 != 0)
+            || matches!(x.meta.video, 3 | 4)
+                && (w > 640 || h > 640 || w * h > 640 * 480 || (w | h) & 1 != 0)
         {
             return None;
         }

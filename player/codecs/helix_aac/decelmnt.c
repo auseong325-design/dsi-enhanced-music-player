@@ -436,7 +436,7 @@ int DecodeNextElement(AACDecInfo *aacDecInfo, unsigned char **buf, int *bitOffse
     case AAC_ID_END:
         break;
     }
-    if (err)
+    if (err || bsi.bad)
         return ERR_AAC_SYNTAX_ELEMENT;
 
     /* update bitstream reader */

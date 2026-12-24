@@ -29,7 +29,7 @@
 | 검색 결과 열기, 이름 저장 | 오른쪽 아래 검색 또는 저장 | START |
 | 취소 | 왼쪽 위 뒤로 | B |
 
-한글 밑줄은 조합 중이라는 표시다. 이때 지우면 마지막 자모부터 빠진다. 커서를 옮기면 해당 글자가 확정된다. 파일 이름에는 카드에서 허용하는 문자를 쓴다. 문서와 전자책은 계속 읽기 전용이다. DS·DS Lite 경량판에서는 폴더에서 곡을 고른다.
+한글 밑줄은 조합 중이라는 표시다. 이때 지우면 마지막 자모부터 빠진다. 커서를 옮기면 해당 글자가 확정된다. 파일 이름에는 카드에서 허용하는 문자를 쓴다. [서랍](Drawer.md)의 메모와 일기도 같은 두벌식 배열을 쓰고, 큰 글자판인 **휴대폰** 배열을 고를 수 있다. DS·DS Lite에서는 **SELECT + ↑**로 이 자판을 열어 현재 폴더에서 찾는다.
 
 ## Find a song and save the queue
 
@@ -43,7 +43,7 @@
 
 A playlist name can use up to 96 UTF-8 bytes, enough for 32 Korean syllables or 96 plain English letters. The top screen shortens long names for the preview. Scroll with **L** and **R** in the input field to check the full name before saving.
 
-**X** changes language and **Y** deletes. Tap in the text or press **L** and **R** to move the insertion point. Tap ⇧ for uppercase or shifted Korean keys and **#+=** for symbols. An underline marks the Korean syllable in progress. Backspace removes its last component first. **B** cancels. This keyboard is for the DSi edition. Books and documents remain read-only.
+**X** changes language and **Y** deletes. Tap in the text or press **L** and **R** to move the insertion point. Tap ⇧ for uppercase or shifted Korean keys and **#+=** for symbols. An underline marks the Korean syllable in progress. Backspace removes its last component first. **B** cancels. Notes and the diary in the [drawer](Drawer.md#drawer) use the same Korean layout and also offer a large phone keypad. On the DS, **SELECT + Up** opens the keyboard to search the current folder.
 
 ## 입력과 저장 예시 · Examples
 

@@ -10,6 +10,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Using Include="System.IO" />
+    <Compile Include="../song/Pretended*.cs" LinkBase="Shared" />
     <ProjectReference Include="../../desktop/DSi-Music.csproj" />
+    <ProjectReference Include="../../desktop/usb/Usb.csproj" />
   </ItemGroup>
 </Project>

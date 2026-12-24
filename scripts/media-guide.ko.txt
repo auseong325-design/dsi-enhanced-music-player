@@ -1,11 +1,11 @@
-DSi Music 0.54.0-alpha.10  /  개발 중인 알파판  /  Alpha build
+DSi Fliptune 1.0.0
 Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.
 RPSL 1.0  /  Source.zip  /  LICENSE.txt  /  NOTICE.txt
 
-변환(F4)을 쓸 때만 Windows용 Python 3.12 x64를 설치하고 인터넷에 연결한 뒤 `PC/Install-Converter.cmd`를 한 번 실행하세요. 쓰기 가능한 폴더에서 PC 폴더 전체를 유지하세요. 본체는 Xvid·DivX 등 MPEG-4 Part 2 영상을 직접 재생하지 않습니다. PC에서 기본 또는 H.264로 변환하세요.
-For conversion (F4) only, install Python 3.12 x64 and run `PC/Install-Converter.cmd` once while online. Keep the PC folder together in a writable location. Convert Xvid and other MPEG-4 Part 2 video to MJPEG or H.264 before playback.
+변환(F4)을 쓸 때만 Windows용 Python 3.12 x64를 설치하고 인터넷에 연결한 뒤 `PC/Install-Converter.cmd`를 한 번 실행하세요. 쓰기 가능한 폴더에서 PC 폴더 전체를 유지하세요. Xvid·DivX 영상은 352×288까지 본체에서 바로 재생됩니다. 화면이 끊기면 PC에서 줄여 넣으세요.
+For conversion (F4) only, install Python 3.12 x64 and run `PC/Install-Converter.cmd` once while online. Keep the PC folder together in a writable location. The player opens Xvid and DivX video up to 352×288. Shrink larger files or those that stutter on the PC.
 
-DSi Music  /  사진·책과 영상 준비
+DSi Fliptune  /  사진·책과 영상 준비
 
 카드에 복사할 파일 고르기
 
@@ -23,7 +23,8 @@ DSi Music  /  사진·책과 영상 준비
   작은 GIF와 APNG에서 A를 누르면 움직임이 멈추고 다시 누르면 재생됩니다.
   HEIC·AVIF·JPEG 2000이나 큰 사진은 PC에서 DSPG로 만드세요.
   CBZ·CBT는 원본을 먼저 열어 보세요. CBR·CB7은 PC에서 DSPG로 만드세요.
-  문서 본문은 읽기 전용입니다. 책에서 START를 누르면 세로 읽기, 목차, 책갈피,
+  HWP, DOCX, PPTX, XLSX, PDF도 글을 바로 읽습니다. TXT·MD·LRC·SRT 등은 X → 글 고치기로 고칩니다.
+  책에서 START를 누르면 세로 읽기, 목차, 책갈피,
   줄 간격, 종이색과 자동 넘김을 고를 수 있습니다. X로 글자 크기를 바꿉니다.
   EPUB·DOCX·ODT·HWPX 등에서 본문만 따로 꺼내려면 PC로 MD를 만드세요.
   PDF의 표와 그림을 그대로 보려면 DSPG로 만드세요. 같은 폴더에 책.pdf와
@@ -32,6 +33,7 @@ DSi Music  /  사진·책과 영상 준비
 동영상
 
   기기에서 작은 영상을 열 수 없으면 파일 목록에서 X → 강제 재생을 시도하세요.
+  Xvid·DivX 등이 든 AVI는 먼저 원본을 열어 보세요. 256×192는 25fps, 320×240은 24fps까지 시험했습니다.
   음성이 문제이면 영상만 재생할 수도 있습니다. 지원하지 않는 영상 코덱은 변환이 필요합니다.
   영상 설정 목록은 아래 순서입니다. 처음에는 기본을 권장합니다.
 

@@ -6,6 +6,10 @@
 #include "audio_out.h"
 
 enum { START=1920, MAX_TARGET=2700, LIMIT=3600, MAX_BURST=INPUT_COUNT/2, SETTLE=30 };
+// Packets that wait when the interrupt takes over from a busy main loop.
+enum { LATE=10 };
+// The short delay. Half the queue, so the interrupt has to come sooner.
+enum { QUICK_START=960, QUICK_LATE=5 };
 // The queue settles one silent SPU lead-in (512 frames) above the level
 // it starts with. The clock correction removes whatever settles above
 // MAX_TARGET by raising the pitch for many seconds, so the start never
@@ -17,13 +21,35 @@ _Static_assert(RECEIVER_HOLD>=START && RECEIVER_HOLD+512+2*USB_FRAMES<=MAX_TARGE
 bool receiver_init(receiver_t *s)
 {
     memset(s,0,sizeof(*s));
+    s->from=START;
+    s->late=LATE;
+    eq_init(&s->eq);
+    tone_init(&s->tone);
     return resampler_init(&s->src,48000,2,16,32768);
+}
+
+void receiver_tune(receiver_t *s,const int8_t *gain,unsigned tone,bool quick)
+{
+    static const int8_t flat[EQ_BANDS];
+    int from=quick?QUICK_START:START;
+    s->busy=true;               // the interrupt stays out
+    __asm__ volatile("" ::: "memory");
+    eq_set(&s->eq,gain?gain:flat);
+    tone_set(&s->tone,tone);
+    if (from!=s->from) s->again=true;
+    s->from=from;
+    s->late=quick?QUICK_LATE:LATE;
+    __asm__ volatile("" ::: "memory");
+    s->busy=false;
 }
 
 static void reset(receiver_t *s,uint32_t stamp,bool gap)
 {
     if (s->playing || audio_fifo_level()) audio_flush();
     resampler_reset(&s->src);
+    eq_reset(&s->eq);
+    tone_reset(&s->tone);
+    s->again=false;
     if (gap) s->rebuffers++;
     s->cursor=stamp;
     s->playing=false;
@@ -60,6 +86,8 @@ static void hold(receiver_t *s,const int16_t *frames,int n)
 
 static void start(receiver_t *s,const volatile usb_input_t *q)
 {
+    // As if this call had come in time.
+    if (s->held>(unsigned)s->from+RECEIVER_HOLD-START) s->held=(unsigned)s->from+RECEIVER_HOLD-START;
     for (unsigned left=s->held;left;)
     {
         unsigned k=(s->head-left)&(RECEIVER_HOLD-1);
@@ -77,19 +105,42 @@ static void start(receiver_t *s,const volatile usb_input_t *q)
     s->playing=true;
 }
 
+// One packet in the player's clock, and through its equalizer if wanted.
+static int pull(receiver_t *s,int16_t *out)
+{
+    bool eq=eq_active(&s->eq),tone=tone_active(&s->tone);
+    if (!eq && !tone) return resampler_pull(&s->src,out,USB_FRAMES+2);
+    int n=resampler_pull_q29(&s->src,s->fine,USB_FRAMES+2);
+    if (n<=0) return 0;
+    if (eq) eq_process(&s->eq,s->fine,n,2);
+    if (tone) tone_process(&s->tone,s->fine,n,2);
+    resampler_quantize(&s->src,s->fine,out,n);
+    return n;
+}
+
 // Converts the packets published so far. False if there were none.
-static bool convert(receiver_t *s,const volatile usb_input_t *q)
+// assist: called from the interrupt, only for a stream that runs normally.
+static bool convert(receiver_t *s,const volatile usb_input_t *q,bool assist)
 {
     uint32_t stamp=q->stamp;
     if ((stamp^s->cursor)&~INPUT_INDEX)
+    {
+        if (assist) return false;
         reset(s,stamp&~INPUT_INDEX,false);
+    }
+    else if (s->again)
+    {
+        if (assist) return false;
+        reset(s,stamp,false);
+    }
     unsigned packets=(stamp-s->cursor)&INPUT_INDEX;
+    if (assist && packets<(unsigned)(s->assisted?1:s->late)) return false;
     audio_status_t status;
     audio_inspect(&status);
     unsigned level=status.fifo_level+status.out_level;
     if (packets>MAX_BURST || level>LIMIT || (s->playing && !level))
     {
-        reset(s,stamp,true);
+        if (!assist) reset(s,stamp,true);
         return false;
     }
     if (!packets) return false;
@@ -100,7 +151,7 @@ static bool convert(receiver_t *s,const volatile usb_input_t *q)
         // Measure the actual queue only after that gap has passed.
         s->settle-=(int)packets;
         s->target=(int)level+(int)packets*USB_FRAMES;
-        if (s->target>MAX_TARGET) s->target=MAX_TARGET;
+        if (s->target>MAX_TARGET-START+s->from) s->target=MAX_TARGET-START+s->from;
     }
     else if (s->playing)
     {
@@ -122,11 +173,11 @@ static bool convert(receiver_t *s,const volatile usb_input_t *q)
         uint32_t current=q->stamp;
         if (((current^stamp)&~INPUT_INDEX) || ((current-s->cursor)&INPUT_INDEX)>=INPUT_COUNT)
         {
-            reset(s,current,true);
+            if (!assist) reset(s,current,true);
             return false;
         }
         resampler_push16(&s->src,in,USB_FRAMES);
-        int n=resampler_pull(&s->src,out,USB_FRAMES+2);
+        int n=pull(s,out);
         adjust(s,ppm);
         if (s->playing) audio_fifo_write(out,n);
         else hold(s,out,n);
@@ -135,16 +186,32 @@ static bool convert(receiver_t *s,const volatile usb_input_t *q)
     return true;
 }
 
-void receiver_pump(receiver_t *s,const volatile usb_input_t *q)
+static void pump(receiver_t *s,const volatile usb_input_t *q)
 {
-    if (!convert(s,q) || s->playing || s->held<START) return;
+    if (!convert(s,q,false) || s->playing || s->held<(unsigned)s->from) return;
     // The main loop may come here a whole display update late, and a long
     // burst takes milliseconds to convert. Follow the packets published
     // meanwhile, then start with the newest audio only. The level that the
     // clock correction holds afterwards must not depend on how late this
     // call was.
     for (int i=0;i<4 && q->stamp!=s->cursor;i++)
-        if (!convert(s,q)) return;
+        if (!convert(s,q,false)) return;
     // A new stream generation in between starts over with an empty hold.
-    if (s->held>=START) start(s,q);
+    if (s->held>=(unsigned)s->from) start(s,q);
+}
+
+void receiver_pump(receiver_t *s,const volatile usb_input_t *q)
+{
+    s->busy=true;
+    __asm__ volatile("" ::: "memory");
+    s->assisted=false;
+    pump(s,q);
+    __asm__ volatile("" ::: "memory");
+    s->busy=false;
+}
+
+void receiver_assist(receiver_t *s,const volatile usb_input_t *q)
+{
+    if (s->busy || !s->playing) return;
+    if (convert(s,q,true)) s->assisted=true;
 }

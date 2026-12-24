@@ -99,7 +99,7 @@
 #define MAX_TNS_COEFS       60
 #define MAX_TNS_ORDER       20
 #define MAX_PULSES          4
-#define MAX_GAIN_BANDS      3
+#define MAX_GAIN_BANDS      4       /* bands 1 to 3 are used */
 #define MAX_GAIN_WIN        8
 #define MAX_GAIN_ADJUST     7
 

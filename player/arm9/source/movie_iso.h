@@ -10,7 +10,7 @@ typedef struct {
     int32_t delay;
     uint32_t packet_samples, duration_ms, vorbis_header, vorbis_bytes;
 } iso_info_t;
-enum { ISO_JPEG=1, ISO_M4V=2, ISO_AVC=3, ISO_VP8=4, ISO_Y4M=5 };
+enum { ISO_JPEG=1, ISO_M4V=2, ISO_AVC=3, ISO_VP8=4, ISO_Y4M=5, ISO_H263=6, ISO_DIV3=7 };
 enum { ISO_LE=1, ISO_BE, ISO_MP3, ISO_AAC, ISO_MP2, ISO_OPUS, ISO_VORBIS };
 typedef struct {
     iso_info_t info;

@@ -1,0 +1,11 @@
+{"about": "One table for every version of the telephone whose screen lies down. Centimetres. x right, y up along the opened telephone, z out of the keys; arm, head, disc and glass count from the pin of the hinge, with the lid flat open.",
+ "low": {"w": 5.0, "h": 8.4, "d": 1.1, "r": 0.7},
+ "hinge": {"r": 0.42, "len": 3.0, "y": 0.16, "z": 0.62, "open": 155},
+ "arm": {"w": 5.0, "h": 5.9, "d": 0.42, "r": 0.7, "y": 3.3, "z": -0.84},
+ "chin": {"w": 5.0, "h": 0.6, "d": 0.74, "y": 0.45, "z": -0.52},
+ "head": {"w": 4.9, "h": 6.7, "d": 0.5, "r": 0.55, "y": 4.75, "z": -0.35},
+ "disc": {"r": 1.5, "h": 0.03},
+ "glass": {"w": 3.98, "h": 5.3},
+ "roll": {"lie": 90, "over": 45},
+ "keys": {"w": 1.36, "h": 0.80, "x": 1.5, "y": 0.96, "top": -3.98, "ring": 1.02, "ok": 0.52, "ring_y": -1.78},
+ "lcd": {"dsi": [[110, 146], [195, 146]], "pc": [[240, 320], [320, 240]]}}

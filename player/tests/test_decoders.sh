@@ -133,5 +133,19 @@ for f in f16_44k.flac f16_44k_mono.flac m128_44k.mp3 m192_48k.mp3 m64_22k_mono.m
     if cmp -s "$M/$f.q31" "$M/$f.s16"; then echo "ok $f"; else echo "FAIL $f differs"; fails=$((fails+1)); fi
 done
 
+echo "== held in parts (USB from the cartridge) vs the file"
+for f in f24_96k.flac f16_44k.flac m320_44k.mp3 mv2_44k.mp3; do
+    ok=1
+    $DEC raw "$M/$f" "$M/$f.file" > /dev/null
+    IN_PARTS=1 $DEC raw "$M/$f" "$M/$f.parts" > /dev/null
+    cmp -s "$M/$f.file" "$M/$f.parts" || ok=0
+    for at in 90 131072 400001; do
+        $DEC seek "$M/$f" $at 9000 "$M/$f.file" > /dev/null 2>&1
+        IN_PARTS=1 $DEC seek "$M/$f" $at 9000 "$M/$f.parts" > /dev/null 2>&1
+        cmp -s "$M/$f.file" "$M/$f.parts" || ok=0
+    done
+    if [ $ok = 1 ]; then echo "ok $f"; else echo "FAIL $f differs"; fails=$((fails+1)); fi
+done
+
 if [ "$fails" -eq 0 ]; then echo "ALL DECODER TESTS PASS"; else echo "$fails DECODER TEST FAILURES"; fi
 exit $fails

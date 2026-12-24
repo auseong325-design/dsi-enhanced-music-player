@@ -312,7 +312,7 @@ typedef struct _PSInfoBase {
     unsigned char         sfbCodeBook[MAX_NCHANS_ELEM][MAX_SF_BANDS];
 
     int                   msMaskPresent;
-    unsigned char         msMaskBits[MAX_MS_MASK_BYTES];
+    unsigned char         msMaskBits[MAX_MS_MASK_BYTES + 1];
 
     int                   pnsUsed[MAX_NCHANS_ELEM];
     int                   pnsLastVal;

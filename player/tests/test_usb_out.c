@@ -123,6 +123,7 @@ bool pico_read(unsigned ep,unsigned bank,usb_block_t *block)
     return true;
 }
 
+void pico_mail(const uint8_t *report) { (void)report; abort(); }
 void pico_receive(const int16_t *pcm)
 {
     log_op('p',pcm!=NULL,0);     // command[]=1 for PCM, 0 for silence

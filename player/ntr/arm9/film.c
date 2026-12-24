@@ -1,5 +1,6 @@
 // Use the regular audio ring as the master clock. Video has its own FAT
 // window so that fetching the next picture never evicts an MP2 packet.
+#include "codecs.h"
 #include "pages.h"
 #include "../../arm9/source/movie_dpg.h"
 #include "../../codecs/kjmp2/mp2.h"
@@ -104,8 +105,7 @@ static void film_close(decoder_t *d)
     if (s) free(s->mp2);
     free(s);
 }
-extern int ntr_expand(decoder_t *,int32_t *,int);
-const decoder_ops_t film_ops={open_sound,ntr_expand,film_seek,film_close,film_read};
+const decoder_ops_t film_ops={.open = open_sound, .seek = film_seek, .close = film_close, .read16 = film_read};
 
 static dpg_t movie;
 static view_stream_t input={.fd=-1};
@@ -130,6 +130,7 @@ bool film_frame(const pl_now_t *now,void (*pump)(void))
         serial=now->serial;
         shown=-1;
         if (!now->info || strcmp(now->info->codec,"DPG")) return false;
+        codecs_trim();
         if (!view_open(&input,now->path,pump) || !dpg_open(&movie,&input) ||
             movie.w>256 || movie.h>192 || (movie.w|movie.h)&1 ||
             !(pixels=malloc(movie.w*movie.h*2))) film_stop();

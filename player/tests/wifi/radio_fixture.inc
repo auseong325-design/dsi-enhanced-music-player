@@ -1,6 +1,7 @@
 // Injected only into a temporary test checkout. A memory mailbox carries
 // real TLS records to the Windows listener through melonDS. Replace the
 // AP and socket boundary, never the certificate, file or player code.
+#include <malloc.h>
 #include "test_bus.h"
 static test_bus wifi_test_bus __attribute__((aligned(32),used));
 static test_bus *bus(void) { return memUncached(&wifi_test_bus); }
@@ -55,6 +56,9 @@ static int fixture_connect(const struct sockaddr_in *address)
 {
     if (ntohl(address->sin_addr.s_addr)!=0xc0a88901 || ntohs(address->sin_port)!=LINK_PORT) return -1;
     DC_FlushRange(&wifi_test_bus,sizeof(wifi_test_bus));
+    // A second connection starts with an empty mailbox.
+    bus()->eof=bus()->incoming=bus()->outgoing=0;
+    bus()->before=(uint32_t)mallinfo().uordblks;
     bus()->magic=BUS_MAGIC;
     return 0;
 }
@@ -89,8 +93,64 @@ static int fixture_recv(void *p,size_t bytes)
     return (int)bytes;
 }
 
+// What a transfer leaves of the memory, for wifi_bridge.h. The probe takes
+// nothing for longer than this function.
+static void fixture_memory(void)
+{
+    static unsigned turn;
+    if (turn++&7) return;
+    test_bus *b=bus();
+    uint32_t used=(uint32_t)mallinfo().uordblks, block=8u<<20;
+    for (void *p=NULL;!p && block>=(128u<<10);)
+    {
+        if ((p=malloc(block))) free(p);
+        else block-=128u<<10;
+    }
+    b->used=used;
+    if (used>b->most) b->most=used;
+    if (!b->block || block<b->block) b->block=block;
+}
+
+#ifdef MUSIC_USB
+#include "song.h"
+#include "song_link.h"
+static enum link_result fixture_turn(link_client *c, size_t n, size_t *out)
+{
+    test_bus *b=bus();
+    uint32_t t=cpuGetTiming();
+    enum link_result r=song_link_turn(c,n,out);
+    t=cpuGetTiming()-t;
+    if (t>b->turn) b->turn=t;
+    b->turns++;
+    return r;
+}
+#define song_link_turn fixture_turn
+
+static void fixture_song(void)
+{
+    static uint32_t revision;
+    test_bus *b=bus();
+    if (b->say) { pc_song_say(b->say,b->value); b->say=0; }
+    const pc_song_t *s=pc_song();
+    b->page=pc_desk_on() | app_mode()<<4;
+    b->known=s && s->known;
+    b->lines=s?s->lines:0;
+    b->place=s?s->position:0;
+    if (!s || !s->cover) { b->picture=0; return; }
+    if (b->picture && s->cover_revision==revision) return;
+    revision=s->cover_revision;
+    uint32_t sum=1;
+    for (int i=0;i<PC_COVER_SIZE*PC_COVER_SIZE;i++) sum=sum*31+s->cover[i];
+    b->picture=sum;
+}
+#else
+static void fixture_song(void) {}
+#endif
+
 static int fixture_poll(struct pollfd *events)
 {
+    fixture_memory();
+    fixture_song();
     cothread_yield_irq(IRQ_VBLANK);
     events->revents=events->events;
     return 1;

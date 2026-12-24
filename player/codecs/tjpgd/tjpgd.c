@@ -705,6 +705,27 @@ static void block_idct (
 
 
 
+/* DSi Music: a quarter of the size needs only the mean of each quarter of a
+ * block. Along one side that is DC +- (0.6533 a1 - 0.2706 a3 + ...) of the
+ * values scaled for the Arai algorithm. The fifth and the seventh wave add
+ * next to nothing and are left out, and so is the whole transform. */
+#define QUARTER_WAVES 0x0B000B0AU	/* 1, 3, 8, 9, 11, 24, 25 and 27 of the 64 */
+
+static void block_quarter (const int32_t* src, jd_yuv_t* dst)
+{
+	int32_t dc = src[0] + (128L << 8) + 128;
+	int32_t h = (167 * src[1] - 69 * src[3]) >> 8;
+	int32_t v = (167 * src[8] - 69 * src[24]) >> 8;
+	int32_t d = (109 * src[9] - 45 * (src[11] + src[25]) + 19 * src[27]) >> 8;
+	dst[0] = (int16_t)((dc + h + v + d) >> 8);
+	dst[1] = (int16_t)((dc - h + v - d) >> 8);
+	dst[2] = (int16_t)((dc + h - v - d) >> 8);
+	dst[3] = (int16_t)((dc - h - v + d) >> 8);
+}
+
+
+
+
 /*-----------------------------------------------------------------------*/
 /* Load all blocks in an MCU into working buffer                         */
 /*-----------------------------------------------------------------------*/
@@ -718,6 +739,7 @@ static JRESULT mcu_load (
 	unsigned int blk, nby, i, bc, z, id, cmp;
 	jd_yuv_t *bp;
 	const int32_t *dqf;
+	const unsigned int few = jd->scale == 3 ? 3 : jd->quick;	/* 0: every wave counts */
 
 
 	nby = jd->msx * jd->msy;	/* Number of Y blocks (1, 2 or 4) */
@@ -757,14 +779,15 @@ static JRESULT mcu_load (
 				d = huffext(jd, id & 1, 1);				/* Extract a huffman coded value (zero runs and bit length) */
 				if (d == 0) break;					/* EOB? */
 				if (d < 0) return (JRESULT)(0 - d);	/* Err: invalid code or input error */
-				if (z == 1 && jd->scale != 3) memset(tmp + 1, 0, 63 * sizeof(int32_t));
+				if (z == 1 && jd->scale != 3) memset(tmp + 1, 0, (jd->quick ? 27 : 63) * sizeof(int32_t));
 				bc = (unsigned int)d;
 				z += bc >> 4;						/* Skip leading zero run */
 				if (z >= 64) return JDR_FMT1;		/* Too long zero run */
 				if (bc &= 0x0F) {					/* Bit length? */
 					d = bitext(jd, bc);				/* Extract data bits */
 					if (d < 0) return (JRESULT)(0 - d);	/* Err: input device */
-					if (jd->scale == 3) continue; /* AC bits consumed, DC-only preview. */
+					/* AC bits consumed, but a DC-only or a quarter preview has no use for them. */
+					if (few && (few == 3 || Zig[z] > 27 || !(QUARTER_WAVES >> Zig[z] & 1))) continue;
 					bc = 1 << (bc - 1);				/* MSB position */
 					if (!(d & bc)) d -= (bc << 1) - 1;	/* Restore negative value if needed */
 					i = Zig[z];						/* Get raster-order index */
@@ -782,6 +805,8 @@ static JRESULT mcu_load (
 					} else {
 						memset(bp, d, 64);
 					}
+				} else if (jd->quick) {
+					block_quarter(tmp, bp);	/* Only bp[0..3], two by two */
 				} else {
 					block_idct(tmp, bp);	/* Apply IDCT and store the block to the MCU buffer */
 				}
@@ -862,7 +887,23 @@ static JRESULT mcu_output (
 	}
 
 
-	if (!JD_USE_SCALE || jd->scale != 3) {	/* Not for 1/8 scaling */
+	if (jd->quick) {	/* Two by two means of each block */
+		pix = (uint8_t*)jd->workbuf;
+		for (iy = 0; iy < jd->msy * 2U; iy++) {
+			unsigned int cy = jd->msy == jd->mcy ? iy : iy >> 1;	/* Row of the chroma means */
+			py = jd->mcubuf + (iy >> 1) * mx * 8 + (iy & 1) * 2;
+			pc = jd->mcubuf + mx * my + (cy >> 1) * 64 + (cy & 1) * 2;
+			for (ix = 0; ix < jd->msx * 2U; ix++) {
+				yy = py[(ix >> 1) * 64 + (ix & 1)];
+				cb = pc[ix / jd->msx] - 128;
+				cr = pc[ix / jd->msx + 64 * jd->mcy] - 128;
+				*pix++ = /*R*/ BYTECLIP(yy + ((int)(1.402 * CVACC) * cr) / CVACC);
+				*pix++ = /*G*/ BYTECLIP(yy - ((int)(0.344 * CVACC) * cb + (int)(0.714 * CVACC) * cr) / CVACC);
+				*pix++ = /*B*/ BYTECLIP(yy + ((int)(1.772 * CVACC) * cb) / CVACC);
+			}
+		}
+
+	} else if (!JD_USE_SCALE || jd->scale != 3) {	/* Not for 1/8 scaling */
 		pix = (uint8_t*)jd->workbuf;
 
 		if (JD_FORMAT != 2) {	/* RGB output (build an RGB MCU from Y/C component) */
@@ -1164,28 +1205,46 @@ JRESULT jd_prepare (
 /* Start to decompress the JPEG picture                                  */
 /*-----------------------------------------------------------------------*/
 
-JRESULT jd_decomp (
+JRESULT jd_start (
 	JDEC* jd,								/* Initialized decompression object */
-	int (*outfunc)(JDEC*, void*, JRECT*),	/* RGB output function */
 	uint8_t scale							/* Output de-scaling factor (0 to 3) */
+)
+{
+	if (scale > (JD_USE_SCALE ? 3 : 0)) return JDR_PAR;
+	jd->scale = scale;
+	if (scale != 2 || JD_FORMAT == 2) jd->quick = 0;
+
+	jd->dcv[2] = jd->dcv[1] = jd->dcv[0] = 0;	/* Initialize DC values */
+	jd->rst = jd->rsc = 0;
+	jd->mx = jd->my = 0;
+	return JDR_OK;
+}
+
+
+JRESULT jd_more (
+	JDEC* jd,								/* After jd_start() */
+	int (*outfunc)(JDEC*, void*, JRECT*),	/* RGB output function */
+	int (*enough)(JDEC*)					/* Asked between two MCUs whether to stop for now, or null */
 )
 {
 	unsigned int x, y, mx, my;
 	uint16_t rst, rsc;
+	int moved = 0;								/* Every call gets on by one MCU at least */
 	JRESULT rc;
 
 
-	if (scale > (JD_USE_SCALE ? 3 : 0)) return JDR_PAR;
-	jd->scale = scale;
-
 	mx = jd->msx * 8; my = jd->msy * 8;			/* Size of the MCU (pixel) */
-
-	jd->dcv[2] = jd->dcv[1] = jd->dcv[0] = 0;	/* Initialize DC values */
-	rst = rsc = 0;
+	x = jd->mx; y = jd->my;
+	rst = jd->rst; rsc = jd->rsc;
 
 	rc = JDR_OK;
-	for (y = 0; y < jd->height; y += my) {		/* Vertical loop of MCUs */
-		for (x = 0; x < jd->width; x += mx) {	/* Horizontal loop of MCUs */
+	for (; y < jd->height; y += my, x = 0) {	/* Vertical loop of MCUs */
+		for (; x < jd->width; x += mx) {		/* Horizontal loop of MCUs */
+			if (enough && moved++ && enough(jd)) {
+				jd->mx = (uint16_t)x; jd->my = (uint16_t)y;
+				jd->rst = rst; jd->rsc = rsc;
+				return JDR_MORE;
+			}
 			if (jd->nrst && rst++ == jd->nrst) {	/* Process restart interval if enabled */
 				rc = restart(jd, rsc++);
 				if (rc != JDR_OK) return rc;
@@ -1199,4 +1258,15 @@ JRESULT jd_decomp (
 	}
 
 	return rc;
+}
+
+
+JRESULT jd_decomp (
+	JDEC* jd,								/* Initialized decompression object */
+	int (*outfunc)(JDEC*, void*, JRECT*),	/* RGB output function */
+	uint8_t scale							/* Output de-scaling factor (0 to 3) */
+)
+{
+	JRESULT rc = jd_start(jd, scale);
+	return rc == JDR_OK ? jd_more(jd, outfunc, 0) : rc;
 }

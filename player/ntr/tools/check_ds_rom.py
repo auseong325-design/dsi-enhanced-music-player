@@ -7,7 +7,7 @@ usage: check_ds_rom.py ds_music.nds arm9.elf arm9.map
 - No wireless, USB, Teak/DSP or network code linked.
 - ITCM/DTCM fit with stack headroom; main RAM leaves a heap margin.
 - One DLDI stub with a 32 KiB driver area, all of it inside the ARM9 binary.
-- The static DS banner and the intended skin are present.
+- The titles, the moving icon and the intended skin are present.
 - RPSL/Helix notices are present in the ROM.
 """
 import re
@@ -15,20 +15,14 @@ import struct
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+from check_ds import crc16, icon_problems
+
 HEAP_MIN = 1536 * 1024          # free main RAM required after the image
 ARM7_BASE = 0x02380000          # ds_arm7.specs: ARM7 binary in main RAM
 DTCM_STACK_MIN = 6 * 1024       # sbss in DTCM leaves this for the stacks
 DLDI_LOG2 = 15                  # 32 KiB driver area (ntr/Makefile: DLDI_SIZE)
 DLDI_MAGIC = b"\xED\xA5\x8D\xBF Chishm\0"
-
-
-def crc16(data):
-    crc = 0xFFFF
-    for b in data:
-        crc ^= b
-        for _ in range(8):
-            crc = (crc >> 1) ^ 0xA001 if crc & 1 else crc >> 1
-    return crc
 
 
 def sections(elf):
@@ -57,10 +51,16 @@ def main():
     need(data[0x12] == 0, f"unit code 0 (DS only), got {data[0x12]}")
     need(struct.unpack_from("<H", data, 0x15E)[0] == crc16(data[:0x15E]), "header CRC")
     for text in (b"Helix DNA Client technology included.",
-                 b"RPSL 1.0 source: Source.zip in DS Music ", b"DS Music "):
+                 b"RPSL 1.0 source: Source.zip in DS Fliptune ", b"DS Fliptune "):
         need(text in data, f"notice present: {text.decode()}")
 
     secs = sections(elf)
+    # libnds brings its SD and NAND drivers there, which only a DSi starts
+    text = mapf.read_text(errors="replace")
+    memory = text[text.index("Linker script and memory map"):]
+    twl = re.findall(r"^ \.twl\S*\s+0x\w+\s+0x0*[1-9a-f]\w*\s+(\S+)$", memory, re.M)
+    twl = sorted({n for n in twl if "libnds9" not in n})
+    need(not twl, f"nothing of ours in the DSi's memory {twl[:4]}")
     itcm = secs.get(".itcm", (0, 0))[1]
     dtcm = secs.get(".dtcm", (0, 0))[1] + secs.get(".sbss", (0, 0))[1]
     need(itcm <= 32768, f"ITCM {itcm} / 32768 bytes")
@@ -97,27 +97,17 @@ def main():
         need(not any(data[used:stub + area]),
              f"DLDI area behind the {used - stub}-byte built-in stub is empty")
 
-    text = mapf.read_text(errors="replace")
-    memory = text[text.index("Linker script and memory map"):]
     for pat in ("dswifi", "Wifi_", "mbedtls", "libteak", "teak", "pico_usb", "usb", "nwram"):
         hits = sorted(set(re.findall(r"\S*" + pat + r"\S*", memory, re.I)))
         hits = [h for h in hits if not h.startswith("0x")]
         need(not hits, f"nothing matching '{pat}' linked" + (f": {hits[:4]}" if hits else ""))
     need("ntr/skin.c.o" in memory and "skin_draw" in memory and "skin_fallback" not in memory,
          "native DS skin")
-    banner = struct.unpack_from("<I", data, 0x68)[0]
-    valid_banner = 0x200 <= banner <= len(data) - 0x840 and data[banner:banner+2] == b"\x01\x00"
-    need(valid_banner, "static DS banner")
-    if valid_banner:
-        need(crc16(data[banner+0x20:banner+0x840]) == struct.unpack_from("<H", data, banner+2)[0],
-             "DS banner CRC")
-        src = Path(__file__).resolve().parents[1] / "version.h"
-        version = re.search(r'^#define APP_VERSION "([0-9a-z.-]+)"$', src.read_text("utf8"), re.M)[1]
-        for slot in range(6):
-            start = banner + 0x240 + 256 * slot
-            title = data[start:start+256].decode("utf-16le").rstrip("\0").splitlines()
-            need(title == ["DS Music", "MP3 / FLAC", "v" + version], f"DS title in slot {slot}")
-        need(("DS Music " + version).encode() in data, "DS program version")
+    src = Path(__file__).resolve().parents[1] / "version.h"
+    version = re.search(r'^#define APP_VERSION "([0-9a-z.-]+)"$', src.read_text("utf8"), re.M)[1]
+    bad = icon_problems(data, version)
+    need(not bad, "DS titles and moving icon" + "".join(f": {b}" for b in bad))
+    need(("DS Fliptune " + version).encode() in data, "DS program version")
     print(f"ARM9: text {secs['.text'][1]} rodata {secs['.rodata'][1]} data {secs['.data'][1]} "
           f"bss {secs['.bss'][1]} itcm {itcm} dtcm {dtcm}; ROM {len(data)} bytes")
     if errors:

@@ -88,13 +88,15 @@ int test_components(void)
 
     config_t cfg={0};
     const char cfg_text[]="volume=-9\nidle=3\nblock=2\nqueue_crc=3456789123\npath=sd:/음악.mp3\n"
-                          "english=1\neffects=3\nstill=1\nsaver=2\nlid_lock=1\nbuttons=AAOAAAAAAAAQ\ntop_cycle=9\n";
+                          "english=1\neffects=3\nstill=1\nsaver=2\nlid_lock=1\nbuttons=AAOAAAAAAAAQ\ntop_cycle=9\nusb=3\nusb_sound=37\nstart_sound=1\n";
     CHECK(!music_settings(&cfg,sizeof(cfg)-1,cfg_text,sizeof(cfg_text)-1,12));
     CHECK(music_settings(&cfg,sizeof(cfg),cfg_text,sizeof(cfg_text)-1,12));
     CHECK(cfg.vol_db==-9 && cfg.idle==3 && cfg.block==2 && cfg.queue_crc==3456789123u);
     CHECK(!strcmp(cfg.path,"sd:/음악.mp3"));
     CHECK(cfg.prefs.english && cfg.prefs.lid_lock && cfg.prefs.effects==FX_NORMAL);
-    CHECK(cfg.prefs.saver==SAVER_TRACK && cfg.prefs.still);
+    CHECK(cfg.prefs.saver==SAVER_TRACK && cfg.prefs.still && cfg.prefs.start_sound==1);
+    CHECK(cfg.prefs.usb==(USB_PREF_SPEAKER|USB_PREF_PLAIN));
+    CHECK(USB_EQ(cfg.prefs.usb_sound)==5 && USB_TONE(cfg.prefs.usb_sound)==2);
     CHECK(cfg.prefs.top_cycle==9 && next_top_view(&cfg.prefs,0)==3 && next_top_view(&cfg.prefs,3)==0);
     CHECK(binding_action(&cfg.prefs,BIND_X)==FN_SHUFFLE && binding_action(&cfg.prefs,BIND_HOLD_R)==FN_OFF);
     CHECK(binding_action(&cfg.prefs,BIND_L)==FN_PREV && binding_action(&cfg.prefs,-1)==FN_OFF);

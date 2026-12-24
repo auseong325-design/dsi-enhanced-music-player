@@ -15,6 +15,8 @@ typedef struct {
 
 // Caller owns the stream. Only a playing animation continues to reference it.
 bool picture_load(picture_t *p, view_stream_t *s, const char *name, bool animate);
+// The size and the turn of a baseline JPEG, without its pixels.
+bool picture_jpeg(picture_t *p, view_stream_t *s);
 bool picture_advance(picture_t *p);
 bool picture_refine(picture_t *p, view_stream_t *s);
 void picture_dispose(picture_t *p);

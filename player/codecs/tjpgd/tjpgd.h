@@ -38,7 +38,8 @@ typedef enum {
 	JDR_PAR,	/* 5: Parameter error */
 	JDR_FMT1,	/* 6: Data format error (may be broken data) */
 	JDR_FMT2,	/* 7: Right format but not supported */
-	JDR_FMT3	/* 8: Not supported JPEG standard */
+	JDR_FMT3,	/* 8: Not supported JPEG standard */
+	JDR_MORE	/* 9: DSi Music: jd_more() stopped where it was asked to, and goes on from there */
 } JRESULT;
 
 
@@ -87,6 +88,9 @@ struct JDEC {
 	size_t sz_pool;				/* Size of momory pool (bytes available) */
 	size_t (*infunc)(JDEC*, uint8_t*, size_t);	/* Pointer to jpeg stream input function */
 	uint16_t* dst555;  /* DSi Music: optional unscaled 4:2:0 video output */
+	uint8_t quick;     /* DSi Music: at scale 2, from the lowest waves of each block (set after jd_prepare) */
+	uint16_t mx, my;   /* DSi Music: jd_more(): the next MCU (pixel) and the restart counters */
+	uint16_t rst, rsc;
 	void* device;				/* Pointer to I/O device identifiler for the session */
 };
 
@@ -95,6 +99,9 @@ struct JDEC {
 /* TJpgDec API functions */
 JRESULT jd_prepare (JDEC* jd, size_t (*infunc)(JDEC*,uint8_t*,size_t), void* pool, size_t sz_pool, void* dev);
 JRESULT jd_decomp (JDEC* jd, int (*outfunc)(JDEC*,void*,JRECT*), uint8_t scale);
+/* DSi Music: the same in pieces. jd_more() returns JDR_MORE when enough() says so between two MCUs. */
+JRESULT jd_start (JDEC* jd, uint8_t scale);
+JRESULT jd_more (JDEC* jd, int (*outfunc)(JDEC*,void*,JRECT*), int (*enough)(JDEC*));
 
 
 #ifdef __cplusplus

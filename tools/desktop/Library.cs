@@ -370,7 +370,7 @@ internal sealed partial class StudioForm
             DefaultExt = "m3u8",
             AddExtension = true,
             OverwritePrompt = true,
-            FileName = (musicFilter.Length > 0 ? SafeName(musicFilter) : "DSi Music") + ".m3u8",
+            FileName = (musicFilter.Length > 0 ? SafeName(musicFilter) : Brand.Name) + ".m3u8",
             InitialDirectory = Directory.Exists(prefs.LastFolder) ? prefs.LastFolder : ""
         };
         if (dialog.ShowDialog(this) != DialogResult.OK) return;

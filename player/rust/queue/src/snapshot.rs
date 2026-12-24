@@ -61,12 +61,12 @@ fn valid(b: &[u8], shuffle: bool) -> bool {
             return false;
         };
         if prefix.len() + name.len() >= 512
-            || !name.rsplit_once('.').is_some_and(|(_, ext)| {
-                ext.eq_ignore_ascii_case("mp3") || ext.eq_ignore_ascii_case("flac")
-            })
+            || !crate::formats::playable(name.as_bytes())
         {
             return false;
         }
+        // The song number of a container ("a.nsf*3") is not part of the file name.
+        let name = &name[..crate::formats::split(name.as_bytes()).0.len()];
         if prefix.is_empty() {
             if !local(name).is_some_and(parts) {
                 return false;
@@ -123,6 +123,13 @@ mod tests {
         for n in 0..b.len() {
             assert!(!valid(&b[..n], true));
         }
+        let mut song = b;
+        song[33..43].copy_from_slice(b"sd:/a.ay*\0");
+        assert!(!valid(&song, true));
+        song[33..43].copy_from_slice(b"sd:/.ay*7\0");
+        assert!(valid(&song, true));
+        song[33..43].copy_from_slice(b"sd:/*.ay7\0");
+        assert!(!valid(&song, true));
         for i in [
             0, 4, 7, 8, 12, 16, 19, 20, 21, 22, 24, 28, 30, 33, 38, 42, 63,
         ] {

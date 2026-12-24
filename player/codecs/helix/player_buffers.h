@@ -33,4 +33,8 @@
 // DSi extensions for the player. Keep the original public Helix API intact.
 void MP3ResetDecoder(HMP3Decoder decoder);
 void MP3UseFastBuffer(HMP3Decoder decoder);
+// The memory without cache misses, FAST_BYTES at most: NULL while a decoder has it.
+enum { FAST_BYTES = 8704 };
+void *fast_take(unsigned bytes);
+void fast_give(void *p);              // Anything else is ignored.
 #endif

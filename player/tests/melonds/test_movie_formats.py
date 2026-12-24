@@ -5,11 +5,12 @@ Run it like test_rom.py, from a stage folder that holds ``run`` and
 ``dsi_music.nds``, with PYTHONPATH covering player/tests/melonds,
 player/tests and scripts:
 
-    python3 test_movie_formats.py ARTIFACTS_MUSIC spu [sd|slot|both]
+    python3 test_movie_formats.py ARTIFACTS_MUSIC spu [sd|slot|both] [clip ...]
 
-The third argument defaults to both cards. Every clip comes from
-make_movie_extras.py (two seconds of testsrc2, a 601 Hz mono tone when the
-clip has sound) and is generated in a temporary folder for every run;
+The third argument defaults to both cards, and without names all clips
+run. Every clip comes from make_movie_extras.py (two seconds of testsrc2,
+a 601 Hz mono tone when the clip has sound) and is generated in a temporary
+folder for every run;
 nothing from .local is needed.
 
 For every clip, with a 911 / 1103 Hz FLAC playing beforehand:
@@ -26,11 +27,11 @@ For every clip, with a 911 / 1103 Hz FLAC playing beforehand:
   channels for 30 s without a gap, and the exported music diagnostics show
   no underrun, late refill, I/O error or stack shortage.
 
-avc_ac3.mp4 (AC-3 sound) and wide_aac.mp4 (480x272) do not open with A.
-The music must keep playing after that refusal; X, Force play then plays
-them, the first one without sound. Scaling 480x272 to 256x146 on ARM9
-can drop pictures in melonDS, so that clip keeps time and sound but only
-needs half of its pictures.
+avc_ac3.mp4 (AC-3 sound), wide_aac.mp4 and mp4v_mp3.avi (480x272) do not
+open with A. The music must keep playing after that refusal; X, Force play
+then plays them, the first one without sound. Scaling 480x272 to 256x146 on
+ARM9 can drop pictures in melonDS, so these clips keep time and sound but
+only need half of their pictures.
 """
 import hashlib
 import shutil
@@ -65,15 +66,22 @@ CLIPS = [
     ("raw420.y4m", False, False),
     ("m1v_mp2.ts", False, True),
     ("avc_aac.m2ts", False, True),
+    ("asp_mp3.avi", False, True),
+    ("mp4v_aac.mp4", False, True),
+    ("div3_mp3.avi", False, True),
+    ("h263_aac.3gp", False, True),
     ("avc_ac3.mp4", True, False),   # AC-3 is not decoded: silent fallback
     ("wide_aac.mp4", True, True),   # 480x272 is above the normal limit
+    ("mp4v_mp3.avi", True, True),   # the same size with MPEG-4 Part 2
 ]
 SCREEN = 256 * 192 * 4
 LISTEN = 1800  # 30 s of music after returning to the list
-SHARE = {"wide_aac.mp4": 0.5}  # distinct pictures required, default 0.8
+SHARE = {"wide_aac.mp4": 0.5, "mp4v_mp3.avi": 0.5}  # distinct pictures required, default 0.8
 
 
 def generate(folder):
+    global CLIPS
+    CLIPS = [c for c in CLIPS if not sys.argv[4:] or c[0] in sys.argv[4:]]
     wanted = {name for name, _, _ in CLIPS}
     specs = {c[0]: c for c in extras.CLIPS if c[0] in wanted}
     assert specs.keys() == wanted, wanted - specs.keys()
@@ -122,7 +130,7 @@ def source_frames(source, width, height):
         "ffmpeg", "-loglevel", "error", "-xerror", "-nostdin", "-threads", "1", *flags, "-i", str(source),
         "-map", "0:v:0", "-an", "-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
     frames = np.frombuffer(out, np.uint8).reshape(-1, height, width, 3)
-    # The suite includes native 160x120 and forced widescreen 480x272.
+    # The suite includes native sizes and forced widescreen 480x272.
     w, h = (256, 146) if width > 256 else (width, height)
     ys = (2 * np.arange(h) + 1) * height // (2 * h)
     xs = (2 * np.arange(w) + 1) * width // (2 * w)

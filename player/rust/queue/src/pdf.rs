@@ -1,20 +1,915 @@
-//! Small read-only PDF subset for ARM9. Walk the actual page tree, never
-//! scan binary streams for text or images. No actions, links or external data.
-//! Only classic xrefs, self-contained streams and known font mappings.
-//! Unsupported pages are delegated to the desktop renderer.
-//! ISO 32000-1 sections 7.3, 7.5, 7.7, 8.9, 9.4 and 9.10.
+//! PDF files for ARM9: cross-reference tables and streams, object streams,
+//! hybrid, updated and linearized files, and a scan for objects when the
+//! tables are damaged (ISO 32000-1, 7.5). A page becomes text that fits the
+//! screen (pdf_page.rs) or, for a scan, one picture. No actions, scripts,
+//! links or external data. Fixed memory from the caller, no allocation.
+use crate::reader::Tables;
 use core::{ffi::c_void, mem};
-use miniz_oxide::inflate::{
-    core::{decompress, inflate_flags::*, DecompressorOxide},
-    TINFLStatus,
-};
 
-const OBJECTS: usize = 32768;
-const PAGES: usize = 4096;
-const DICT: usize = 32768;
-const STREAM: usize = 192 * 1024;
-type Read = unsafe extern "C" fn(*mut c_void, u32, *mut u8, usize) -> bool;
-type Pump = Option<extern "C" fn()>;
+#[path = "pdf_font.rs"]
+mod font;
+#[path = "pdf_lex.rs"]
+mod lex;
+#[path = "pdf_names.rs"]
+mod names;
+#[path = "pdf_page.rs"]
+mod page;
+#[path = "pdf_stream.rs"]
+mod stream;
+#[path = "pdf_text.rs"]
+mod text;
+use lex::*;
+use stream::*;
+
+pub const OBJECTS: usize = 131072;
+const PAGES: usize = 16384;
+/// Dictionaries and arrays are read up to this size.
+const OBJECT: usize = 65536;
+const PACKED: u32 = 1 << 31; // the rest is the number of an object stream
+const FREE: u32 = 1;
+const SLOTS: usize = 3;
+const SLOT: usize = 65536;
+const TABLES: usize = 512; // sections of an updated file
+const PARTS: usize = 8192; // object streams found by a scan
+
+const DAMAGED: i32 = 0;
+const ENCRYPTED: i32 = -1;
+
+/// A value inside of the buffer it was read into. start is the file offset
+/// of the stream data, or zero.
+#[derive(Clone, Copy)]
+pub struct Object {
+    at: usize,
+    len: usize,
+    start: usize,
+}
+impl Object {
+    fn of<'a>(&self, buf: &'a [u8]) -> &'a [u8] {
+        &buf[self.at..self.at + self.len]
+    }
+    fn within(&self, buf: &[u8], part: &[u8]) -> Object {
+        Object {
+            at: part.as_ptr() as usize - buf.as_ptr() as usize,
+            len: part.len(),
+            start: 0,
+        }
+    }
+}
+
+struct Index {
+    at: [u32; OBJECTS],
+    /// Set when a table pointed to something else than the object.
+    broken: core::cell::Cell<bool>,
+}
+struct Slot {
+    id: u32,
+    used: u32,
+    len: u32,
+    first: u32,
+    data: [u8; SLOT],
+}
+pub struct Store {
+    index: Index,
+    clock: u32,
+    slots: [Slot; SLOTS],
+    aux: Decoder,
+    head: [u8; 1024],
+}
+pub struct Doc {
+    store: Store,
+    pages: [u32; PAGES],
+    count: usize,
+    root: usize,
+    tree: usize,
+    base: usize,
+    encrypted: bool,
+    rebuilt: bool,
+    walked: bool,
+    seen: [u32; TABLES],
+    parts: [u32; PARTS],
+    a: [u8; OBJECT],
+    b: [u8; OBJECT],
+}
+struct Work {
+    doc: Doc,
+    view: page::View,
+}
+
+// Everything is valid as zero bytes: the caller's calloc() creates it, it is
+// never a temporary on the 7 KiB ARM9 stack.
+const _: () = assert!(mem::align_of::<Work>() <= mem::align_of::<u64>());
+const _: () = assert!(!mem::needs_drop::<Work>());
+
+#[no_mangle]
+pub extern "C" fn music_pdf_work() -> usize {
+    mem::size_of::<Work>()
+}
+
+fn header(t: &mut Tokens) -> Option<usize> {
+    let id = number(t.next()?)?;
+    number(t.next()?)?;
+    // "obj" and the value may be glued: "4 0 obj<<", "4 0 obj5".
+    let word = {
+        t.skip();
+        t.0.strip_prefix(b"obj")?
+    };
+    t.0 = word;
+    Some(id)
+}
+
+impl Index {
+    fn set(&mut self, id: usize, value: u32) {
+        if id != 0 && id < OBJECTS && self.at[id] == 0 {
+            self.at[id] = value;
+        }
+    }
+    // Small objects need a short read only. A dictionary beyond the buffer
+    // is returned as far as it goes: get() still finds its first entries.
+    fn direct(&self, f: &File, id: usize, buf: &mut [u8]) -> Option<Object> {
+        let pos = *self.at.get(id)?;
+        if pos <= FREE || pos & PACKED != 0 {
+            return None;
+        }
+        let pos = pos as usize;
+        let mut size = buf.len().min(1024);
+        loop {
+            let have = f.bytes(pos, &mut buf[..size])?.len();
+            let mut t = Tokens(&buf[..have]);
+            if header(&mut t) != Some(id) {
+                self.broken.set(true);
+                return None;
+            }
+            t.skip();
+            let at = have - t.0.len();
+            let value = t.value().map(|v| v.len());
+            let last = have < size || size == buf.len();
+            // The keyword and line end behind a dictionary belong to it.
+            if !last && (value.is_none() || t.0.len() < 16) {
+                size = (size * 4).min(buf.len());
+                continue;
+            }
+            let mut start = 0;
+            if value.is_some() && t.next() == Some(b"stream") {
+                let line = t.0.strip_prefix(b" ").unwrap_or(t.0);
+                let line = line.strip_prefix(b"\r").unwrap_or(line);
+                let line = line.strip_prefix(b"\n").unwrap_or(line);
+                start = pos + have - line.len();
+            }
+            let len = value.unwrap_or(have - at);
+            return Some(Object { at, len, start });
+        }
+    }
+}
+
+type Look<'a> = dyn FnMut(usize, &mut [u8]) -> Option<usize> + 'a;
+
+// A short value, through its reference if there is one.
+fn short<'a>(value: Option<&'a [u8]>, buf: &'a mut [u8], look: &mut Look) -> Option<&'a [u8]> {
+    match value.and_then(reference) {
+        Some(id) => {
+            let n = look(id, buf)?;
+            Some(&buf[..n])
+        }
+        None => value,
+    }
+}
+
+/// Position, size and filters of a stream.
+fn spec(f: &File, dict: &[u8], start: usize, look: &mut Look) -> Option<Spec> {
+    if start == 0 || start >= f.len || get(dict, b"/F").is_some() {
+        return None;
+    }
+    let rest = f.len - start;
+    let mut small = [0u8; 40];
+    let len = short(get(dict, b"/Length"), &mut small, look)
+        .and_then(number)
+        .filter(|&n| n <= rest);
+    let mut s = Spec {
+        at: start as u32,
+        len: len.unwrap_or(rest) as u32,
+        ..Spec::RAW
+    };
+    let mut names = [0u8; 96];
+    let mut dicts = [0u8; 160];
+    filters(
+        short(get(dict, b"/Filter"), &mut names, look),
+        short(
+            get(dict, b"/DecodeParms").or_else(|| get(dict, b"/DP")),
+            &mut dicts,
+            look,
+        ),
+        &mut s,
+        look,
+    )?;
+    if len.is_none() && s.pack != Pack::Flate {
+        s.len = stream_end(f, start) as u32;
+    }
+    Some(s)
+}
+fn filters(
+    filter: Option<&[u8]>,
+    params: Option<&[u8]>,
+    spec: &mut Spec,
+    look: &mut Look,
+) -> Option<()> {
+    let mut names = Tokens(filter.unwrap_or(b""));
+    let mut dicts = Tokens(params.unwrap_or(b""));
+    let list = filter.is_some_and(|v| v.starts_with(b"["));
+    if list {
+        names.next();
+    }
+    if params.is_some_and(|v| v.starts_with(b"[")) {
+        dicts.next();
+    }
+    while let Some(name) = names.next() {
+        if name == b"]" {
+            break;
+        }
+        // An image filter is the last one.
+        if spec.image != Image::None {
+            return None;
+        }
+        let mut other = [0u8; 96];
+        let dict = short(dicts.value(), &mut other, look).unwrap_or(b"");
+        match name {
+            b"/ASCII85Decode" | b"/A85" | b"/ASCIIHexDecode" | b"/AHx" => {
+                if spec.armour != Armour::None || spec.pack != Pack::None {
+                    return None;
+                }
+                spec.armour = if matches!(name, b"/ASCII85Decode" | b"/A85") {
+                    Armour::Ascii85
+                } else {
+                    Armour::Hex
+                };
+            }
+            b"/FlateDecode" | b"/Fl" | b"/LZWDecode" | b"/LZW" | b"/RunLengthDecode" | b"/RL" => {
+                if spec.pack != Pack::None {
+                    return None;
+                }
+                spec.pack = match name {
+                    b"/FlateDecode" | b"/Fl" => Pack::Flate,
+                    b"/LZWDecode" | b"/LZW" => Pack::Lzw,
+                    _ => Pack::Runs,
+                };
+                let value = |key: &[u8], normal: usize| count(dict, key).unwrap_or(normal);
+                spec.predictor = value(b"/Predictor", 1).min(255) as u8;
+                spec.colors = value(b"/Colors", 1).clamp(1, 32) as u8;
+                spec.bits = value(b"/BitsPerComponent", 8).clamp(1, 16) as u8;
+                spec.columns = value(b"/Columns", 1).min(1 << 24) as u32;
+                spec.early = value(b"/EarlyChange", 1) != 0;
+            }
+            b"/DCTDecode" | b"/DCT" => spec.image = Image::Jpeg,
+            b"/CCITTFaxDecode" | b"/CCF" => spec.image = Image::Fax,
+            b"/Crypt" => return None,
+            _ => spec.image = Image::Other,
+        }
+        if !list {
+            break;
+        }
+    }
+    Some(())
+}
+fn seek(data: &[u8], word: &[u8]) -> Option<usize> {
+    data.windows(word.len()).position(|w| w == word)
+}
+fn stream_end(f: &File, start: usize) -> usize {
+    let mut buf = [0u8; 256];
+    let mut at = start;
+    let mut turns = 0;
+    while let Some(data) = f.bytes(at, &mut buf) {
+        if let Some(n) = seek(data, b"endstream") {
+            return at + n - start;
+        }
+        if data.len() < 256 {
+            break;
+        }
+        at += data.len() - 8;
+        turns += 1;
+        if turns % 64 == 0 {
+            f.pump();
+        }
+    }
+    f.len - start
+}
+
+impl Store {
+    /// Reads an object into buf and returns its value.
+    fn fetch(&mut self, f: &File, id: usize, buf: &mut [u8]) -> Option<Object> {
+        let entry = *self.index.at.get(id)?;
+        if entry & PACKED == 0 {
+            return self.index.direct(f, id, buf);
+        }
+        let n = self.unpack(f, id, (entry & !PACKED) as usize, buf)?;
+        let len = Tokens(&buf[..n]).value().map_or(n, |v| v.len());
+        let mut t = Tokens(&buf[..n]);
+        t.skip();
+        let at = n - t.0.len();
+        Some(Object {
+            at,
+            len: len.min(n - at),
+            start: 0,
+        })
+    }
+
+    // An object stream starts with pairs of object number and offset.
+    fn slot(&mut self, f: &File, part: usize) -> Option<usize> {
+        self.clock = self.clock.wrapping_add(1);
+        let i = match self.slots.iter().position(|s| s.id == part as u32) {
+            Some(i) => i,
+            None => {
+                let i = (0..SLOTS).min_by_key(|&i| self.slots[i].used)?;
+                self.slots[i].id = 0;
+                let (spec, first) = self.part(f, part)?;
+                if !self.aux.open(&spec) {
+                    return None;
+                }
+                let s = &mut self.slots[i];
+                s.len = self.aux.read(f, None, &mut s.data) as u32;
+                s.first = first.min(s.len);
+                s.id = part as u32;
+                i
+            }
+        };
+        self.slots[i].used = self.clock;
+        Some(i)
+    }
+    fn part(&mut self, f: &File, id: usize) -> Option<(Spec, u32)> {
+        let o = self.index.direct(f, id, &mut self.head)?;
+        let dict = o.of(&self.head);
+        if !same(get(dict, b"/Type")?, b"/ObjStm") {
+            return None;
+        }
+        let first = count(dict, b"/First")?;
+        let index = &self.index;
+        // Its Length is never inside of another object stream.
+        let mut look = |id: usize, buf: &mut [u8]| index.short(f, id, buf);
+        Some((spec(f, dict, o.start, &mut look)?, first as u32))
+    }
+    fn unpack(&mut self, f: &File, id: usize, part: usize, buf: &mut [u8]) -> Option<usize> {
+        let slot = self.slot(f, part)?;
+        let s = &self.slots[slot];
+        let data = &s.data[..s.len as usize];
+        let first = s.first as usize;
+        let mut t = Tokens(&data[..first]);
+        let (mut from, mut to) = (None, usize::MAX);
+        while let (Some(n), Some(at)) = (t.next().and_then(number), t.next().and_then(number)) {
+            if from.is_some() {
+                to = at;
+                break;
+            }
+            if n == id {
+                from = Some(at);
+            }
+        }
+        let from = from?;
+        let want = to.saturating_sub(from).min(buf.len());
+        let at = first.checked_add(from)?;
+        if at + want <= data.len() || data.len() < SLOT {
+            let body = data.get(at..data.len().min(at.saturating_add(want)))?;
+            buf[..body.len()].copy_from_slice(body);
+            return Some(body.len());
+        }
+        // Behind the cached part of a large stream.
+        let (spec, _) = self.part(f, part)?;
+        if !self.aux.open(&spec) || !self.aux.skip(f, at) {
+            return None;
+        }
+        Some(self.aux.read(f, None, &mut buf[..want]))
+    }
+
+    /// Follows keys through dictionaries and references. Returns the object
+    /// that holds the last value, and the value.
+    fn find(
+        &mut self,
+        f: &File,
+        id: usize,
+        keys: &[&[u8]],
+        buf: &mut [u8],
+    ) -> Option<(usize, Object)> {
+        let mut id = id;
+        let mut o = self.fetch(f, id, buf)?;
+        let mut hops = 0;
+        let mut keys = keys.iter();
+        loop {
+            while let Some(next) = reference(o.of(buf)) {
+                hops += 1;
+                if hops > 32 {
+                    return None;
+                }
+                id = next;
+                o = self.fetch(f, id, buf)?;
+            }
+            let Some(key) = keys.next() else {
+                return Some((id, o));
+            };
+            o = o.within(buf, get(o.of(buf), key)?);
+        }
+    }
+    /// The same for a value that was read already: it may be a reference.
+    fn open(&mut self, f: &File, value: &[u8], buf: &mut [u8]) -> Option<(usize, Object)> {
+        if let Some(id) = reference(value) {
+            return self.find(f, id, &[], buf);
+        }
+        let len = value.len().min(buf.len());
+        buf[..len].copy_from_slice(&value[..len]);
+        Some((
+            0,
+            Object {
+                at: 0,
+                len,
+                start: 0,
+            },
+        ))
+    }
+    fn spec(&mut self, f: &File, dict: &[u8], start: usize) -> Option<Spec> {
+        let mut look = |id: usize, buf: &mut [u8]| {
+            let (_, o) = self.find(f, id, &[], buf)?;
+            buf.copy_within(o.at..o.at + o.len, 0);
+            Some(o.len)
+        };
+        spec(f, dict, start, &mut look)
+    }
+}
+impl Index {
+    fn short(&self, f: &File, id: usize, buf: &mut [u8]) -> Option<usize> {
+        let o = self.direct(f, id, buf)?;
+        buf.copy_within(o.at..o.at + o.len, 0);
+        Some(o.len)
+    }
+}
+
+impl Doc {
+    fn open(&mut self, f: &File) -> i32 {
+        let Some(head) = f.bytes(0, &mut self.a[..1024]) else {
+            return DAMAGED;
+        };
+        let Some(base) = seek(head, b"%PDF-") else {
+            return DAMAGED;
+        };
+        self.base = base;
+        let ok = self.tables(f).is_some() && !self.encrypted && self.start(f).is_some();
+        if (!ok || self.store.index.broken.get())
+            && !self.encrypted
+            && (self.rebuild(f).is_none() || self.start(f).is_none())
+        {
+            return DAMAGED;
+        }
+        if self.encrypted {
+            return ENCRYPTED;
+        }
+        self.count as i32
+    }
+
+    // The catalog, the root of the page tree and the first page.
+    fn start(&mut self, f: &File) -> Option<()> {
+        self.pages.fill(0);
+        self.walked = false;
+        let (id, o) = self
+            .store
+            .find(f, self.root, &[b"/Pages"], &mut self.a)?;
+        let dict = o.of(&self.a);
+        get(dict, b"/Kids")?;
+        self.tree = id;
+        self.count = 0;
+        let total = get(dict, b"/Count").map(|v| (reference(v), count(dict, b"/Count")));
+        let total = match total {
+            Some((Some(id), _)) => {
+                let (_, o) = self.store.find(f, id, &[], &mut self.b)?;
+                number(o.of(&self.b))
+            }
+            Some((None, n)) => n,
+            None => None,
+        };
+        self.count = total.unwrap_or(0).min(PAGES);
+        self.page(f, 0).map(|_| ())
+    }
+
+    /// The object number of a page, found on demand.
+    fn page(&mut self, f: &File, n: usize) -> Option<usize> {
+        if let Some(id) = self.locate(f, n) {
+            return Some(id);
+        }
+        if self.walked {
+            return None;
+        }
+        self.walk(f)?;
+        self.locate(f, n)
+    }
+    // Counts allow to skip whole branches of the tree.
+    fn locate(&mut self, f: &File, n: usize) -> Option<usize> {
+        if n >= self.count {
+            return None;
+        }
+        let (mut id, mut base) = match self.pages[n] {
+            0 => (self.tree, 0),
+            v => (v as usize, n),
+        };
+        'level: for _ in 0..40 {
+            let (here, o) = self.store.find(f, id, &[], &mut self.a)?;
+            let dict = o.of(&self.a);
+            if get(dict, b"/Kids").is_none() {
+                self.pages[n] = here as u32;
+                return Some(here);
+            }
+            let total = count(dict, b"/Count");
+            let (_, o) = self.store.find(f, here, &[b"/Kids"], &mut self.a)?;
+            let mut kids = Tokens(o.of(&self.a));
+            kids.take(b"[")?;
+            let list = kids;
+            let mut some = 0;
+            while kids.value().is_some_and(|v| v != b"]") {
+                some += 1;
+            }
+            kids = list;
+            if total == Some(some) {
+                // Pages only, or one page per branch.
+                for i in base..base + some {
+                    let kid = kids.value().and_then(reference)?;
+                    if let Some(p @ 0) = self.pages.get_mut(i) {
+                        *p = kid as u32;
+                    }
+                }
+                id = *self.pages.get(n)? as usize;
+                base = n;
+                continue;
+            }
+            while let Some(kid) = kids.value().and_then(reference) {
+                let (_, o) = self.store.find(f, kid, &[], &mut self.b)?;
+                let dict = o.of(&self.b);
+                let pages = match get(dict, b"/Kids") {
+                    Some(_) => count(dict, b"/Count")?,
+                    None => 1,
+                };
+                if n < base.saturating_add(pages) {
+                    id = kid;
+                    continue 'level;
+                }
+                base += pages;
+            }
+            return None;
+        }
+        None
+    }
+    // Wrong counts: visit every node once. The end of the page list holds
+    // the nodes to do.
+    fn walk(&mut self, f: &File) -> Option<()> {
+        self.walked = true;
+        self.pages.fill(0);
+        self.b[..OBJECTS / 8].fill(0);
+        let mut found = 0;
+        let mut todo = PAGES - 1;
+        self.pages[todo] = self.tree as u32;
+        while todo < PAGES {
+            let id = self.pages[todo] as usize;
+            self.pages[todo] = 0;
+            todo += 1;
+            f.pump();
+            if self.b[id / 8] & 1 << (id % 8) != 0 {
+                return None;
+            }
+            self.b[id / 8] |= 1 << (id % 8);
+            let Some((here, o)) = self.store.find(f, id, &[], &mut self.a) else {
+                continue;
+            };
+            if get(o.of(&self.a), b"/Kids").is_none() {
+                self.pages[found] = here as u32;
+                found += 1;
+                continue;
+            }
+            let Some((_, o)) = self.store.find(f, here, &[b"/Kids"], &mut self.a) else {
+                continue;
+            };
+            let mut kids = Tokens(o.of(&self.a));
+            kids.take(b"[")?;
+            let from = todo;
+            while let Some(kid) = kids.value().and_then(reference) {
+                if todo <= found + 1 {
+                    return None;
+                }
+                todo -= 1;
+                self.pages[todo] = kid as u32;
+            }
+            self.pages[todo..from].reverse();
+        }
+        self.count = found;
+        (found > 0).then_some(())
+    }
+
+    // Cross-reference sections, the newest first: a later one does not
+    // change an entry.
+    fn tables(&mut self, f: &File) -> Option<()> {
+        let tail = f.bytes(f.len.saturating_sub(2048), &mut self.a[..2048])?;
+        let at = tail.windows(9).rposition(|p| p == b"startxref")?;
+        let mut pos = number(Tokens(&tail[at + 9..]).next()?)?;
+        for i in 0..TABLES {
+            if self.seen[..i].contains(&(pos as u32)) {
+                break;
+            }
+            self.seen[i] = pos as u32;
+            f.pump();
+            match self.section(f, pos.checked_add(self.base)?) {
+                Some(Some(prev)) if !self.encrypted => pos = prev,
+                Some(_) => break,
+                None => return None,
+            }
+        }
+        (self.root != 0).then_some(())
+    }
+    // One section with its trailer. The result is the Prev entry.
+    fn section(&mut self, f: &File, at: usize) -> Option<Option<usize>> {
+        let bytes = f.bytes(at, &mut self.a[..64])?;
+        let mut t = Tokens(bytes);
+        t.skip();
+        if !t.0.starts_with(b"xref") {
+            return self.packed_section(f, at, false);
+        }
+        let mut pos = at + bytes.len() - t.0.len() + 4;
+        loop {
+            let bytes = f.bytes(pos, &mut self.a[..64])?;
+            let n = bytes.len();
+            let mut t = Tokens(bytes);
+            t.skip();
+            if t.0.starts_with(b"trailer") {
+                pos += n - t.0.len() + 7;
+                break;
+            }
+            let first = number(t.next()?)?;
+            let count = number(t.next()?)?;
+            t.skip();
+            let at = pos + n - t.0.len();
+            pos = self.rows(f, at, first, count)?;
+        }
+        let bytes = f.bytes(pos, &mut self.b)?;
+        let (prev, hidden) = {
+            let v = Tokens(bytes).value().unwrap_or(bytes);
+            Self::trailer(v, &mut self.root, &mut self.encrypted);
+            (count(v, b"/Prev"), count(v, b"/XRefStm"))
+        };
+        if let Some(hidden) = hidden {
+            // Hybrid file: objects that old readers must not see are free
+            // in the table.
+            self.packed_section(f, hidden.checked_add(self.base)?, true);
+        }
+        Some(prev)
+    }
+    fn trailer(dict: &[u8], root: &mut usize, encrypted: &mut bool) {
+        if *root == 0 {
+            *root = get(dict, b"/Root").and_then(reference).unwrap_or(0);
+        }
+        *encrypted |= get(dict, b"/Encrypt").is_some_and(|v| v != b"null");
+    }
+
+    // Rows have 20 bytes. Other line ends are read as tokens.
+    fn rows(&mut self, f: &File, mut pos: usize, first: usize, count: usize) -> Option<usize> {
+        let end = first.checked_add(count).filter(|&n| n < 1 << 24)?;
+        let mut id = first;
+        while id < end {
+            f.pump();
+            let want = (end - id).min(OBJECT / 20) * 20;
+            let data = f.bytes(pos, &mut self.b[..want])?;
+            let size = data.len();
+            let mut n = 0;
+            let mut row = |offset: usize, used: bool, id: usize| {
+                let at = offset + self.base;
+                if used && offset > 0 && at < f.len {
+                    self.store.index.set(id, at as u32);
+                } else if !used {
+                    self.store.index.set(id, FREE);
+                }
+            };
+            for line in data.as_chunks::<20>().0 {
+                if line[10] != b' ' || line[16] != b' ' || !matches!(line[17], b'n' | b'f') {
+                    break;
+                }
+                row(number(&line[..10])?, line[17] == b'n', id);
+                id += 1;
+                n += 20;
+            }
+            if id < end && (n == 0 || size < want) {
+                let mut t = Tokens(&data[n..]);
+                let from = id;
+                while id < end && (t.0.len() > 40 || size < want) {
+                    let mut probe = t;
+                    let offset = probe.next().and_then(number);
+                    let other = probe.next().and_then(number);
+                    let kind = probe.next();
+                    if !matches!(kind, Some(b"n" | b"f")) || other.is_none() {
+                        break;
+                    }
+                    row(offset?, kind == Some(b"n"), id);
+                    t = probe;
+                    id += 1;
+                }
+                n = size - t.0.len();
+                if id == from {
+                    // Fewer rows than promised.
+                    return Some(pos + n);
+                }
+            }
+            pos += n;
+        }
+        Some(pos)
+    }
+
+    fn packed_section(&mut self, f: &File, at: usize, hybrid: bool) -> Option<Option<usize>> {
+        let bytes = f.bytes(at, &mut self.a)?;
+        let mut t = Tokens(bytes);
+        header(&mut t)?;
+        let dict = t.value()?;
+        if t.next() != Some(b"stream") || !same(get(dict, b"/Type")?, b"/XRef") {
+            return None;
+        }
+        let line = t.0.strip_prefix(b"\r").unwrap_or(t.0);
+        let line = line.strip_prefix(b"\n").unwrap_or(line);
+        let start = at + bytes.len() - line.len();
+        let mut w = Tokens(get(dict, b"/W")?);
+        w.take(b"[")?;
+        let mut width = [0usize; 3];
+        for v in &mut width {
+            *v = number(w.next()?).filter(|&n| n <= 8)?;
+        }
+        let row = width.iter().sum::<usize>();
+        // Nothing here can be a reference: there is no table yet.
+        let spec = spec(f, dict, start, &mut |_, _| None)?;
+        if row == 0 || !self.store.aux.open(&spec) {
+            return None;
+        }
+        Self::trailer(dict, &mut self.root, &mut self.encrypted);
+        let prev = count(dict, b"/Prev");
+        let mut list = Tokens(get(dict, b"/Index").unwrap_or(b""));
+        let given = list.next() == Some(b"[");
+        let mut lines = [0u8; 256];
+        let batch = lines.len() / row;
+        loop {
+            let (first, count) = if given {
+                match (list.next().and_then(number), list.next().and_then(number)) {
+                    (Some(a), Some(b)) => (a, b),
+                    _ => break,
+                }
+            } else {
+                (0, count(dict, b"/Size")?)
+            };
+            let end = first.saturating_add(count);
+            let mut id = first;
+            while id < end {
+                let want = (end - id).min(batch) * row;
+                let got = self.store.aux.read(f, None, &mut lines[..want]);
+                for line in lines[..got].chunks_exact(row) {
+                    let mut at = 0;
+                    let mut field = [0usize; 3];
+                    for (v, &n) in field.iter_mut().zip(&width) {
+                        for &c in &line[at..at + n] {
+                            *v = v.wrapping_shl(8) | c as usize;
+                        }
+                        at += n;
+                    }
+                    let index = &mut self.store.index;
+                    if hybrid && id < OBJECTS && index.at[id] == FREE {
+                        index.at[id] = 0;
+                    }
+                    match if width[0] == 0 { 1 } else { field[0] } {
+                        0 => index.set(id, FREE),
+                        1 => {
+                            let at = field[1].wrapping_add(self.base);
+                            if field[1] != 0 && at < f.len {
+                                index.set(id, at as u32);
+                            }
+                        }
+                        2 if field[1] != 0 && field[1] < OBJECTS => {
+                            index.set(id, PACKED | field[1] as u32)
+                        }
+                        _ => {}
+                    }
+                    id += 1;
+                }
+                if got < want {
+                    return Some(prev);
+                }
+            }
+            if !given {
+                break;
+            }
+        }
+        Some(prev)
+    }
+
+    // Without a usable table: the last "N G obj" of a number is its object.
+    fn rebuild(&mut self, f: &File) -> Option<()> {
+        if self.rebuilt {
+            return None;
+        }
+        self.rebuilt = true;
+        self.store.index.at.fill(0);
+        self.store.index.broken.set(false);
+        for s in &mut self.store.slots {
+            s.id = 0;
+        }
+        self.root = 0;
+        let mut catalog = 0;
+        let mut parts = 0;
+        let mut pos = 0;
+        const LAP: usize = 1024;
+        while let Some(data) = f.bytes(pos, &mut self.a) {
+            f.pump();
+            let size = data.len();
+            let last = size < OBJECT;
+            let stop = if last { size } else { size - LAP };
+            let mut i = 3;
+            while i < stop {
+                // "obj" ends at i.
+                let c = data[i - 1];
+                if c == b'r' && data[..i].ends_with(b"trailer") {
+                    let v = Tokens(&data[i..]).value().unwrap_or(b"");
+                    let mut root = 0;
+                    Self::trailer(v, &mut root, &mut self.encrypted);
+                    if root != 0 {
+                        self.root = root;
+                    }
+                }
+                if c != b'j' || &data[i - 3..i] != b"obj" {
+                    i += 1;
+                    continue;
+                }
+                if let Some((id, at)) = front(&data[..i - 3]).filter(|v| v.0 < OBJECTS) {
+                    self.store.index.at[id] = (pos + at) as u32;
+                    let mut t = Tokens(&data[i..(i + LAP).min(size)]);
+                    t.skip();
+                    let dict = t.0;
+                    match get(dict, b"/Type") {
+                        Some(b"/Catalog") => catalog = id,
+                        Some(b"/ObjStm") if parts < PARTS => {
+                            self.parts[parts] = id as u32;
+                            parts += 1;
+                        }
+                        Some(b"/XRef") => {
+                            let mut root = 0;
+                            Self::trailer(dict, &mut root, &mut self.encrypted);
+                            if root != 0 {
+                                self.root = root;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                i += 1;
+            }
+            if last {
+                break;
+            }
+            pos += stop - 32;
+        }
+        for i in 0..parts {
+            f.pump();
+            let part = self.parts[i] as usize;
+            let Some(slot) = self.store.slot(f, part) else {
+                continue;
+            };
+            let s = &self.store.slots[slot];
+            let index = &mut self.store.index;
+            let data = &s.data[..s.len as usize];
+            let mut t = Tokens(&data[..s.first as usize]);
+            let here = index.at[part];
+            while let (Some(id), Some(at)) = (t.next().and_then(number), t.next().and_then(number))
+            {
+                if id == 0 || id >= OBJECTS || id == part {
+                    continue;
+                }
+                let old = match index.at[id] {
+                    v if v & PACKED != 0 => index.at[(v & !PACKED) as usize],
+                    v => v,
+                };
+                if old & PACKED == 0 && old <= here {
+                    index.at[id] = PACKED | part as u32;
+                }
+                let body = data.get((s.first as usize).saturating_add(at)..);
+                if body.and_then(|v| get(v, b"/Type")) == Some(b"/Catalog") {
+                    catalog = id;
+                }
+            }
+        }
+        if self.root == 0 || self.store.index.at.get(self.root).is_none_or(|&v| v == 0) {
+            self.root = catalog;
+        }
+        (self.root != 0).then_some(())
+    }
+}
+
+// Object number in front of "obj", and where it starts.
+fn front(data: &[u8]) -> Option<(usize, usize)> {
+    let mut n = data.len();
+    let mut value = 0;
+    for _ in 0..2 {
+        let end = data[..n].iter().rposition(|&c| !blank(c))? + 1;
+        let from = data[..end]
+            .iter()
+            .rposition(|c| !c.is_ascii_digit())
+            .map_or(0, |v| v + 1);
+        value = number(&data[from..end])?;
+        // The generation needs a blank before it, "obj" does not.
+        n = from;
+    }
+    (value != 0).then_some((value, n))
+}
 
 #[repr(C)]
 pub struct Page {
@@ -25,812 +920,12 @@ pub struct Page {
     text: *const u8,
 }
 
-struct Index {
-    offsets: [u32; OBJECTS],
-    pages: [u32; PAGES],
-    count: usize,
-}
-
-struct Scratch {
-    a: [u8; DICT],
-    data: [u8; STREAM],
-    content: [u8; STREAM],
-    cmap: [u8; STREAM],
-    glyphs: [u32; 65536],
-    text: [u8; STREAM],
-    inflate: DecompressorOxide,
-}
-struct Work {
-    index: Index,
-    scratch: Scratch,
-}
-
-// miniz_oxide supports zero-initialized storage. Create it in the caller's
-// heap workspace, never as a temporary on the 7 KiB ARM9 stack.
-const _: DecompressorOxide = unsafe { mem::zeroed() };
-const _: () = assert!(mem::align_of::<Work>() <= mem::align_of::<u64>());
-const _: () = assert!(!mem::needs_drop::<Work>());
-
-#[no_mangle]
-pub extern "C" fn music_pdf_work() -> usize {
-    mem::size_of::<Work>()
-}
-
-fn blank(c: u8) -> bool {
-    matches!(c, 0 | 9 | 10 | 12 | 13 | 32)
-}
-fn delim(c: u8) -> bool {
-    blank(c) || b"()<>[]{}/%".contains(&c)
-}
-fn number(s: &[u8]) -> Option<usize> {
-    if s.is_empty() || s.len() > 10 {
-        return None;
-    }
-    let mut n = 0usize;
-    for &c in s {
-        if !c.is_ascii_digit() {
-            return None;
-        }
-        n = n.checked_mul(10)?.checked_add((c - b'0') as usize)?;
-    }
-    Some(n)
-}
-fn hex(c: u8) -> Option<u8> {
-    match c {
-        b'0'..=b'9' => Some(c - b'0'),
-        b'a'..=b'f' => Some(c - b'a' + 10),
-        b'A'..=b'F' => Some(c - b'A' + 10),
-        _ => None,
-    }
-}
-
-#[derive(Clone, Copy)]
-struct Tokens<'a>(&'a [u8]);
-impl<'a> Tokens<'a> {
-    fn skip(&mut self) {
-        loop {
-            while self.0.first().is_some_and(|&c| blank(c)) {
-                self.0 = &self.0[1..];
-            }
-            if self.0.first() != Some(&b'%') {
-                break;
-            }
-            let n = self
-                .0
-                .iter()
-                .position(|&c| c == 10 || c == 13)
-                .unwrap_or(self.0.len());
-            self.0 = &self.0[n..];
-        }
-    }
-    fn next(&mut self) -> Option<&'a [u8]> {
-        self.skip();
-        let s = self.0;
-        let c = *s.first()?;
-        let mut n = 1;
-        if (c == b'<' || c == b'>') && s.get(1) == Some(&c) {
-            n = 2;
-        } else if c == b'<' {
-            n = s.iter().position(|&v| v == b'>')? + 1;
-        } else if c == b'(' {
-            let mut depth = 1usize;
-            while depth != 0 {
-                match *s.get(n)? {
-                    b'\\' => n += 1,
-                    b'(' => depth += 1,
-                    b')' => depth -= 1,
-                    _ => {}
-                }
-                n += 1;
-            }
-        } else if !delim(c) || c == b'/' {
-            while n < s.len() && !delim(s[n]) {
-                n += 1;
-            }
-        }
-        self.0 = &s[n..];
-        Some(&s[..n])
-    }
-    fn value(&mut self) -> Option<&'a [u8]> {
-        self.skip();
-        let s = self.0;
-        let first = self.next()?;
-        if matches!(first, b"[" | b"<<") {
-            let mut depth = 1;
-            while depth > 0 {
-                match self.next()? {
-                    b"[" | b"<<" => depth += 1,
-                    b"]" | b">>" => depth -= 1,
-                    _ => {}
-                }
-                if depth > 24 {
-                    return None;
-                }
-            }
-        } else if number(first).is_some() {
-            let mut probe = *self;
-            if probe.next().is_some_and(|t| number(t).is_some()) && probe.next() == Some(b"R") {
-                *self = probe;
-            }
-        }
-        Some(&s[..s.len() - self.0.len()])
-    }
-    fn take(&mut self, expected: &[u8]) -> Option<()> {
-        (self.next()? == expected).then_some(())
-    }
-}
-fn reference(value: &[u8]) -> Option<usize> {
-    let mut t = Tokens(value);
-    let id = number(t.next()?)?;
-    t.take(b"0")?;
-    t.take(b"R")?;
-    (t.0.is_empty() && id > 0 && id < OBJECTS).then_some(id)
-}
-
-fn get<'a>(dict: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
-    let mut t = Tokens(dict);
-    t.take(b"<<")?;
-    loop {
-        let key = t.next()?;
-        if !key.starts_with(b"/") {
-            return None;
-        }
-        let val = t.value()?;
-        if key == name {
-            return Some(val);
-        }
-    }
-}
-
-struct File {
-    ctx: *mut c_void,
-    len: usize,
-    read: Read,
-    pump: Pump,
-}
-
-impl File {
-    fn bytes<'a>(&self, offset: usize, block: &'a mut [u8]) -> Option<&'a mut [u8]> {
-        let n = block.len().min(self.len.checked_sub(offset)?);
-        if n == 0 || !unsafe { (self.read)(self.ctx, offset as u32, block.as_mut_ptr(), n) } {
-            return None;
-        }
-        Some(&mut block[..n])
-    }
-    fn object<'a>(&self, index: &Index, id: usize, buf: &'a mut [u8]) -> Option<(&'a [u8], usize)> {
-        let pos = *index.offsets.get(id)? as usize;
-        if pos == 0 {
-            return None;
-        }
-        let bytes = self.bytes(pos, buf)?;
-        let mut t = Tokens(bytes);
-        if number(t.next()?)? != id {
-            return None;
-        }
-        t.take(b"0")?;
-        t.take(b"obj")?;
-        let dict = t.value()?;
-        if !dict.starts_with(b"<<") {
-            return None;
-        }
-        let mut start = 0;
-        if t.next() == Some(b"stream") {
-            let line = t.0.strip_prefix(b"\r").unwrap_or(t.0);
-            start = pos + bytes.len() - line.strip_prefix(b"\n")?.len();
-        }
-        Some((dict, start))
-    }
-
-    // Once we have an object number the old dictionary can be discarded.
-    fn resolve(
-        &self,
-        index: &Index,
-        mut id: usize,
-        mut keys: &[&[u8]],
-        a: &mut [u8],
-    ) -> Option<usize> {
-        while !keys.is_empty() {
-            let mut val = self.object(index, id, a)?.0;
-            loop {
-                val = get(val, keys.first()?)?;
-                keys = &keys[1..];
-                if let Some(next) = reference(val) {
-                    id = next;
-                    break;
-                }
-            }
-        }
-        Some(id)
-    }
-
-    fn index(&self, work: &mut Work) -> Option<usize> {
-        let Work { index, scratch: s } = work;
-        let head = self.bytes(0, &mut s.a[..8])?;
-        if !head.starts_with(b"%PDF-1.") {
-            return None;
-        }
-        let tail = self.bytes(self.len.saturating_sub(2048), &mut s.a[..2048])?;
-        let at = tail.windows(9).rposition(|p| p == b"startxref")?;
-        let mut pos = number(Tokens(&tail[at + 9..]).next()?)?;
-        let mut first = true;
-        let mut prev = 0;
-        let catalog = loop {
-            let bytes = self.bytes(pos, &mut s.a)?;
-            let mut tok = Tokens(bytes);
-            if first {
-                tok.take(b"xref")?;
-                first = false;
-            }
-            let start = tok.next()?;
-            if start == b"trailer" {
-                let dict = tok.value()?;
-                if get(dict, b"/Encrypt").is_some()
-                    || get(dict, b"/Prev").is_some()
-                    || get(dict, b"/XRefStm").is_some()
-                {
-                    return None;
-                }
-                break reference(get(dict, b"/Root")?)?;
-            }
-            let start = number(start)?;
-            let count = number(tok.next()?)?;
-            let end = start.checked_add(count)?;
-            if count == 0 || start < prev || end > OBJECTS {
-                return None;
-            }
-            prev = end;
-            tok.skip();
-            pos += bytes.len() - tok.0.len();
-            let mut i = start;
-            while i < end {
-                let entries = (end - i).min(STREAM / 20);
-                let data = self.bytes(pos, &mut s.data[..entries * 20])?;
-                if data.len() != entries * 20 {
-                    return None;
-                }
-                for row in data.as_chunks::<20>().0 {
-                    let offset = number(&row[..10])?;
-                    if row[17] == b'n' && &row[11..16] == b"00000" && offset < self.len {
-                        index.offsets[i] = offset as u32;
-                    }
-                    i += 1;
-                }
-                pos += entries * 20;
-            }
-        };
-        let (dict, _) = self.object(index, catalog, &mut s.a)?;
-        let tree = reference(get(dict, b"/Pages")?)?;
-        let (pending, visited) = s.glyphs.split_at_mut(PAGES);
-        pending[0] = tree as u32;
-        let mut depth = 1usize;
-        let mut seen = 0;
-        let mut total = 0;
-        while depth != 0 {
-            seen += 1;
-            if seen > PAGES * 2 {
-                return None;
-            }
-            depth -= 1;
-            let id = pending[depth] as usize;
-            if *visited.get(id)? != 0 {
-                return None;
-            }
-            visited[id] = 1;
-            let (dict, _) = self.object(index, id, &mut s.a)?;
-            match get(dict, b"/Type")? {
-                b"/Page" => {
-                    *index.pages.get_mut(index.count)? = id as u32;
-                    index.count += 1;
-                }
-                b"/Pages" => {
-                    if seen == 1 {
-                        total = number(get(dict, b"/Count")?)?;
-                        if total > PAGES {
-                            return None;
-                        }
-                    }
-                    let mut kids = Tokens(get(dict, b"/Kids")?);
-                    kids.take(b"[")?;
-                    let from = depth;
-                    loop {
-                        let child = kids.value()?;
-                        if child == b"]" {
-                            break;
-                        }
-                        *pending.get_mut(depth)? = reference(child)? as u32;
-                        depth += 1;
-                    }
-                    pending[from..depth].reverse();
-                }
-                _ => return None,
-            }
-        }
-        if index.count != total {
-            return None;
-        }
-        Some(total)
-    }
-}
-fn ascii85(data: &[u8], dst: &mut [u8]) -> Option<usize> {
-    let mut n = 0usize;
-    let mut value = 0u64;
-    let mut digits = 0usize;
-    for i in 0..data.len() {
-        match data[i] {
-            c if blank(c) => continue,
-            b'z' if digits == 0 => {
-                digits = 5;
-            }
-            b'!'..=b'u' => {
-                value = value * 85 + (data[i] - 33) as u64;
-                digits += 1;
-            }
-            b'~' if data.get(i + 1) == Some(&b'>') && digits != 1 => {
-                if digits > 1 {
-                    for _ in digits..5 {
-                        value = value * 85 + 84;
-                    }
-                    dst.get_mut(n..n + digits - 1)?
-                        .copy_from_slice(&u32::try_from(value).ok()?.to_be_bytes()[..digits - 1]);
-                    n += digits - 1;
-                }
-                return Some(n);
-            }
-            _ => return None,
-        }
-        if digits == 5 {
-            // The short form 'z' expands into four bytes even at the start.
-            dst.get_mut(n..n + 4)?
-                .copy_from_slice(&u32::try_from(value).ok()?.to_be_bytes());
-            digits = 0;
-            n += 4;
-            value = 0;
-        }
-    }
-    None
-}
-
-struct Load<'a> {
-    a: &'a mut [u8],
-    data: &'a mut [u8],
-    inflate: &'a mut DecompressorOxide,
-}
-impl File {
-    fn stream(&self, index: &Index, id: usize, s: &mut Load<'_>, dst: &mut [u8]) -> Option<usize> {
-        let (d, offset) = self.object(index, id, s.a)?;
-        if offset == 0 || get(d, b"/F").is_some() || get(d, b"/DecodeParms").is_some() {
-            return None;
-        }
-        let size = number(get(d, b"/Length")?)?;
-        let mut filters = Tokens(get(d, b"/Filter").unwrap_or(b""));
-        let mut f = filters.next();
-        let array = f == Some(b"[");
-        if array {
-            f = filters.next()
-        }
-        let input = self.bytes(offset, s.data.get_mut(..size)?)?;
-        if input.len() != size {
-            return None;
-        }
-        let mut n = size;
-        let encoded = matches!(f, Some(b"/ASCII85Decode" | b"/A85"));
-        if encoded {
-            n = ascii85(input, dst)?;
-            f = filters.next();
-        }
-
-        if matches!(f, Some(b"/FlateDecode" | b"/Fl")) {
-            if encoded {
-                s.data.get_mut(..n)?.copy_from_slice(&dst[..n]);
-            }
-            let input = &s.data[..n];
-            s.inflate.init();
-            let mut read = 0;
-            let mut written = 0;
-            loop {
-                if let Some(pump) = self.pump {
-                    pump()
-                }
-                let end = n.min(read + 8192);
-                let (status, taken, made) = decompress(
-                    s.inflate,
-                    &input[read..end],
-                    dst,
-                    written,
-                    TINFL_FLAG_PARSE_ZLIB_HEADER
-                        | TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF
-                        | if end < n {
-                            TINFL_FLAG_HAS_MORE_INPUT
-                        } else {
-                            0
-                        },
-                );
-                written += made;
-                read += taken;
-                if status == TINFLStatus::Done {
-                    break;
-                }
-                if status != TINFLStatus::NeedsMoreInput || taken == 0 || read >= n {
-                    return None;
-                }
-            }
-            n = written;
-            f = filters.next();
-        } else if !encoded {
-            dst.get_mut(..n)?.copy_from_slice(input);
-        }
-        if array && f != Some(b"]") || !array && f.is_some() {
-            return None;
-        }
-        Some(n)
-    }
-}
-
-fn code(token: &[u8]) -> Option<(usize, usize)> {
-    let digits = token.strip_prefix(b"<")?.strip_suffix(b">")?;
-    if !matches!(digits.len(), 2 | 4 | 8) {
-        return None;
-    }
-    let mut n = 0;
-    for &c in digits {
-        n = (n << 4) | hex(c)? as usize;
-    }
-    Some((n, digits.len() / 2))
-}
-fn destination(token: &[u8]) -> Option<u32> {
-    let (v, n) = code(token)?;
-    if n == 2 {
-        return Some(v as u32);
-    }
-    if n == 4 {
-        let (hi, lo) = (v >> 16, v & 65535);
-        if (0xd800..0xdc00).contains(&hi) && (0xdc00..0xe000).contains(&lo) {
-            return Some((0x10000 + ((hi - 0xd800) << 10) + lo - 0xdc00) as u32);
-        }
-    }
-    None
-}
-
-fn cmap(data: &[u8], map: &mut [u32]) -> Option<usize> {
-    map.fill(0);
-    let mut t = Tokens(data);
-    let mut width = 0;
-    let mut changes = 0usize;
-    while let Some(mark) = t.next() {
-        let range = mark == b"beginbfrange";
-        if mark != b"beginbfchar" && !range {
-            continue;
-        }
-        loop {
-            let first = t.next()?;
-            if first == b"endbfchar" || first == b"endbfrange" {
-                break;
-            }
-            let (start, bytes) = code(first)?;
-            if bytes > 2 || width != 0 && width != bytes {
-                return None;
-            }
-            width = bytes;
-            let end = if range { code(t.next()?)?.0 } else { start };
-            if start > end || end >= map.len() {
-                return None;
-            }
-            changes += end + 1 - start;
-            if changes > map.len() {
-                return None;
-            }
-            let val = t.next()?;
-            let entries = &mut map[start..=end];
-            if val == b"[" {
-                for item in entries {
-                    *item = destination(t.next()?)?;
-                }
-                t.take(b"]")?;
-            } else {
-                let base = destination(val)?;
-                for (i, item) in entries.iter_mut().enumerate() {
-                    *item = base + i as u32;
-                }
-            }
-        }
-    }
-    (width > 0).then_some(width)
-}
-
-struct Text<'a> {
-    map: &'a mut [u32],
-    out: &'a mut [u8],
-    used: usize,
-    width: usize,
-}
-impl Text<'_> {
-    fn newline(&mut self) -> Option<()> {
-        if self.used > 0 && self.out[self.used - 1] != b'\n' {
-            *self.out.get_mut(self.used)? = b'\n';
-            self.used += 1;
-        }
-        Some(())
-    }
-    fn emit(&mut self, code: usize) -> Option<()> {
-        let c = if self.width == 0 {
-            if !(32..=126).contains(&code) && !(160..=255).contains(&code) {
-                return None;
-            }
-            char::from_u32(code as u32)?
-        } else {
-            let v = *self.map.get(code)?;
-            if v == 0 {
-                return None;
-            }
-            char::from_u32(v)?
-        };
-        if self.used + 4 >= self.out.len() {
-            return None;
-        }
-        self.used += c.encode_utf8(&mut self.out[self.used..]).len();
-        Some(())
-    }
-
-    fn string(&mut self, token: &[u8]) -> Option<()> {
-        let data = token.get(1..token.len().checked_sub(1)?)?;
-        let mut first = None;
-        let mut push = |byte: u8| -> Option<()> {
-            if self.width == 2 {
-                if let Some(last) = first.take() {
-                    self.emit(u16::from_be_bytes([last, byte]) as usize)
-                } else {
-                    first = Some(byte);
-                    Some(())
-                }
-            } else {
-                self.emit(byte as usize)
-            }
-        };
-        if token.starts_with(b"<") {
-            let mut hi = None;
-            for &v in data {
-                if blank(v) {
-                    continue;
-                }
-                if let Some(a) = hi.take() {
-                    push((a << 4) | hex(v)?)?
-                } else {
-                    hi = Some(hex(v)?)
-                }
-            }
-            if let Some(h) = hi {
-                push(h << 4)?;
-            }
-        } else if token.starts_with(b"(") {
-            let mut i = 0;
-            while i < data.len() {
-                let mut v = data[i];
-                i += 1;
-                if v == b'\\' {
-                    v = *data.get(i)?;
-                    i += 1;
-                    match v {
-                        b'0'..=b'7' => {
-                            v -= b'0';
-                            for _ in 0..2 {
-                                if let Some(&d @ b'0'..=b'7') = data.get(i) {
-                                    v = (v << 3) | (d - b'0');
-                                    i += 1;
-                                } else {
-                                    break;
-                                }
-                            }
-                        }
-                        10 => continue,
-                        13 => {
-                            if data.get(i) == Some(&10) {
-                                i += 1;
-                            }
-                            continue;
-                        }
-                        b'n' => v = 10,
-                        b'r' => v = 13,
-                        b't' => v = 9,
-                        b'b' => v = 8,
-                        b'f' => v = 12,
-                        _ => {}
-                    }
-                }
-                push(v)?;
-            }
-        } else {
-            return None;
-        }
-        first.is_none().then_some(())
-    }
-
-    fn array(&mut self, value: &[u8]) -> Option<()> {
-        let mut t = Tokens(value);
-        t.take(b"[")?;
-        loop {
-            let word = t.next()?;
-            if word == b"]" {
-                return Some(());
-            }
-            if word.starts_with(b"<") || word.starts_with(b"(") {
-                self.string(word)?;
-            } else if word
-                .strip_prefix(b"-")
-                .and_then(number)
-                .is_some_and(|v| v > 220)
-                && self.used > 0
-                && self.out[self.used - 1] != b' '
-            {
-                *self.out.get_mut(self.used)? = b' ';
-                self.used += 1;
-            }
-        }
-    }
-}
-
-impl File {
-    fn page(&self, work: &mut Work, number_: usize) -> Option<Page> {
-        let Work { index, scratch: s } = work;
-        let mut load = Load {
-            a: &mut s.a,
-            data: &mut s.data,
-            inflate: &mut s.inflate,
-        };
-        let page = *index.pages.get(..index.count)?.get(number_)? as usize;
-        let (dict, _) = self.object(index, page, load.a)?;
-        let mut stream = get(dict, b"/Contents")?;
-        if stream.starts_with(b"[") {
-            let mut one = Tokens(stream);
-            one.take(b"[")?;
-            stream = one.value()?;
-            one.take(b"]")?;
-        }
-        let stream = reference(stream)?;
-        let mut resource = page;
-        for _ in 0..12 {
-            let (dict, _) = self.object(index, resource, load.a)?;
-            if get(dict, b"/Rotate").is_some_and(|t| t != b"0") {
-                return None;
-            }
-            if get(dict, b"/Resources").is_some() {
-                break;
-            }
-            resource = reference(get(dict, b"/Parent")?)?;
-        }
-        let n = self.stream(index, stream, &mut load, &mut s.content)?;
-        let mut t = Tokens(&s.content[..n]);
-        let mut text = Text {
-            map: &mut s.glyphs,
-            out: &mut s.text,
-            used: 0,
-            width: 0,
-        };
-        let mut last: &[u8] = b"";
-        let mut before = last;
-        let mut picture = None;
-        let mut image_count = 0;
-        let mut font_name = last;
-        let mut selected = last;
-        let mut inside = false;
-        let mut switches = 0;
-        while let Some(word) = t.value() {
-            match word {
-                b"BI" => return None,
-                b"Do" => {
-                    picture = Some(last);
-                    image_count += 1;
-                }
-                b"BT" => {
-                    inside = true;
-                    text.newline()?
-                }
-                b"ET" => {
-                    inside = false;
-                    text.newline()?
-                }
-                b"Tf" => {
-                    font_name = before;
-                }
-                b"T*" | b"Tm" | b"TD" | b"Td" if inside => text.newline()?,
-                b"Tj" | b"TJ" | b"'" | b"\"" if inside => {
-                    if font_name.is_empty() {
-                        return None;
-                    }
-                    if selected != font_name {
-                        switches += 1;
-                        if switches > 128 {
-                            return None;
-                        }
-                        let font = self.resolve(
-                            index,
-                            resource,
-                            &[b"/Resources", b"/Font", font_name],
-                            load.a,
-                        )?;
-                        let (fd, _) = self.object(index, font, load.a)?;
-                        text.width = if let Some(mapping) = get(fd, b"/ToUnicode") {
-                            let oid = reference(mapping)?;
-                            let size = self.stream(index, oid, &mut load, &mut s.cmap)?;
-                            cmap(&s.cmap[..size], text.map)?
-                        } else if matches!(get(fd, b"/Subtype"), Some(b"/Type1" | b"/TrueType"))
-                            && matches!(
-                                get(fd, b"/Encoding"),
-                                None | Some(b"/WinAnsiEncoding" | b"/StandardEncoding")
-                            )
-                        {
-                            0
-                        } else {
-                            return None;
-                        };
-                        selected = font_name;
-                    }
-                    if word == b"TJ" {
-                        text.array(last)?;
-                    } else {
-                        if word != b"Tj" {
-                            text.newline()?
-                        }
-                        text.string(last)?;
-                    }
-                }
-                _ => {}
-            }
-            before = last;
-            last = word;
-        }
-        if text.used > 0 {
-            return Some(Page {
-                offset: 0,
-                bytes: text.used as u32,
-                width: 0,
-                height: 0,
-                text: text.out.as_ptr(),
-            });
-        }
-        if image_count != 1 {
-            return None;
-        }
-        let id = self.resolve(
-            index,
-            resource,
-            &[b"/Resources", b"/XObject", picture?],
-            load.a,
-        )?;
-        let (img, offset) = self.object(index, id, load.a)?;
-        if get(img, b"/Subtype")? != b"/Image"
-            || get(img, b"/Filter")? != b"/DCTDecode"
-            || !matches!(get(img, b"/ColorSpace")?, b"/DeviceRGB" | b"/DeviceGray")
-            || get(img, b"/BitsPerComponent")? != b"8"
-            || get(img, b"/SMask").is_some()
-            || get(img, b"/Decode").is_some()
-        {
-            return None;
-        }
-        let bytes = number(get(img, b"/Length")?)?;
-        let w = number(get(img, b"/Width")?)?;
-        let h = number(get(img, b"/Height")?)?;
-        if offset == 0
-            || !(4..=12 * 1024 * 1024).contains(&bytes)
-            || offset.checked_add(bytes)? > self.len
-            || !(1..=4096).contains(&w)
-            || !(1..=6144).contains(&h)
-        {
-            return None;
-        }
-        Some(Page {
-            offset: offset as u32,
-            bytes: bytes as u32,
-            width: w as u32,
-            height: h as u32,
-            text: core::ptr::null(),
-        })
-    }
-}
-
 /// # Safety
 /// work is an exclusive, aligned music_pdf_work()-byte zeroed allocation on
 /// the first call (-1), retained until close. The read callback writes only
 /// the requested bytes. Any text pointer is valid until the next call.
+/// The result of the first call is the number of pages, 0 for a damaged and
+/// -1 for an encrypted file.
 #[no_mangle]
 pub unsafe extern "C" fn music_pdf(
     ctx: *mut c_void,
@@ -840,8 +935,9 @@ pub unsafe extern "C" fn music_pdf(
     page: i32,
     out: *mut Page,
     pump: Pump,
-) -> u32 {
-    if ctx.is_null() || work.is_null() || len > i32::MAX as u32 {
+    tables: *const Tables,
+) -> i32 {
+    if ctx.is_null() || work.is_null() || tables.is_null() || len > i32::MAX as u32 {
         return 0;
     }
     let f = File {
@@ -851,13 +947,21 @@ pub unsafe extern "C" fn music_pdf(
         pump,
     };
     let work = unsafe { &mut *work.cast::<Work>() };
+    work.view.tables = unsafe { *tables };
     if page < 0 {
-        return f.index(work).unwrap_or(0) as u32;
+        return work.doc.open(&f);
     }
     if out.is_null() {
         return 0;
     }
-    let Some(parsed) = f.page(work, page as usize) else {
+    let mut parsed = work.view.page(&mut work.doc, &f, page as usize);
+    if parsed.is_none() && work.doc.store.index.broken.get() && work.doc.rebuild(&f).is_some() {
+        parsed = work
+            .doc
+            .start(&f)
+            .and_then(|_| work.view.page(&mut work.doc, &f, page as usize));
+    }
+    let Some(parsed) = parsed else {
         return 0;
     };
     unsafe {
@@ -869,39 +973,120 @@ pub unsafe extern "C" fn music_pdf(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{ffi::c_void, panic, sync::Mutex, time::Instant};
 
-    #[test]
-    fn adobe_ascii85_expansion_and_invalid_input() {
-        let mut dst = [0xab; 16];
-        assert_eq!(ascii85(b"z 87cURD]j7BEbo80~>", &mut dst), Some(16));
-        assert_eq!(&dst, b"\0\0\0\0Hello world!");
-        assert_eq!(ascii85(b"!!~>", &mut dst), Some(1));
-        for bad in [
-            b"uuuuu~>".as_slice(),
-            b"!~>",
-            b"!!z~>",
-            b"!!!!!",
-            b"z~>",
-            b"!!~x",
-        ] {
-            assert_eq!(ascii85(bad, &mut dst[..3]), None);
+    unsafe extern "C" fn from_memory(ctx: *mut c_void, at: u32, dst: *mut u8, n: usize) -> bool {
+        let data = unsafe { &*ctx.cast::<Vec<u8>>() };
+        match data.get(at as usize..at as usize + n) {
+            Some(v) => {
+                unsafe { core::ptr::copy_nonoverlapping(v.as_ptr(), dst, n) };
+                true
+            }
+            None => false,
         }
-        assert_eq!(ascii85(b"uuuuu~>", &mut dst), None);
+    }
+    struct Book {
+        data: Vec<u8>,
+        work: Box<Work>,
+        tables: Tables,
+    }
+    impl Book {
+        fn new(data: Vec<u8>) -> (Book, i32) {
+            let mut v = Book {
+                data,
+                work: unsafe { Box::new_zeroed().assume_init() },
+                tables: unsafe { mem::zeroed() },
+            };
+            let n = v.call(-1, core::ptr::null_mut());
+            (v, n)
+        }
+        fn call(&mut self, page: i32, out: *mut Page) -> i32 {
+            unsafe {
+                music_pdf(
+                    (&raw mut self.data).cast(),
+                    from_memory,
+                    self.data.len() as u32,
+                    (&raw mut *self.work).cast(),
+                    page,
+                    out,
+                    None,
+                    &self.tables,
+                )
+            }
+        }
+        fn text(&mut self, page: i32) -> Option<String> {
+            let mut out: Page = unsafe { mem::zeroed() };
+            if self.call(page, &mut out) != 1 {
+                return None;
+            }
+            if out.bytes == 0 {
+                return None;
+            }
+            if out.text.is_null() {
+                assert!(out.offset as usize + out.bytes as usize <= self.data.len());
+                return Some(format!("[{}x{}]", out.width, out.height));
+            }
+            let text = unsafe { core::slice::from_raw_parts(out.text, out.bytes as usize) };
+            Some(std::str::from_utf8(text).unwrap().to_string())
+        }
     }
 
+    /// PDF_FILE=file PDF_PAGE=n: details of one page.
     #[test]
-    fn korean_font_map_and_truncated_ranges() {
-        let mut map = [0; 8];
-        let font = b"1 beginbfchar <01> <D55C> endbfchar
-          2 beginbfrange <02> <03> [<AE00> <D83DDE00>] <04> <06> <0041> endbfrange";
-        assert_eq!(cmap(font, &mut map), Some(1));
-        assert_eq!(map, [0, '한' as u32, '글' as u32, 0x1f600, 65, 66, 67, 0]);
-        assert_eq!(
-            cmap(b"beginbfrange <01> <08> <0041> endbfrange", &mut map),
-            None
-        );
-        assert_eq!(cmap(b"beginbfrange <01> <03> [<0041>]", &mut map), None);
-        assert_eq!(reference(b"32768 0 R"), None);
-        assert_eq!(get(b"<< /Contents [3 0 R", b"/Contents"), None);
+    #[ignore]
+    fn one() {
+        let (mut v, n) = Book::new(std::fs::read(std::env::var("PDF_FILE").unwrap()).unwrap());
+        let i = std::env::var("PDF_PAGE").map_or(0, |v| v.parse().unwrap());
+        let text = v.text(i);
+        println!("pages {n} known {:?}", v.work.view.counts());
+        println!("{}", text.unwrap_or("nothing".into()));
+    }
+
+    /// PDF_SAMPLES=folder: every file may fail, none may panic or hang.
+    #[test]
+    #[ignore]
+    fn samples() {
+        let folder = std::env::var("PDF_SAMPLES").unwrap();
+        let mut list: Vec<_> = std::fs::read_dir(folder)
+            .unwrap()
+            .map(|v| v.unwrap().path())
+            .collect();
+        list.sort();
+        let list = Mutex::new(list);
+        let lines = Mutex::new(Vec::new());
+        std::thread::scope(|s| {
+            for _ in 0..6 {
+                s.spawn(|| loop {
+                    let Some(path) = list.lock().unwrap().pop() else {
+                        break;
+                    };
+                    let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                    let start = Instant::now();
+                    let line = panic::catch_unwind(|| {
+                        let (mut v, n) = Book::new(std::fs::read(&path).unwrap());
+                        let (mut text, mut scans, mut none) = (0, 0, 0);
+                        for i in 0..n.min(40) {
+                            match v.text(i) {
+                                Some(s) if s.starts_with('[') && s.ends_with(']') => scans += 1,
+                                Some(s) => text += s.len(),
+                                None => none += 1,
+                            }
+                        }
+                        format!("pages {n} text {text} scans {scans} none {none}")
+                    })
+                    .unwrap_or("PANIC".into());
+                    lines
+                        .lock()
+                        .unwrap()
+                        .push(format!("{name}: {line} {} ms", start.elapsed().as_millis()));
+                });
+            }
+        });
+        let mut lines = lines.into_inner().unwrap();
+        lines.sort();
+        for v in &lines {
+            println!("{v}");
+        }
+        assert!(!lines.iter().any(|v| v.contains("PANIC")));
     }
 }

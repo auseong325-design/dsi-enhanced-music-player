@@ -95,11 +95,12 @@ bool pico_dequeue(uint32_t *event) { return read_word(0xeb000000u,event); }
 // command without data also "completes" when nobody is listening.
 bool pico_identify(uint32_t *id) { return read_word(0xb8000000u,id); }
 
-// OUT buffers only: PC audio on endpoint 1, and the note kept on UAC_NOTE.
+// OUT buffers only: requests on endpoint 0, PC audio on endpoint 1, and the
+// note kept on UAC_NOTE.
 // The cartridge always clocks a full block, also for a 192-byte ISO packet.
 bool pico_read(unsigned ep,unsigned bank,usb_block_t *block)
 {
-    if ((ep!=1 && ep!=UAC_NOTE) || bank>1 || !block || (REG_DMA_CR(DMA_CH)&DMA_BUSY) ||
+    if ((ep>1 && ep!=UAC_NOTE) || bank>1 || !block || (REG_DMA_CR(DMA_CH)&DMA_BUSY) ||
         !select_command(0xea000000u|ep<<8|bank,0)) return false;
     dma_active=true;
     REG_DMA_SRC(DMA_CH)=(uintptr_t)&REG_CARD_DATA_RD;

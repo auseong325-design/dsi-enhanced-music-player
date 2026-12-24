@@ -97,6 +97,10 @@ void DecodeICSInfo(BitStreamInfo *bsi, ICSInfo *icsInfo, int sampRateIdx)
     if (icsInfo->winSequence == 2) {
         /* short block */
         icsInfo->maxSFB =     GetBits(bsi, 4);
+        if (icsInfo->maxSFB > sfBandTotalShort[sampRateIdx]) {
+            icsInfo->maxSFB = 0;
+            bsi->bad = 1;
+        }
         icsInfo->sfGroup =    GetBits(bsi, 7);
         icsInfo->numWinGroup =    1;
         icsInfo->winGroupLen[0] = 1;
@@ -113,6 +117,10 @@ void DecodeICSInfo(BitStreamInfo *bsi, ICSInfo *icsInfo, int sampRateIdx)
     } else {
         /* long block */
         icsInfo->maxSFB =               GetBits(bsi, 6);
+        if (icsInfo->maxSFB > sfBandTotalLong[sampRateIdx]) {
+            icsInfo->maxSFB = 0;
+            bsi->bad = 1;
+        }
         icsInfo->predictorDataPresent = GetBits(bsi, 1);
         if (icsInfo->predictorDataPresent) {
             icsInfo->predictorReset =   GetBits(bsi, 1);
@@ -154,7 +162,7 @@ static void DecodeSectionData(BitStreamInfo *bsi, int winSequence, int numWinGrp
 
     for (g = 0; g < numWinGrp; g++) {
         sfb = 0;
-        while (sfb < maxSFB) {
+        while (sfb < maxSFB && !bsi->bad) {
             cb = GetBits(bsi, 4);   /* next section codebook */
             sectLen = 0;
             do {
@@ -162,6 +170,10 @@ static void DecodeSectionData(BitStreamInfo *bsi, int winSequence, int numWinGrp
                 sectLen += sectLenIncr;
             } while (sectLenIncr == sectEscapeVal);
 
+            if (sectLen > maxSFB - sfb) {
+                sectLen = maxSFB - sfb;
+                bsi->bad = 1;
+            }
             sfb += sectLen;
             while (sectLen--)
                 *sfbCodeBook++ = (unsigned char)cb;
@@ -339,6 +351,10 @@ static void DecodeTNSInfo(BitStreamInfo *bsi, int winSequence, TNSInfo *ti, sign
         for (f = 0; f < ti->numFilt[0]; f++) {
             *filtLength =      GetBits(bsi, 6);
             *filtOrder =       GetBits(bsi, 5);
+            if (*filtOrder > MAX_TNS_ORDER) {
+                *filtOrder = 0;
+                bsi->bad = 1;
+            }
             if (*filtOrder) {
                 *filtDir++ =     GetBits(bsi, 1);
                 compress =       GetBits(bsi, 1);
@@ -440,6 +456,10 @@ static void DecodeICS(PSInfoBase *psi, BitStreamInfo *bsi, int ch)
     pi->pulseDataPresent = GetBits(bsi, 1);
     if (pi->pulseDataPresent)
         DecodePulseInfo(bsi, pi);
+    if (pi->pulseDataPresent && pi->startSFB >= sfBandTotalLong[psi->sampRateIdx]) {
+        pi->pulseDataPresent = 0;
+        bsi->bad = 1;
+    }
 
     ti = &psi->tnsInfo[ch];
     ti->tnsDataPresent = GetBits(bsi, 1);
@@ -486,11 +506,16 @@ int DecodeNoiselessData(AACDecInfo *aacDecInfo, unsigned char **buf, int *bitOff
     GetBits(&bsi, *bitOffset);
 
     DecodeICS(psi, &bsi, ch);
+    if (bsi.bad)
+        return ERR_AAC_INDATA_UNDERFLOW;
 
     if (icsInfo->winSequence == 2)
         DecodeSpectrumShort(psi, &bsi, ch);
     else
         DecodeSpectrumLong(psi, &bsi, ch);
+
+    if (bsi.bad)
+        return ERR_AAC_INDATA_UNDERFLOW;
 
     bitsUsed = CalcBitsUsed(&bsi, *buf, *bitOffset);
     *buf += ((bitsUsed + *bitOffset) >> 3);

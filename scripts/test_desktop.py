@@ -28,6 +28,14 @@ VIEWS = [
     "remote-ds.png", "remote-library.png",
     # 0.54: lyrics, the live display and the small overlays.
     "lyrics-ds.png", "lyrics-mini.png", "folder-wave.png", "studio-level.png", "desk-line.png", "notice.png",
+    # 1.0: without the icon beside the wordmark.
+    "no-icon-ds.png", "no-icon-library.png", "no-icon-classic.png", "no-icon-mini.png", "notice-no-icon.png",
+    # 0.60: the drawer page.
+    "drawer-photo.png", "drawer-photo-en.png", "drawer-memo.png", "drawer-diary.png", "drawer-film.png", "drawer-making.png",
+    "drawer-voice.png", "drawer-tape.png", "drawer-stamps.png", "drawer-send.png", "drawer-edit.png", "drawer-bin.png",
+    "drawer-large.png", "drawer-none.png", "drawer-gone.png",
+    # 0.62: the song of this PC on the DSi.
+    "song-off.png", "song-waiting.png", "song-playing.png", "song-note.png", "song-crystal-en.png", "song-library-crystal.png",
 ]
 
 
@@ -50,9 +58,10 @@ def run(*args, cwd=ROOT):
 def together(jobs):
     """Run independent test programs at once. Print each log in turn, then fail if any failed."""
     started = []
-    for name, args, cwd in jobs:
+    for name, args, cwd, *more in jobs:
         log = tempfile.TemporaryFile()
-        started.append((name, log, subprocess.Popen(args, cwd=cwd, stdout=log, stderr=subprocess.STDOUT)))
+        env = {**os.environ, **more[0]} if more else None
+        started.append((name, log, subprocess.Popen(args, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT)))
     failed = []
     for name, log, process in started:
         code = process.wait()
@@ -137,14 +146,23 @@ def main():
         run("dotnet", "build", tests / "ui", "-c", "Release", "-o", target)
         shutil.copytree(converter, target / "Converter")
         # The builds share source folders, so only the finished programs run together.
-        for name in ("usb", "media", "engine"):
+        for name in ("usb", "media", "engine", "drawer", "song", "sync"):
             run("dotnet", "build", tests / name, "-c", "Release", "-v", "quiet", "-nologo")
         program = ("dotnet", "run", "--no-build", "-c", "Release", "--project")
+        samples = tests / "drawer/samples"
         together([
             ("usb", [*program, tests / "usb", "--", *bridge], work),
             ("media", [*program, tests / "media"], ROOT),
             ("engine", [*program, tests / "engine", "--", work], ROOT),
             ("ui", ["dotnet", target / "DesktopTests.dll", work / "shots", work, MUSIC / "dsi_music.nds"], ROOT),
+            # The drawer: its files without a window, then its page in three parts.
+            ("drawer files", [*program, tests / "drawer", "--", work, "-", samples], ROOT),
+            *((f"drawer page {part}", ["dotnet", target / "DesktopTests.dll", work / "shots"], ROOT,
+               {"DSI_DRAWER": str(samples), "DSI_PART": str(part)}) for part in (1, 2, 3)),
+            # The song of this PC: its messages and rules, then its page.
+            ("song", [*program, tests / "song"], ROOT),
+            ("sync", [*program, tests / "sync", "--", work / "sync", ROOT / "player/tests/sync/cases"], ROOT),
+            ("song page", ["dotnet", target / "DesktopTests.dll", work / "shots"], ROOT, {"DSI_SONG": "1"}),
         ])
         ids = (ROOT / "player/tools/themes.txt").read_text("ascii").splitlines()
         names = [name + suffix + ".png" for name in ids for suffix in ("", "-en")]

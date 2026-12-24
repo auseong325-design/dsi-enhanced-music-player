@@ -1,60 +1,64 @@
 #!/usr/bin/env python3
-"""Draw the 32 x 32 Crystal launcher tile on the DS 4-bit pixel grid."""
+"""Write the moving launcher tiles icon.gif (DSi) and ntr/icon.gif (DS) from brand/launcher.txt.
+
+Usage: make_icon.py [--check]
+"""
+import io
+import re
+import sys
 from pathlib import Path
+
 from PIL import Image
 
-# Index zero is transparent in a Nintendo DS banner. The other fifteen
-# entries are opaque. Keep full white for the note and specular highlights.
-PALETTE = (
-    "000000", "0c4174", "1465aa", "0a7acb", "108ade", "219bea", "38acf2", "59bcf9",
-    "80cfff", "a4e0ff", "cef0ff", "eefaff", "065493", "5aa0d4", "b1defb", "ffffff",
-)
+PLAYER = Path(__file__).resolve().parents[1]
+KEYS = ".K1234VvCcabdeSs"           # palette entry 0 is transparent in a launcher tile
+PALETTE = {
+    "dsi": "000000 0d1f24 0c3b38 14614f 2f8f70 86cba6 3a1230 6d2541 cdb98f fbf0d2 5a3116 a86f2c dfae4a ffe79e 7088a0 e2ebf0",
+    "ds": "000000 1a1230 3f1440 7b2a5e b4558c eba6c4 161d40 2f4684 cdb98f fbf0d2 5a3116 a86f2c dfae4a ffe79e 7088a0 e2ebf0",
+}
+# The i floats while the cylinder turns three times. Then the lid shuts, opens again
+# and lets the next i out. The first drawing is all that a still launcher shows.
+# The DS box keeps the same time without an i. The format holds 8 drawings and 64 steps.
+TURNS = [(f"s{k}", 170) for _ in range(3) for k in range(4)]
+STEPS = {
+    "dsi": TURNS + [("s0", 170), ("small", 80), ("75", 70), ("40", 70), ("shut", 400), ("40", 70), ("75", 80),
+                    ("small", 90), ("s1", 140), ("s2", 150), ("s3", 160)],
+    "ds": TURNS + [("s0", 250), ("75", 70), ("40", 70), ("shut", 400), ("40", 70), ("75", 80),
+                   ("s0", 90), ("s1", 140), ("s2", 150), ("s3", 160)],
+}
 
 
-def tile(phase):
-    out = Image.new("P", (32, 32))
-    out.putpalette(bytes.fromhex("".join(PALETTE)))
-    pix = out.load()
-    # Rounded enamel edge. Clip the diagonal glint to the inset.
-    radius = (5, 3, 2, 1, 1)
-    for inset in range(4):
-        for y in range(inset, 32 - inset):
-            edge = min(y, 31 - y) - inset
-            trim = inset + (max(0, radius[edge] - inset) if edge < len(radius) else 0)
-            for x in range(trim, 32 - trim):
-                if inset == 0:
-                    ink = 1
-                elif inset == 1:
-                    ink = 11 if y < 3 or x == 1 else 2
-                elif inset == 2:
-                    ink = 9 if y < 10 else 7 if y < 22 else 4
-                else:
-                    ink = max(3, 7 - y // 6)
-                    if x + 2 * y < 38:
-                        ink += 2
-                    if y < 6:
-                        ink += 1
-                pix[x, y] = ink
-    # Hooked eighth note. Consecutive rows describe the flag, stem and head.
-    spans = [(16, 17), (16, 19), (16, 21), (16, 23), (16, 24), (16, 24),
-             (16, 18, 21, 24), (16, 18, 23, 24)] + [(16, 18)] * 4
-    spans += [(11, 18), (9, 18), (8, 18), (7, 18), (7, 18), (7, 17), (8, 16), (10, 14)]
-    for dx, dy, color in ((1, 2, 12), (0, 1, 13), (0, 0, 15)):
-        for y, row in enumerate(spans, 6):
-            for first, last in zip(row[::2], row[1::2]):
-                for x in range(first, last + 1):
-                    pix[x + dx, y + dy] = color
-    # Stagger two fleeting reflections. The note stays still even on launchers
-    # which only read the first, non-animated DS tile.
-    for (x, y), extent in zip(((7, 9), (24, 22)), phase):
-        for delta in range(-extent, extent + 1):
-            pix[x, y + delta] = pix[x + delta, y] = 15 if abs(delta) < extent else 14
+def tiles():
+    text = (PLAYER / "tools/brand/launcher.txt").read_text("utf8")
+    out = {name: rows.split() for name, rows in re.findall(r"^\[(\w+)\]\n((?:\S{32}\n){32})", text, re.M)}
+    if len(out) != 15:
+        raise SystemExit("launcher.txt is damaged")
     return out
 
 
-if __name__ == "__main__":
-    # More than one frame also selects the DSi banner, including the Korean title slot.
-    frames = [tile(pair) for pair in ((2, 1), (1, 0), (0, 0), (0, 2), (0, 1), (1, 0), (3, 0))]
-    frames[0].save(Path(__file__).resolve().parents[1] / "icon.gif", save_all=True,
-                   append_images=frames[1:], duration=[120, 160, 1680, 110, 180, 960, 80],
+def picture(rows, edition):
+    image = Image.frombytes("P", (32, 32), bytes(KEYS.index(c) for c in "".join(rows)))
+    image.putpalette(bytes.fromhex(PALETTE[edition].replace(" ", "")))
+    return image
+
+
+def tile(drawn, edition):
+    steps = STEPS[edition]
+    frames = [picture(drawn[("ds_" if edition == "ds" else "") + name], edition) for name, _ in steps]
+    moving = io.BytesIO()
+    frames[0].save(moving, "GIF", save_all=True, append_images=frames[1:], duration=[ms for _, ms in steps],
                    loop=0, disposal=2, optimize=False, transparency=0)
+    return moving.getvalue()
+
+
+def files():
+    drawn = tiles()
+    return {PLAYER / "icon.gif": tile(drawn, "dsi"), PLAYER / "ntr/icon.gif": tile(drawn, "ds")}
+
+
+if __name__ == "__main__":
+    for path, data in files().items():
+        if "--check" not in sys.argv:
+            path.write_bytes(data)
+        elif path.read_bytes() != data:
+            raise SystemExit(f"{path.relative_to(PLAYER)} does not match launcher.txt; run make_icon.py")

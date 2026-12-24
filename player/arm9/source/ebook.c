@@ -8,7 +8,9 @@
 #define TEXT_MAX (2u<<20)
 #define ENTRY_MAX 4096u
 #define INDEX_SIZE (ENTRY_MAX*2)
-enum { PLAIN, MARKUP, FB2, DOCX, ODT, RTF, POCKET, PICTURES, PALM };
+#define SHEET_MAX (3u<<20)
+#define STYLES 4096u
+enum { PLAIN, MARKUP, FB2, DOCX, ODT, RTF, POCKET, PICTURES, PALM, HWP, SLIDES, SHEETS };
 typedef bool (*link_fn)(void *, unsigned,const uint8_t *,size_t,const uint8_t *,size_t);
 typedef bool (*pump_fn)(void);
 extern bool music_ebook_links(const uint8_t *,size_t,unsigned,void *,link_fn,pump_fn);
@@ -16,8 +18,40 @@ extern int music_ebook_text(const uint8_t *,size_t,uint8_t *,size_t,unsigned,con
 extern size_t music_palm_read(void *,bool (*)(void *,uint32_t,uint8_t *,size_t),uint32_t,
                               uint8_t *,uint8_t *,size_t,unsigned *,pump_fn);
 extern size_t music_pocket_text(const uint8_t *,size_t,uint8_t *,size_t,uint32_t *,unsigned *,pump_fn);
-extern int music_document(const uint8_t *,size_t,char *,size_t,const uint16_t *,void (*)(void));
+extern int music_text(const uint8_t *,size_t,char *,size_t,const codepage_t *,void (*)(void));
+typedef bool (*read_fn)(void *,uint32_t,uint8_t *,size_t);
+// What the sheets of a workbook have in common, as music_sheet_text() reads it
+typedef struct {
+    uint8_t *strings;
+    size_t size;
+    uint32_t *index;
+    size_t count;
+    uint8_t *styles;
+    size_t kinds;
+    bool from_1904;
+} sheets_t;
+extern bool music_office_links(const uint8_t *,size_t,unsigned,void *,link_fn,pump_fn);
+extern int music_slide_text(const uint8_t *,size_t,uint8_t *,size_t,pump_fn);
+extern size_t music_sheet_styles(const uint8_t *,size_t,uint8_t *,size_t,pump_fn);
+extern size_t music_sheet_strings(const uint8_t *,size_t,uint32_t *,size_t,pump_fn);
+extern int music_sheet_text(const uint8_t *,size_t,const sheets_t *,uint8_t *,size_t,bool *,pump_fn);
+extern size_t music_zip_work(void);
+extern bool music_zip_start(void *,read_fn,void *,uint32_t,uint32_t,uint8_t *,size_t,bool);
+extern size_t music_hwp_work(void);
+extern int music_hwp_open(void *,read_fn,uint32_t,void *,pump_fn);
+extern int music_hwp_text(void *,read_fn,void *,uint32_t,uint8_t *,size_t,uint8_t *,size_t,uint32_t *,pump_fn);
 extern const uint16_t cp949_table[];
+extern const uint8_t sjis_row[128] __attribute__((weak));
+extern const uint16_t sjis_table[47][188] __attribute__((weak));
+
+const codepage_t *ebook_codepage(void)
+{
+    static codepage_t tables;
+    tables.korean=cp949_table;
+    tables.rows=sjis_row;
+    tables.japanese=sjis_row ? sjis_table[0] : NULL;
+    return &tables;
+}
 
 typedef struct {
     const uint8_t *key;
@@ -34,9 +68,12 @@ struct ebook {
     int found, base, nav;
     uint16_t *chapters;
     char *titles;
+    void *hwp;
+    sheets_t sheets;
     char url[512];
 };
 
+static ebook_state_t state;
 static void (*service)(void);
 static bool pump(void)
 {
@@ -208,20 +245,22 @@ static int natural(const char *a,const char *b)
     return (int)(uint8_t)*a-(int)(uint8_t)*b;
 }
 
-static bool hwpx_section(const char *name)
+// Parts of a document with a number: Contents/section0.xml
+static bool part_name(const char *name, const char *prefix)
 {
-    static const char prefix[]="Contents/section";
-    if (strncasecmp(name,prefix,sizeof(prefix)-1)) return false;
-    const char *p=name+sizeof(prefix)-1;
+    size_t n=strlen(prefix);
+    if (strncasecmp(name,prefix,n)) return false;
+    const char *p=name+n;
     if (*p<'0' || *p>'9') return false;
     while (*p>='0' && *p<='9') ++p;
     return !strcasecmp(p,".xml");
 }
 
-// Both page archives and HWPX section filenames use natural numeric order.
-static bool numbered(ebook_t *b, bool comic)
+// Page archives and the parts of a document use natural numeric order.
+static bool numbered(ebook_t *b, const char *prefix)
 {
-    b->kind=comic ? PICTURES : MARKUP;
+    bool comic=!prefix;
+    if (comic) b->kind=PICTURES;
     b->order=malloc(b->ar.count*sizeof(uint16_t));
     if (!b->order) return false;
     zip_file_t *f=b->ar.files;
@@ -230,7 +269,7 @@ static bool numbered(ebook_t *b, bool comic)
         const char *name=f[i].path;
         if (!f[i].size || *name=='.' || *name=='/' || strstr(name,"/.") ||
             strstr(name,"__MACOSX/") ||
-            (comic ? music_view_kind(name)!=FILE_PICTURE : !hwpx_section(name))) continue;
+            (comic ? music_view_kind(name)!=FILE_PICTURE : !part_name(name,prefix))) continue;
         b->order[b->count++]=i;
     }
     if (!b->count) return false;
@@ -259,18 +298,150 @@ static bool numbered(ebook_t *b, bool comic)
     return true;
 }
 
+static bool read_page(void *ctx, uint32_t at, uint8_t *out, size_t n)
+{
+    return view_read(ctx,at,out,n);
+}
+
+static bool wait_page(void *ctx, uint32_t at, uint8_t *out, size_t n)
+{
+    return pump() && (!n || view_read(ctx,at,out,n));
+}
+
+// Like archive_read(), but of a longer part only the start
+static uint8_t *part_read(ebook_t *b, unsigned id, uint32_t cap, size_t *size, bool *whole)
+{
+    const zip_file_t *f=&b->ar.files[id];
+    *whole=f->size<=cap;
+    if (*whole) return archive_read(&b->ar,id,cap,size);
+    uint8_t h[30];
+    if (!f->packed || (f->method && f->method!=8) || (f->flags&0x2041) || !view_read(b->file,f->offset,h,30) ||
+        view_u32(h)!=0x04034b50 || view_u16(h+8)!=f->method) return NULL;
+    uint32_t start=f->offset+30+view_u16(h+26)+view_u16(h+28);
+    if (start>b->ar.limit || f->packed>b->ar.limit-start) return NULL;
+    uint8_t *data=calloc(1,cap+1);
+    void *work=data ? calloc(1,music_zip_work()) : NULL;
+    bool ok=work && music_zip_start(b->file,wait_page,work,start,f->packed,data,cap,f->method==8);
+    free(work);
+    if (!ok) {free(data);return NULL;}
+    *size=cap;
+    return data;
+}
+
+static bool office_link(void *ctx, unsigned pass, const uint8_t *key, size_t n, const uint8_t *text, size_t len)
+{
+    ebook_t *b=ctx;
+    unsigned slot=0;
+    for (size_t i=0;i<n;i++) slot=(slot*31+key[i])&(INDEX_SIZE-1);
+    while (b->manifest[slot].key)
+    {
+        const manifest_t *m=&b->manifest[slot];
+        if (n==m->len && !memcmp(key,m->key,n))
+        {
+            if (pass==1 || m->index<0 || b->count==ENTRY_MAX) return true;
+            if (b->titles && len<64) memcpy(b->titles+64*b->count,text,len);
+            b->order[b->count++]=m->index;
+            return true;
+        }
+        slot=(slot+1)&(INDEX_SIZE-1);
+    }
+    if (pass==2) return true;
+    if (++b->items>ENTRY_MAX) return false;
+    int base=b->base;
+    if (len && *text=='/') {b->base=-1;text++;len--;}
+    b->manifest[slot]=(manifest_t){key,n,resolve(b,text,len)};
+    b->base=base;
+    return true;
+}
+
+// The slides or sheets in the order of the main part, or else by number
+static bool office(ebook_t *b, unsigned kind, const char *part, const char *relations, const char *prefix)
+{
+    b->kind=kind;
+    size_t n, k;
+    int main=archive_find(&b->ar,part), list=archive_find(&b->ar,relations);
+    b->base=main;
+    uint8_t *rels=list<0 ? NULL : archive_read(&b->ar,list,1024*1024,&k);
+    uint8_t *xml=!rels || main<0 ? NULL : archive_read(&b->ar,main,1024*1024,&n);
+    b->order=xml ? calloc(ENTRY_MAX,sizeof(*b->order)) : NULL;
+    b->manifest=b->order ? calloc(INDEX_SIZE,sizeof(manifest_t)) : NULL;
+    if (b->manifest && music_office_links(rels,k,1,b,office_link,pump) &&
+        music_office_links(xml,n,2,b,office_link,pump) && b->count && kind==SHEETS)
+    {
+        // Once more for the names of the sheets
+        b->titles=calloc(b->count,64);
+        b->count=0;
+        music_office_links(xml,n,2,b,office_link,pump);
+        for (size_t i=0;i+12<n && !b->sheets.from_1904;i++)
+            b->sheets.from_1904=!memcmp(xml+i,"date1904=\"",10) && (xml[i+10]=='1' || xml[i+10]=='t');
+    }
+    free(b->manifest);
+    b->manifest=NULL;
+    free(rels);
+    free(xml);
+    if (b->count) return true;
+    free(b->order);
+    b->order=NULL;
+    return numbered(b,prefix);
+}
+
+// Strings and number formats. Without them the sheets are still readable.
+static bool workbook(ebook_t *b)
+{
+    sheets_t *s=&b->sheets;
+    size_t n;
+    bool whole;
+    int id=archive_find(&b->ar,"xl/styles.xml");
+    uint8_t *xml=id<0 ? NULL : archive_read(&b->ar,id,1024*1024,&n);
+    if (xml && (s->styles=malloc(STYLES))) s->kinds=music_sheet_styles(xml,n,s->styles,STYLES,pump);
+    free(xml);
+    id=archive_find(&b->ar,"xl/sharedStrings.xml");
+    if (id>=0 && (s->strings=part_read(b,id,TEXT_MAX,&s->size,&whole)))
+    {
+        n=music_sheet_strings(s->strings,s->size,NULL,0,pump);
+        if (n && (s->index=malloc(n*sizeof(*s->index))))
+            s->count=music_sheet_strings(s->strings,s->size,s->index,n,pump);
+    }
+    return true;
+}
+
+static bool hwp(ebook_t *b)
+{
+    b->kind=HWP;
+    if (!(b->hwp=calloc(1,music_hwp_work()))) return false;
+    int n=music_hwp_open(b->file,read_page,b->file->size,b->hwp,pump);
+    if (n<=0)
+    {
+        state=n==-1 ? EBOOK_PASSWORD : n==-2 ? EBOOK_LOCKED : n==-3 ? EBOOK_OLD : EBOOK_FINE;
+        return false;
+    }
+    b->count=n;
+    return true;
+}
+
 static bool init(ebook_t *b, const char *path, bool comic)
 {
     b->kind=MARKUP;
     bool fbz=extension(path,".fb2.zip") || extension(path,".fbz");
     bool doc=extension(path,".docx"), odt=extension(path,".odt");
     bool hwpx=extension(path,".hwpx");
-    if (comic || fbz || doc || odt || hwpx || extension(path,".epub") || extension(path,".kepub"))
+    if (extension(path,".hwp") || extension(path,".hwt")) return hwp(b);
+    bool slides=extension(path,".pptx") || extension(path,".pptm") || extension(path,".ppsx");
+    bool sheets=extension(path,".xlsx") || extension(path,".xlsm");
+    if (comic || fbz || doc || odt || hwpx || slides || sheets || extension(path,".epub") || extension(path,".kepub"))
     {
         if (comic && (extension(path,".cbt") || extension(path,".tar")))
-            return archive_tar(&b->ar,b->file) && numbered(b,true);
-        if (!archive_open(&b->ar,b->file)) return false;
-        if (comic || hwpx) return numbered(b,comic);
+            return archive_tar(&b->ar,b->file) && numbered(b,NULL);
+        if (!archive_open(&b->ar,b->file))
+        {
+            // Office programs put a document with a password in another container.
+            uint8_t h[4];
+            if ((doc || slides || sheets) && view_read(b->file,0,h,4) && view_u32(h)==0xe011cfd0) state=EBOOK_PASSWORD;
+            return false;
+        }
+        if (comic || hwpx) return numbered(b,comic ? NULL : "Contents/section");
+        if (slides) return office(b,SLIDES,"ppt/presentation.xml","ppt/_rels/presentation.xml.rels","ppt/slides/slide");
+        if (sheets) return office(b,SHEETS,"xl/workbook.xml","xl/_rels/workbook.xml.rels","xl/worksheets/sheet") && workbook(b);
         if (!fbz && !doc && !odt) return epub(b);
         int i;
         if (fbz)
@@ -300,6 +471,7 @@ ebook_t *ebook_open(view_stream_t *s, const char *path, bool comic)
     if (!b) return NULL;
     b->file=s;
     service=s->pump;
+    state=EBOOK_FINE;
     if (init(b,path,comic) && !view_cancelled()) return b;
     ebook_close(b);
     return NULL;
@@ -311,9 +483,15 @@ void ebook_close(ebook_t *b)
     archive_dispose(&b->ar);
     free(b->order);
     free(b->titles);
+    free(b->hwp);
+    free(b->sheets.strings);
+    free(b->sheets.index);
+    free(b->sheets.styles);
     free(b);
     service=NULL;
 }
+
+ebook_state_t ebook_state(void) { return state; }
 
 unsigned ebook_count(const ebook_t *b) { return b ? b->count : 0; }
 
@@ -339,12 +517,12 @@ static bool page_image(ebook_t *b, unsigned id, picture_t *pic)
 
 static bool decode_text(uint8_t **raw, size_t *size)
 {
-    int cap=music_document(*raw,*size,NULL,0,cp949_table,service);
+    int cap=music_text(*raw,*size,NULL,0,ebook_codepage(),service);
     if (cap<0 || view_cancelled()) return false;
     if (!cap) return true;
     char *data=calloc(1,cap);
     if (!data) return false;
-    int n=music_document(*raw,*size,data,cap,cp949_table,service);
+    int n=music_text(*raw,*size,data,cap,ebook_codepage(),service);
     free(*raw);
     *raw=(uint8_t *)data;
     if (n<=0 || n>TEXT_MAX || view_cancelled()) return false;
@@ -352,9 +530,34 @@ static bool decode_text(uint8_t **raw, size_t *size)
     return true;
 }
 
-static bool read_page(void *ctx, uint32_t at, uint8_t *out, size_t n)
+// A slide or a sheet. The text needs less room than its part of the file
+// except for dates and repeated strings.
+static bool office_page(ebook_t *b, unsigned id, const char *name, char **text, uint32_t *n)
 {
-    return view_read(ctx,at,out,n);
+    size_t size, cap=TEXT_MAX, start=*name ? strlen(name)+3 : 0;
+    bool whole=true, all=true;
+    uint8_t *raw=b->kind==SLIDES ? archive_read(&b->ar,id,TEXT_MAX,&size) : part_read(b,id,SHEET_MAX,&size,&whole);
+    if (!raw) return false;
+    if (b->kind==SLIDES) cap=size+64;
+    uint8_t *data=NULL;
+    while (!(data=malloc(cap)) && cap>TEXT_MAX/16) cap/=2;
+    int len=!data ? -1 : b->kind==SLIDES ? music_slide_text(raw,size,data,cap,pump) :
+                                           music_sheet_text(raw,size,&b->sheets,data+start,cap-start,&all,pump);
+    free(raw);
+    if (len<0 || view_cancelled()) {free(data);return false;}
+    state=!whole || !all ? EBOOK_CUT : len ? EBOOK_FINE : EBOOK_EMPTY;
+    if (start)
+    {
+        memcpy(data,"# ",2);
+        memcpy(data+2,name,start-3);
+        data[start-1]='\n';
+        len+=start;
+    }
+    data[len]=0;
+    uint8_t *small=realloc(data,len+1);
+    *text=(char *)(small ? small : data);
+    *n=len;
+    return true;
 }
 
 static int pocket(uint8_t **raw, size_t *size, view_stream_t *file)
@@ -390,12 +593,39 @@ static int pocket(uint8_t **raw, size_t *size, view_stream_t *file)
     return mode==1 ? PLAIN : mode==3 ? POCKET : MARKUP;
 }
 
+// Two buffers of the same size: the useful records and the text of a section
+static bool hwp_section(ebook_t *b, unsigned section, char **text, uint32_t *n)
+{
+    size_t cap=TEXT_MAX;
+    uint8_t *records=NULL, *data=NULL;
+    for (;cap>=TEXT_MAX/16;cap/=2)
+    {
+        records=malloc(cap);
+        data=records ? malloc(cap+1) : NULL;
+        if (data) break;
+        free(records);
+        records=NULL;
+    }
+    if (!data) return false;
+    uint32_t damage;
+    int size=music_hwp_text(b->file,read_page,b->hwp,section,records,cap,data,cap+1,&damage,pump);
+    free(records);
+    if (size<0 || view_cancelled()) {free(data);return false;}
+    state=damage==1 ? EBOOK_PREVIEW : damage==2 ? EBOOK_CUT : size ? EBOOK_FINE : EBOOK_EMPTY;
+    uint8_t *small=realloc(data,size+1);
+    *text=(char *)(small ? small : data);
+    *n=size;
+    return true;
+}
+
 bool ebook_chapter(ebook_t *b, unsigned chapter, char **text, uint32_t *n, picture_t *image)
 {
     if (!b || chapter>=b->count) return false;
+    state=EBOOK_FINE;
     *text=NULL; *n=0;
     service=b->file->pump;
     int kind=b->kind;
+    if (kind==HWP) return hwp_section(b,chapter,text,n);
     size_t size;
     uint8_t *raw;
     if (b->order)
@@ -403,6 +633,7 @@ bool ebook_chapter(ebook_t *b, unsigned chapter, char **text, uint32_t *n, pictu
         b->base=b->order[chapter];
         if (kind==PICTURES || music_view_kind(b->ar.files[b->base].path)==FILE_PICTURE)
             return page_image(b,b->base,image);
+        if (kind==SLIDES || kind==SHEETS) return office_page(b,b->base,b->titles ? b->titles+64*chapter : "",text,n);
         raw=archive_read(&b->ar,b->base,TEXT_MAX,&size);
         if (!raw) return false;
     }

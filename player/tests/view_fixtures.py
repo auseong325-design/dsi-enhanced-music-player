@@ -5,6 +5,7 @@ import struct
 import subprocess
 import sys
 import zlib
+import make_memo
 from pathlib import Path
 from PIL import Image, ImageDraw
 
@@ -184,6 +185,10 @@ def fixtures(folder):
     (folder / "book.dspg").write_bytes(data)
     struct.pack_into("<I", data, 16, 0xffffffff)
     (folder / "bad.dspg").write_bytes(data)
+    memo = make_memo.memo(2, 24, 6, 6, music=9000)
+    (folder / "memo.ppm").write_bytes(memo)
+    (folder / "memo.ref").write_bytes(make_memo.reference(memo))
+    (folder / "badmemo.ppm").write_bytes(memo[:0x6b0])
 
 
 def manifest(root):

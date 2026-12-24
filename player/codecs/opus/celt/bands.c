@@ -246,10 +246,17 @@ void denormalise_bands(const CELTMode *m, const celt_norm * OPUS_RESTRICT X,
          shift = 0;
       }
 #endif
-      do {
-         *f++ = PSHR32(MULT32_32_Q31(SHL32(*x, 30-NORM_SHIFT), g), shift);
-         x++;
-      } while (++j<band_end);
+      /* DSi Music: one high word product and one shift. */
+      if (shift==0)
+      {
+         do *f++ = SHL32((opus_val32)((opus_int64)SHL32(*x++, 30-NORM_SHIFT)*g>>32), 1);
+         while (++j<band_end);
+      } else {
+         opus_val32 half = 1<<(shift-1)>>1;
+         shift--;
+         do *f++ = ((opus_val32)((opus_int64)SHL32(*x++, 30-NORM_SHIFT)*g>>32) + half) >> shift;
+         while (++j<band_end);
+      }
    }
    celt_assert(start <= end);
    OPUS_CLEAR(&freq[bound], N-bound);

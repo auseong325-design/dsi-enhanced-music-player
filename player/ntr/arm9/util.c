@@ -121,5 +121,5 @@ bool path_ok(const char *rel, size_t n)
 
 bool fav_path_ok(const char *rel)
 {
-    return path_ok(rel, strlen(rel));
+    return path_ok(rel, song_split(rel, strlen(rel), NULL));
 }

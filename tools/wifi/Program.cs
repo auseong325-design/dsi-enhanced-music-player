@@ -25,7 +25,7 @@ internal static class Program
         catch (Exception error)
         {
             if (args.Length == 0)
-                MessageBox.Show(error.Message,"DSi Music Wi-Fi",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                MessageBox.Show(error.Message,"DSi Fliptune Wi-Fi",MessageBoxButtons.OK,MessageBoxIcon.Warning);
             return error switch { CryptographicException=>3, IOException=>4, UnauthorizedAccessException=>5, _=>1 };
         }
     }

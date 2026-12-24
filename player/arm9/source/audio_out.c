@@ -755,6 +755,9 @@ static void spu_isr(void)
 {
     uint32_t t0 = cpuGetTiming();
     *beat = ++isr_ticks;
+#ifdef MUSIC_USB
+    if (pico_usb_speaker()) pico_usb_assist();
+#endif
     spu_fill(spu_pos());
     isr_time += cpuGetTiming() - t0;
 }
@@ -919,15 +922,18 @@ static void spu_suspend(void)
 
 // ===========================================================================
 
+void audio_power(void)
+{
+    soundEnable();
+    soundExtSetFrequency(47);
+}
+
 bool audio_init(char *err, int errlen)
 {
     memset(pcm_fifo, 0, sizeof(pcm_fifo));
     DC_FlushRange(pcm_fifo, sizeof(pcm_fifo));
     fifo_wr = fifo_rd = 0;
     total_written = total_pushed = 0;
-
-    soundEnable();
-    soundExtSetFrequency(47);
 
     // The DSP backend is off by default: its BTDMP transmitter starts on a
     // random I2S slot (no slot status, not reset by stopping the I2S clock),

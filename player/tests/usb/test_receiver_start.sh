@@ -10,5 +10,5 @@ cc=(gcc -std=gnu11 -O2 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fn
 if [[ ${SURVEY:-0} == 1 ]]; then cc+=(-DSURVEY); fi
 # The receiver's FIR call goes through the test, which lets time pass there.
 "${cc[@]}" -Dresampler_pull=timed_pull -c "$usb"/arm9/receiver.c -o "$out/receiver.o"
-"${cc[@]}" "$out/receiver.o" player/engine/{resampler,src_tables}.c player/tests/usb/test_receiver_start.c -lm -o "$out/test"
+"${cc[@]}" "$out/receiver.o" player/engine/{resampler,src_design.twl,src_tables,eq,eq_tables,tone}.c player/tests/usb/test_receiver_start.c -lm -o "$out/test"
 "$out/test"

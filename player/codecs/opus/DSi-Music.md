@@ -1,4 +1,7 @@
-# Opus movie audio
+# Opus for music and movies
+
+Music files in Ogg and MP4 use the same library through
+[opus_state.c](../../formats.twl/ogg/opus_state.c). The rest of this page is about movies.
 
 The 64 upstream translation units and supporting headers come from
 [libopus 1.6.1](https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz).

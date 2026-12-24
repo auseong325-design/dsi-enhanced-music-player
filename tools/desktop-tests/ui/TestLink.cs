@@ -17,7 +17,7 @@ internal sealed class TestLink(string inbox) : IDeviceLink
         Paired = true,
         Peer = "192.168.0.4",
         Track = "여름 한낮의 라디오",
-        Artist = "DSi Music",
+        Artist = "Paper Lantern",
         Playback = "MP3",
         PositionMs = 83000,
         DurationMs = 248000,
@@ -58,5 +58,24 @@ internal sealed class TestLink(string inbox) : IDeviceLink
     public void Send(string[] localFiles, string target, IReadOnlyCollection<string>? photoResults = null) { Last = target + "/" + localFiles.Length; LastPhotos = photoResults; }
     public void Cancel() => Last = "cancel";
     public void SetInbox(string folder) => throw new NotSupportedException();
+    // The song of this PC over Wi-Fi: turns as the real link gives them, to a pretended DSi.
+    public ILinkGuest? Guest { get => guest; set => guest = value; }
+    private volatile ILinkGuest? guest;
+    public readonly PretendedDsi Dsi = new() { Air = true };
+    public volatile byte Refuses;
+    public void Turns(int ms)
+    {
+        for (long end = Environment.TickCount64 + ms; Environment.TickCount64 < end; Thread.Sleep(5))
+            if (guest is { Due: true } g) Task.Run(() => g.Turn(Exchange)).Wait();
+    }
+    private Task<byte[]> Exchange(ReadOnlyMemory<byte> reports)
+    {
+        if (Refuses != 0) throw new DeviceError("refused", status: Refuses);
+        for (int at = 0; at < reports.Length; at += 63) Dsi.Take(reports.Span.Slice(at, 63), DSiMusic.SongLink.Now);
+        byte[] said = [.. Dsi.Out.SelectMany(r => r)];
+        Dsi.Out.Clear();
+        return Task.FromResult(said);
+    }
+    public void Leave() { Stop(); guest?.Left(); }
     public void Dispose() { }
 }

@@ -3,8 +3,10 @@
 #include "NDSCart.h"
 #ifdef TEST_PICO
 #include "usb_cart.h"
+#include "usb_link_cart.h"
 #endif
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <filesystem>
 #include <fstream>
@@ -36,13 +38,17 @@ int main(int argc,char** argv)
 #ifdef TEST_PICO
     // broken: the cartridge stops in the middle of a session.
     // spent: it was started three times since it got power.
-    bool speaker=mode=="speaker" || mode=="broken" || mode=="spent";
+    // link: a host for the linked speaker, with its remote and volume.
+    // desk: the same for a player that started from the internal SD card.
+    bool desk=mode=="desk",link=mode=="link" || desk;
+    bool speaker=mode=="speaker" || mode=="broken" || mode=="spent" || link;
     bool cache=mode=="cache";
     bool usb=speaker || cache || mode=="monitor";
     if (!usb && !use_slot && mode!="sd") return 2;
 #else
-    constexpr bool speaker=false,cache=false;
-    if (!use_slot && mode!="sd") return 2;
+    constexpr bool speaker=false,cache=false,desk=false;
+    bool bare=mode=="bare";     // no card at all
+    if (!use_slot && !bare && mode!="sd") return 2;
 #endif
     auto rom=read("dsi_music.nds");
     // Use the core's built-in NTR and TWL FreeBIOS and generated firmware.
@@ -54,7 +60,10 @@ int main(int argc,char** argv)
     cfg.Firmware=Firmware(1);
     NDSCart::NDSCartArgs args;
     if (use_slot) args.SDCard=FATStorageArgs{"slot.img",256u<<20,false,"sd"};
-    else if (!speaker && !cache) cfg.DSiSDCard.emplace("card.img",256u<<20,false,"sd");
+#ifndef TEST_PICO
+    else if (bare) ;
+#endif
+    else if (desk || (!speaker && !cache)) cfg.DSiSDCard.emplace("card.img",256u<<20,false,"sd");
     auto cart=NDSCart::ParseROM(rom.data(),rom.size(),nullptr,std::move(args));
     if (!cart || !(cart->GetHeader().UnitCode&2) ||
         cart->Type()!=NDSCart::Homebrew) return 3;
@@ -67,8 +76,9 @@ int main(int argc,char** argv)
         // The cartridge the player was started from serves files outside a
         // session. The monitor run plays from the internal SD instead, and
         // its USB host abandons the first enumeration.
-        auto test=std::make_unique<TestUsbCart>(*cart,speaker,mode=="monitor");
-        if (cache || speaker) test->attachSongCard();
+        auto test=link?std::make_unique<TestLinkCart>(*cart):
+                       std::make_unique<TestUsbCart>(*cart,speaker,mode=="monitor");
+        if ((cache || speaker) && !desk) test->attachSongCard();
         if (mode=="spent") test->spent();
         if (mode=="broken") test->breakAfter(2000);
         pico=test.get();
@@ -81,15 +91,41 @@ int main(int argc,char** argv)
 #ifdef TEST_PICO
     if (pico) pico->host(*console);
 #endif
+    // Without this file it is the first of January 2000, as with an empty battery.
+    if (int y,m,d,h; std::ifstream("clock.txt")>>y>>m>>d>>h) console->RTC.SetDateTime(y,m,d,h,0,0);
     std::ofstream pcm("out.s16",std::ios::binary);
     std::ofstream timing("frames.txt");
     std::ifstream sequence("sequence.txt");
-    int pad, lid, x, y, capture;
+    // The volume buttons (bits 12 and 13 of the pad) belong to the power
+    // chip, which moves the level of the amplifier by itself.
+    auto power=console->I2C.GetBPTWL();
+    if (int level; std::ifstream("amplifier.txt")>>level) power->SetVolumeLevel(level);
+    std::ofstream amplifier("levels.txt");
+    // Frames after which a test wants to look at the main memory.
+    std::vector<int> dumps;
+    for (std::ifstream list("memory.txt"); int(list.peek())!=EOF;)
+    {
+        int at;
+        if (!(list>>at)) break;
+        dumps.push_back(at);
+    }
+    // The picture at the start is the business of test_opening.py. For every
+    // other test B ends it, and the frames count from where the player comes
+    // up in as many of them as it did without a picture.
+    const int lead=std::getenv("OPENING")?0:19;
+    for (int i=0;i<lead;i++)
+    {
+        console->SetKeyMask(0xFFFu ^ (i>=12 && i<16 ? 2 : 0));
+        console->RunFrame();
+        s16 out[4096];
+        console->SPU.ReadOutput(out,2048);
+    }
+    int pad, lid, x, y, capture, before=0;
     int frames=0, total=0;
     bool closed=false, touched=false;
     while (sequence >> pad >> lid >> x >> y >> capture)
     {
-        if (!console->IsRunning() || frames>=72000 || (pad & ~0xfff) || x>=256 || y>=192)
+        if (!console->IsRunning() || frames>=72000 || (pad & ~0x3fff) || x>=256 || y>=192)
             return 4;
 #ifdef TEST_WIFI_ADDRESS
         if (bridge.tick(*console,pad,frames,capture))
@@ -98,7 +134,16 @@ int main(int argc,char** argv)
             break;
         }
 #endif
-        console->SetKeyMask(0xFFFu ^ pad);
+        console->SetKeyMask(0xFFFu ^ (pad&0xfff));
+        for (int key=0;key<2;key++)
+        {
+            u32 button=key?DSi_BPTWL::volumeKey_Down:DSi_BPTWL::volumeKey_Up;
+            bool held=pad>>(12+key)&1;
+            if (held && !(before>>(12+key)&1)) power->SetVolumeSwitchHeld(button);
+            if (!held && before>>(12+key)&1) power->SetVolumeSwitchReleased(button);
+        }
+        before=pad;
+        power->ProcessVolumeSwitchInput((lead+frames)/59.8261);
         if (lid!=closed)
         {
             closed=lid!=0;
@@ -114,6 +159,7 @@ int main(int argc,char** argv)
         pcm.write((char*)out,4*n);
         total+=n;
         timing << total << "\n";
+        amplifier << int(power->GetVolumeLevel()) << "\n";
         if (capture)
         {
             void *screens[2];
@@ -123,6 +169,8 @@ int main(int argc,char** argv)
             pixels.close();
             if (!pixels) return 7;
         }
+        if (std::find(dumps.begin(),dumps.end(),frames)!=dumps.end())
+            std::ofstream("memory-"+std::to_string(frames)+".bin",std::ios::binary).write((char*)console->MainRAM,16<<20);
         frames++;
     }
 #ifdef TEST_PICO

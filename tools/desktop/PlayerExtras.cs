@@ -30,7 +30,7 @@ internal sealed partial class StudioForm
     {
         string menuText=sleepEnd>0?$"{Math.Max(1,(sleepEnd-clock.ElapsedMilliseconds+59999)/60000)} min":T("메뉴","Menu");
         c.Mid(menuText+" ▼",r,c.Over("player.menu")?skin.Accent:skin.Ink,11*k,true);
-        c.Hit("player.menu",T("가사 · 알림 · 취침 예약","Lyrics · Notices · Sleep timer"),r,()=>
+        c.Hit("player.menu",T("가사 · 알림 · 로고 · 취침 예약","Lyrics · Notices · Logo · Sleep timer"),r,()=>
         {
             string Mark(bool on)=>on?"●  ":"○  ";
             string sleep=T("취침 예약","Sleep");
@@ -38,6 +38,7 @@ internal sealed partial class StudioForm
             Pick("player.menu",[Mark(words)+T("가사","Lyrics")+"   Ctrl+Y",
                 Mark(prefs.DeskLyrics)+T("바탕화면 가사","Desktop lyrics")+"   Ctrl+Shift+Y",
                 Mark(prefs.Bubble)+T("곡 알림","Track notice"),
+                Mark(prefs.Icon)+T("로고 아이콘","Logo icon"),
                 ..minutes.Select(m=>sleep+"   "+(m==0?T("끔","Off"):m+T("분"," min")))],-1,i=>
             {
                 switch(i)
@@ -45,7 +46,8 @@ internal sealed partial class StudioForm
                     case 0: ToggleWords(); break;
                     case 1: ToggleDesktop(); break;
                     case 2: prefs.Bubble=!prefs.Bubble; bubble?.Hide(); Remember(); break;
-                    default: SetSleep(minutes[i-3]); break;
+                    case 3: prefs.Icon=!prefs.Icon; bubble?.Hide(); Remember(); Invalidate(); break;
+                    default: SetSleep(minutes[i-4]); break;
                 }
             });
         });

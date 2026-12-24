@@ -393,7 +393,7 @@ namespace DSiMusic
         void ApplyLanguage()
         {
             SuspendLayout();
-            Text = T("DSi Music USB 오디오 모니터", "DSi Music USB Audio Monitor");
+            Text = T("DSi Fliptune USB 오디오 모니터", "DSi Fliptune USB Audio Monitor");
             kickerLabel.Text = "DSi MUSIC · USB-C";
             titleLabel.Text = T("오디오 모니터", "Audio Monitor");
             subtitleLabel.Text = T("DSi에서 오는 소리를 PC의 이어폰으로 듣습니다.",
@@ -731,7 +731,7 @@ namespace DSiMusic
                 {
                     head = T("RP2040 부트로더 감지", "RP2040 bootloader detected");
                     detail = T("DSpico라면 안전하게 제거하고 USB를 분리하세요.\nDSi에서 USB판을 켠 뒤 다시 연결하세요.",
-                               "If this is DSpico, safely eject and unplug it.\nStart DSi Music USB on the DSi before reconnecting.");
+                               "If this is DSpico, safely eject and unplug it.\nStart USB in DSi Fliptune on the DSi before reconnecting.");
                 }
                 else if (inputCount == 0)
                 {

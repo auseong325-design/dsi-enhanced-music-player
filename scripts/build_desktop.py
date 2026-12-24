@@ -36,12 +36,12 @@ def copy_sources(src, compare):
     else:
         names = [p.relative_to(ROOT).as_posix() for sub in ("", "usb", "converter")
                  for p in (ROOT / "tools/desktop" / sub).glob("*") if p.is_file()]
-    for name in sorted([p for p in names if p.endswith((".cs", ".csproj"))] + SOURCES):
+    for name in sorted([p for p in names if p.endswith((".cs", ".csproj", ".ico"))] + SOURCES):
         data = (subprocess.check_output(["git", "show", "HEAD:" + name], cwd=ROOT)
                 if compare else (ROOT / name).read_bytes())
         dest = src / name
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(data if name.endswith(".bin") else data.replace(b"\r\n", b"\n"))
+        dest.write_bytes(data if name.endswith((".bin", ".ico")) else data.replace(b"\r\n", b"\n"))
 
 
 def build(work, compare):

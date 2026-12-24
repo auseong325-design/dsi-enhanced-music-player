@@ -97,6 +97,29 @@ static SubbandInfo fast_sbi DTCM_BSS;
 static int fast_sbi_used;
 #endif
 
+/* DSi player: the other transform codecs borrow the same memory while no MP3
+ * decoder owns it. Contents stay until fast_give(). */
+void *fast_take(unsigned bytes)
+{
+#ifdef HELIX_FAST_SBI
+	if (!fast_sbi_used && bytes <= sizeof(fast_sbi)) {
+		fast_sbi_used = 1;
+		return &fast_sbi;
+	}
+#endif
+	(void)bytes;
+	return 0;
+}
+
+void fast_give(void *p)
+{
+#ifdef HELIX_FAST_SBI
+	if (p == &fast_sbi)
+		fast_sbi_used = 0;
+#endif
+	(void)p;
+}
+
 /**************************************************************************************
  * Function:    ClearBuffer
  *

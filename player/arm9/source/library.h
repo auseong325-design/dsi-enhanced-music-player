@@ -19,6 +19,7 @@ typedef struct {
     bool searching;
     int matches;
     bool shifted, composing, naming;
+    const char *enter;      // legend of the last key, NULL = by naming
     int caret;             // UTF-8 byte offset, just after an open syllable
 } library_view_t;
 

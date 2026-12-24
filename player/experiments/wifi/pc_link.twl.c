@@ -13,12 +13,16 @@
 #include <mbedtls/ssl.h>
 #include <mbedtls/platform_util.h>
 #include "link.h"
+#include "match_card.h"
+#include "song_link.h"
+#include "heard_now.h"
 #include "policy.h"
 #include "pc_link.h"
 #include "app.h"
 #include "config.h"
 #include "skin.h"
 #ifdef MUSIC_USB
+#include "pc_desk.h"
 #include "pico.h"
 #endif
 #include "ui.h"
@@ -27,7 +31,8 @@ static link_client session;
 static pc_view view;
 static bool panel, worker, stopping, choose, manual, direct;
 static volatile bool initializing, initialized, failed_init;
-static bool resume_audio, refresh, expired;
+static bool resume_audio, resume_wait, refresh, expired;
+static uint32_t resume_time;
 static volatile unsigned main_request;
 static bool request_ok;
 static size_t info_size;
@@ -62,7 +67,11 @@ static bool stop_now(void)
 // Drive the player only on its normal main stack. The worker doesn't run
 // during player_pump() nor issue controls from a FIFO callback.
 // Internal requests start above every wire command (1..12).
-enum { MAIN_PAUSE=32, MAIN_RESUME, MAIN_INFO, MAIN_PLAY, MAIN_ENQUEUE, MAIN_THEME };
+enum { MAIN_PAUSE=32, MAIN_RESUME, MAIN_INFO, MAIN_PLAY, MAIN_ENQUEUE, MAIN_THEME, MAIN_RECORD, MAIN_PLAYING,
+       MAIN_SONG, MAIN_SONG_END };
+// Up to this size a file passes between two refills of the sound buffer. The
+// music goes on, and it stays quiet from the first to the last of many files.
+enum { SMALL_FILE=65536 };
 static bool request(unsigned op)
 {
     main_request=op;
@@ -102,6 +111,35 @@ static size_t select_theme(link_client *c)
     return length;
 }
 
+static struct { unsigned op; size_t n, out; enum link_result result; } record_job;
+static enum link_result record(link_client *c, unsigned op, size_t n, size_t *out)
+{
+    (void)c;
+    record_job.op=op;
+    record_job.n=n;
+    request(MAIN_RECORD);
+    *out=record_job.out;
+    return record_job.result;
+}
+
+// The song of the PC, some of its messages in each frame. While it plays or is
+// controlled from here somebody uses this console.
+static enum link_result song(link_client *c, size_t n, size_t *out)
+{
+    (void)c;
+    record_job.n=n;
+    do request(MAIN_SONG); while (record_job.result==LINK_AGAIN && !stopping);
+    if (song_link_used()) last_action=(uint32_t)time(NULL);
+    *out=record_job.out;
+    return record_job.result==LINK_AGAIN?LINK_STOP:record_job.result;
+}
+
+static bool playing(link_client *c)
+{
+    (void)c;
+    return request(MAIN_PLAYING);
+}
+
 // One copy for both the status reply and the seek bound; main thread only.
 static now_playing_t now_info;
 
@@ -136,19 +174,28 @@ static void transport(unsigned op)
             if (session.data[0])
             {
                 int index=skin_find((const char *)session.data);
-                if (index<0 || player_loading()) { request_ok=false; break; }
+                // The open drawer draws with parts of the theme.
+            if (index<0 || player_loading() || (index!=skin_current() && app_mode()==MODE_STUDIO)) { request_ok=false; break; }
                 if (index!=skin_current()) app_do(ACT_THEME,index);
                 request_ok=skin_current()==index;
             }
             break;
         case MAIN_PAUSE:
-            resume_audio=player_playing();
-            if (resume_audio) player_toggle_pause();
+            // Between two files it may still be waiting to go on.
+            if (player_playing()) { player_toggle_pause(); resume_audio=true; }
+            else if (!resume_wait) resume_audio=false;
+            resume_wait=false;
             break;
         case MAIN_RESUME:
             if (resume_audio && !player_playing()) player_toggle_pause();
-            resume_audio=false;
+            resume_audio=resume_wait=false;
             break;
+        case MAIN_RECORD:
+            record_job.result=match_card(&session,record_job.op,record_job.n,&record_job.out);
+            break;
+        case MAIN_PLAYING: request_ok=match_playing(&session); break;
+        case MAIN_SONG: record_job.result=song_link_turn(&session,record_job.n,&record_job.out); break;
+        case MAIN_SONG_END: song_link_close(); break;
         case MAIN_PLAY:
         case MAIN_ENQUEUE:
         {
@@ -212,7 +259,7 @@ static void transferring(link_client *c, bool start, enum link_result result)
         view.done=view.rate=last_bytes=0;
         view.result=-1;
         view.transfer=true;
-        request(MAIN_PAUSE);
+        if (c->total>SMALL_FILE) request(MAIN_PAUSE);
         rate_time=cpuGetTiming();
     }
     else
@@ -220,7 +267,8 @@ static void transferring(link_client *c, bool start, enum link_result result)
         view.done=c->done;
         view.result=result;
         rate_time=cpuGetTiming();
-        request(MAIN_RESUME);
+        resume_time=rate_time;
+        resume_wait=resume_audio;
         view.transfer=false;
     }
     view.revision++;
@@ -238,7 +286,7 @@ static void received(link_client *c)
 {
     io_time=cpuGetTiming();
     // A status poll doesn't keep an unused, paused console online forever.
-    if (c->header[0]!=LINK_INFO) last_action=(uint32_t)time(NULL);
+    if (c->header[0]!=LINK_INFO && c->header[0]!=LINK_SONG) last_action=(uint32_t)time(NULL);
     if (c->fd>=0 && c->done!=view.done)
     {
         view.done=c->done;
@@ -499,9 +547,13 @@ static pc_phase connect_and_run(void)
     session.activity=received;
     session.listing_slice=listing_slice;
     session.transfer=transferring;
+    session.record=record;
+    session.playing=playing;
+    session.song=song;
     enum link_failure error=link_session(&session,cpuGetTiming(),(uint32_t)time(NULL));
     closesocket(stream);
     stream=-1;
+    request(MAIN_SONG_END);
     switch (error)
     {
         case LINK_TLS: return PC_NO_TLS;
@@ -568,6 +620,7 @@ void pc_open(void)
 static void close_panel(void)
 {
     panel=false;
+    if (resume_wait) transport(MAIN_RESUME);
     if (refresh) app_wifi_refresh();
     refresh=false;
     ui_repaint();
@@ -576,6 +629,7 @@ static void close_panel(void)
 void pc_tick(void)
 {
     if (!panel) return;
+    song_link_tick();
     // app_do() cancels a pending load for every seek and volume change. A
     // slider from the PC waits for the open track instead (not on shutdown).
     bool deferred=(main_request==LINK_SEEK_TO || main_request==LINK_VOLUME_TO) &&
@@ -585,12 +639,14 @@ void pc_tick(void)
         transport(main_request);
         main_request=0;
     }
+    if (resume_wait && !view.transfer && elapsed(resume_time,1)) transport(MAIN_RESUME);
     if (!worker && stopping) { close_panel(); return; }
     if (view.phase==PC_LIVE && !view.transfer && view.result>=0 && elapsed(rate_time,6))
     {
         view.result=-1;
         view.revision++;
     }
+    if (view.phase==PC_LIVE && (keysHeld()&~KEY_LID)) last_action=(uint32_t)time(NULL);     // also in the drawer
     if (worker) app_activity();
 }
 
@@ -628,6 +684,9 @@ void pc_input(uint32_t down, uint32_t rep)
         else if (view.phase==PC_USB) down|=pico_usb_touch(point.px,point.py);
 #endif
         else if (view.phase==PC_SELECT) rep|=point.px<128?KEY_LEFT:KEY_RIGHT;
+#ifdef MUSIC_USB
+        else if (pc_desk_offered() && point.py>=PC_REMOTE_Y-4 && point.px>=PC_REMOTE_X-8 && point.px<PC_REMOTE_X+PC_REMOTE_W+8) down|=KEY_X;
+#endif
         else if (view.phase==PC_MANUAL)
         {
             view.octet=point.px/64;
@@ -704,6 +763,10 @@ void pc_input(uint32_t down, uint32_t rep)
         else if (down&KEY_A) app_do(ACT_PLAY_PAUSE,0);
         else if (down&KEY_L) app_do(ACT_PREV,0);
         else if (down&KEY_R) app_do(ACT_NEXT,0);
+        else if (down&KEY_Y) resume_take();
+#ifdef MUSIC_USB
+        else if ((down&KEY_X) && pc_desk_offered()) pc_desk_remote(true);
+#endif
         last_action=(uint32_t)time(NULL);
     }
 }

@@ -1,0 +1,32 @@
+#EXTM3U
+#PLAYLIST:여름밤 산책 믹스
+#DSI-TAPE:kind=C60,side=A,color=0,date='07. 8
+#EXTINF:292,가로등이 켜질 때
+../../Music/테이프/가로등이 켜질 때.mp3
+#EXTINF:380,여름의 주파수
+../../Music/테이프/여름의 주파수.mp3
+#EXTINF:248,여름밤 라디오
+../../Music/테이프/여름밤 라디오.mp3
+#EXTINF:204,가을 편지
+../../Music/테이프/가을 편지.mp3
+#EXTINF:176,너의 여름
+../../Music/테이프/너의 여름.mp3
+#EXTINF:180,바다까지 걸어서
+#EXTART:오후네시
+#EXTALB:막차 시간표
+../../Music/02 바다까지 걸어서.mp3
+#EXTINF:200,여름 끝의 버스
+#EXTART:오후네시
+#EXTALB:막차 시간표
+../../Music/01 여름 끝의 버스.mp3
+#DSI-SIDE:B
+#EXTINF:231,막차 시간표
+../../Music/테이프/막차 시간표.mp3
+#EXTINF:207,파란 우산
+../../Music/테이프/파란 우산.mp3
+#EXTINF:255,Paper Lanterns
+../../Music/테이프/Paper Lanterns.mp3
+#EXTINF:210,Paper Boats
+#EXTART:The Low Tide
+#EXTALB:Harbour
+../../Music/03 Paper Boats.mp3

@@ -73,7 +73,9 @@ namespace DSiMusic
             {
                 case "2E8A&PID_0003": return UsbPresence.Boot;
                 case "CAFE&PID_5D1A": return UsbPresence.Source;
-                case "CAFE&PID_5D1B": return UsbPresence.Speaker;
+                case "CAFE&PID_5D1B":
+                case "CAFE&PID_5D1C": return UsbPresence.Speaker;   // with the remote control
+                case "CAFE&PID_5D1D": return UsbPresence.Speaker;   // and with the song of the PC
                 default: return UsbPresence.None;
             }
         }

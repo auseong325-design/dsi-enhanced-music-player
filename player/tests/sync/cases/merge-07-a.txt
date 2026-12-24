@@ -1,0 +1,8 @@
+#heard 1 2026-12
+9f3a11c2	2	00000001	14180100	251	0	Music/a.mp3	Paper Boats	The Low Tide
+gone	9F3A11C2
+gone	9f3a11c
+gone	00000000
+gone
+gone	zz3a11c2
+7c000001	4	00000004	14180300	180	0	Music/b.mp3	바다까지 걸어서	오후네시

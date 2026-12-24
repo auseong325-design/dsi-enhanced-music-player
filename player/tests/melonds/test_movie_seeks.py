@@ -20,6 +20,8 @@ CASES = {
     "opus.webm": VP8 + ["-c:a", "libopus", "-ar", "48000", "-b:a", "96k"],
     "vorbis.webm": VP8 + ["-c:a", "libvorbis", "-q:a", "3"],
     "transport.ts": H264_BASE + ["-c:a", "aac", "-b:a", "96k"],
+    "asp.avi": ["-c:v", "mpeg4", "-bf", "2", "-g", "60", "-q:v", "4", "-vtag", "XVID",
+                "-c:a", "libmp3lame", "-b:a", "128k"],
     "timed.mp4": H264_BASE + AAC + ["-vf", r"select=mod(n+1\,5)", "-fps_mode", "passthrough"],
 }
 
@@ -115,10 +117,13 @@ def continuous(mode):
 if __name__ == "__main__":
     make_song(SONG, 96000, 55, "0.36*sin(2*PI*601*t)", "0.24*sin(2*PI*1103*t)", "탐색 시험")
     device = sys.argv[3] if len(sys.argv) > 3 else "both"
+    if sys.argv[4:]:
+        CASES = {k: v for k, v in CASES.items() if k in sys.argv[4:]}
     for filename in CASES:
         encode(filename)
     for route in (("sd", "slot") if device == "both" else (device,)):
         for filename in CASES:
             check(route, Path(filename), False)
-        check(route, Path("opus.webm"), True)
-        continuous(route)
+        if "opus.webm" in CASES:
+            check(route, Path("opus.webm"), True)
+            continuous(route)

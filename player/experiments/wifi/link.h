@@ -17,7 +17,18 @@
 
 enum link_op { LINK_INFO=1, LINK_LIST, LINK_MORE, LINK_CONTROL, LINK_PUT,
                LINK_SEND, LINK_FINISH, LINK_GET, LINK_READ, LINK_DIGEST, LINK_CANCEL, LINK_PLAY, LINK_ENQUEUE,
-               LINK_THEME };
+               LINK_THEME,
+               // Matching the card with the PC, since 0.62 (match.twl.c). An
+               // older player answers LINK_INVALID to LINK_HELLO and the session
+               // goes on; the PC then sends none of the others.
+               LINK_HELLO, LINK_FOLDER, LINK_OPEN, LINK_TRASH, LINK_SUM,
+               LINK_RESUME, LINK_HEARD, LINK_NOTE,
+               // The song the PC plays (song_link.twl.c): messages of 63
+               // bytes, answered with messages of 15. LINK_SPACE: no memory.
+               LINK_SONG,
+               LINK_BOOK };
+enum { LINK_VERSION=1, LINK_HELLO_SIZE=16, LINK_SAMPLE=65536 };
+enum { LINK_REPLACE=1, LINK_KEEP=2 }; // LINK_OPEN: a file of that name may go, and goes to the trash (in the drawer always)
 // LINK_CONTROL commands 11 and 12 carry a 4-byte value. Older players
 // answer LINK_INVALID and the PC falls back to the relative commands.
 enum { LINK_SEEK_TO=11, LINK_VOLUME_TO=12, LINK_VOLUME_MUTE=-41 };
@@ -35,6 +46,9 @@ typedef struct link_client {
     int fd;
     bool writing, cancel, dirty;
     uint32_t total, done;
+    bool keep, timed;  // an upload that can go on after a cut; a listing with dates
+    uint8_t flags, expect[32];
+    uint32_t have;     // bytes that were there already, read again before more arrive
     DIR *dir;
     char listing[LINK_FULL], temp[LINK_FULL], final[LINK_FULL];
     mbedtls_sha256_context sha;
@@ -53,6 +67,12 @@ typedef struct link_client {
     // installed pack on the main thread. Neither direction transfers files.
     size_t (*theme)(struct link_client *c);
     void (*transfer)(struct link_client *c, bool start, enum link_result result);
+    // The small records of _dsimusic and the drawer, on the main thread. Also
+    // makes room for c->final in the drawer (LINK_TRASH, by c->flags) and
+    // finishes saves that were cut off before a listing (LINK_FOLDER).
+    enum link_result (*record)(struct link_client *c, unsigned op, size_t n, size_t *out);
+    bool (*playing)(struct link_client *c); // c->final is the song in the player
+    enum link_result (*song)(struct link_client *c, size_t n, size_t *out); // NULL: as an older player
     // The SD buffer starts on a 32-byte line. A complete response fits
     // in a single TLS record without a second copy or a short header write.
     union {
@@ -76,4 +96,14 @@ enum link_failure link_session(link_client *c, uint32_t ticks, uint32_t rtc);
 enum link_result link_request(link_client *c, unsigned op, size_t n, size_t *out);
 void link_clear(link_client *c, enum link_result reason);
 bool link_name(const char *name);
+
+// files.twl.c, for match.twl.c
+enum link_access { LINK_LISTED, LINK_READABLE, LINK_WRITABLE, LINK_MATCHED };
+bool link_allowed(const char *path, size_t n, enum link_access access);
+bool link_exists(const char *path);
+bool link_file(const char *path, uint32_t *size, uint32_t *time); // a regular file below 2 GiB
+bool link_folders(const link_client *c, char *path); // makes those around a file
+bool link_room(const link_client *c, uint32_t bytes);
+enum link_result link_list(link_client *c, size_t n, bool timed, size_t *out);
+enum link_result link_match(link_client *c, unsigned op, size_t n, size_t *out);
 #endif

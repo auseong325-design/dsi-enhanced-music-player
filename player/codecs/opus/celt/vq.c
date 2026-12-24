@@ -75,29 +75,55 @@ opus_val32 celt_inner_prod_norm_shift(const celt_norm *x, const celt_norm *y, in
 static void exp_rotation1(celt_norm *X, int len, int stride, opus_val16 c, opus_val16 s)
 {
    int i;
-   opus_val16 ms;
+   opus_val32 cs, ss;
    celt_norm *Xptr;
+   /* DSi Music: keeps all bits of the vector instead of rounding it to 14 before
+      and to 14 after each rotation. |X| is 1 at most, so doubling it is safe. */
+   cs = c;
+   ss = s;
    Xptr = X;
-   ms = NEG16(s);
-   norm_scaledown(X, len, NORM_SHIFT-14);
+   if (stride==1)
+   {
+      celt_norm x1 = SHL32(X[0], 1);
+      for (i=len-1;i>0;i--)
+      {
+         celt_norm x2 = SHL32(Xptr[1], 1);
+         celt_norm y = MULT16_32_Q16(cs, x1) - MULT16_32_Q16(ss, x2);
+         x1 = SHL32(MAC16_32_Q16(MULT16_32_Q16(cs, x2), ss, x1), 1);
+         *Xptr++ = y;
+      }
+      *Xptr = x1>>1;
+      if (len<3) return;
+      Xptr = &X[len-2];
+      {
+         celt_norm x2 = SHL32(Xptr[0], 1);
+         for (i=len-2;i>0;i--)
+         {
+            x1 = SHL32(Xptr[-1], 1);
+            *Xptr-- = MAC16_32_Q16(MULT16_32_Q16(cs, x2), ss, x1);
+            x2 = SHL32(MULT16_32_Q16(cs, x1) - MULT16_32_Q16(ss, x2), 1);
+         }
+         *Xptr = x2>>1;
+      }
+      return;
+   }
    for (i=0;i<len-stride;i++)
    {
       celt_norm x1, x2;
-      x1 = Xptr[0];
-      x2 = Xptr[stride];
-      Xptr[stride] = EXTRACT16(PSHR32(MAC16_16(MULT16_16(c, x2),  s, x1), 15));
-      *Xptr++      = EXTRACT16(PSHR32(MAC16_16(MULT16_16(c, x1), ms, x2), 15));
+      x1 = SHL32(Xptr[0], 1);
+      x2 = SHL32(Xptr[stride], 1);
+      Xptr[stride] = MAC16_32_Q16(MULT16_32_Q16(cs, x2), ss, x1);
+      *Xptr++      = MULT16_32_Q16(cs, x1) - MULT16_32_Q16(ss, x2);
    }
    Xptr = &X[len-2*stride-1];
    for (i=len-2*stride-1;i>=0;i--)
    {
       celt_norm x1, x2;
-      x1 = Xptr[0];
-      x2 = Xptr[stride];
-      Xptr[stride] = EXTRACT16(PSHR32(MAC16_16(MULT16_16(c, x2),  s, x1), 15));
-      *Xptr--      = EXTRACT16(PSHR32(MAC16_16(MULT16_16(c, x1), ms, x2), 15));
+      x1 = SHL32(Xptr[0], 1);
+      x2 = SHL32(Xptr[stride], 1);
+      Xptr[stride] = MAC16_32_Q16(MULT16_32_Q16(cs, x2), ss, x1);
+      *Xptr--      = MULT16_32_Q16(cs, x1) - MULT16_32_Q16(ss, x2);
    }
-   norm_scaleup(X, len, NORM_SHIFT-14);
 }
 #endif /* OVERRIDE_vq_exp_rotation1 */
 
@@ -176,7 +202,9 @@ static void normalise_residual(int * OPUS_RESTRICT iy, celt_norm * OPUS_RESTRICT
       }
    } else
 #endif
-   do X[i] = VSHR32(MULT16_32_Q15(iy[i], g), k+15-NORM_SHIFT);
+   /* DSi Music: the pulses are small integers. The gain is rounded once, not each product. */
+   g = PSHR32(g, k+30-NORM_SHIFT);
+   do X[i] = iy[i]*g;
    while (++i < N);
 }
 

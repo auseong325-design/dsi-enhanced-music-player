@@ -1,0 +1,12 @@
+#EXTM3U
+#PLAYLIST:For Minji
+#DSI-TAPE:kind=C60,side=A,color=2,date=Minji
+#EXTINF:255,Paper Lanterns
+../../Music/테이프/Paper Lanterns.mp3
+#EXTINF:300,Night Drive
+../../Music/테이프/Night Drive.mp3
+#EXTINF:1500,가로등이 켜질 때
+../../Music/테이프/가로등이 켜질 때.mp3
+#DSI-SIDE:B
+#EXTINF:200,없는 곡
+../../Music/테이프/없는 곡.mp3

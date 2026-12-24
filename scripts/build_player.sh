@@ -56,7 +56,7 @@ fi
 for symbol in mq_build mq_order music_collect music_queue_edit music_sort_entries music_next music_move music_mark music_bounds music_elapsed music_seek_frame \
         music_limit music_read_tag music_playlist_line music_lrc_decode music_lrc_parse music_settings \
         music_index_valid music_snapshot_valid music_query music_match music_png analyze_pcm mp3_capture mp3_restore \
-        music_document music_view_kind music_pdf music_tiff_strip music_palm_read music_zip_read music_ebook_text \
+        music_text music_ebook_links music_office_links music_hwp_open music_view_kind music_pdf music_tiff_strip music_palm_read music_zip_read music_ebook_text \
         music_mp4 music_packets music_transport avc_picture h264bsdDecode AACDecode mpeg1_decode mp2_decode \
         movie_vp8_decode movie_opus_frame movie_vorbis_frame; do
     grep -Eq "[[:space:]]$symbol$" player/build/arm9.map || { echo "Missing $symbol"; exit 1; }
@@ -113,6 +113,9 @@ if [ "${SKIP_TESTS:-0}" != 1 ]; then
     make -C player/tests -j4 covers | tail -5
     make -C player/tests -j4 reading | tail -2
     make -C player/tests -j4 integration | tail -2
+    for part in opening drawer flip tapes booth scan docs subs songs films toy_physics pocket presses; do
+        make -C player/tests -j4 "$part" | tail -2
+    done
     make -C player/tests -j4 ui | tee artifacts/ui-test.log | grep -E "PASS|Leaving directory"
     mkdir -p artifacts/screens
     for raw in player/tests/build/screens/*.raw; do
@@ -127,6 +130,8 @@ if [ "${SKIP_TESTS:-0}" != 1 ]; then
         bash player/tests/arm_filters.sh
         bash player/tests/arm_pipeline.sh
         bash player/tests/arm_movies.sh
+        bash player/tests/arm_m4v.sh
+        bash player/tests/arm_pocket.sh
     else
         echo "SKIPPED: qemu-arm unavailable"
     fi

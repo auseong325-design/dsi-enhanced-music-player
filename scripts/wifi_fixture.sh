@@ -19,7 +19,8 @@ if [ ! -f player/build/tls/library/libmbedtls-twl.a ]; then
     python3 scripts/wifi_sections.py
 fi
 cp player/tests/wifi/{test_bus.h,radio_fixture.inc} player/experiments/wifi/
-sed -i '/#include "ui.h"/a #include "radio_fixture.inc"' player/experiments/wifi/pc_link.twl.c
+sed -i -e '/#include "ui.h"/a #include "radio_fixture.inc"' \
+    -e 's/last_action>=300)/last_action>=(bus()->idle?bus()->idle:300))/' player/experiments/wifi/pc_link.twl.c
 python3 player/tools/gen_src_tables.py >/dev/null
 if ! make -C player -j4 MUSIC_WIFI=1 MUSIC_USB=1 >compile.log 2>&1; then
     grep -E 'error:|not within region|undefined reference|Error ' compile.log | tail -12

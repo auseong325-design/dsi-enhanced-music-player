@@ -44,8 +44,11 @@ typedef struct {
     uint16_t dma_mode;      // 1 = exclusive (no I2S FIFO writes during DMA)
 } audio_status_t;
 
-// Sets up 47 kHz I2S, loads the DSP (optional) and starts the SPU backend.
-// Returns false with a message when no backend works.
+// Sound hardware on, at 47 kHz. Both stop whatever plays, so this comes
+// before the first sound and audio_init() leaves them alone.
+void audio_power(void);
+// Loads the DSP (optional) and starts the SPU backend. Returns false with a
+// message when no backend works.
 bool audio_init(char *err, int errlen);
 void audio_shutdown(void);
 

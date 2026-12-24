@@ -122,20 +122,20 @@ static void id3_picture(decoder_t *d, track_info_t *info, int ver, long pos, uin
     info->art_size = fsize - p;
 }
 
-// Returns the size of the ID3v2 tag at the start of the file (0 if none) and
-// extracts the text frames we display.
-static long read_id3v2(decoder_t *d, track_info_t *info)
+// Returns the size of the ID3v2 tag at a file offset (0 if none) and extracts
+// the text frames we display.
+long id3v2_tags(decoder_t *d, track_info_t *info, long base)
 {
     uint8_t h[10];
-    dio_seek(d, 0, SEEK_SET);
+    dio_seek(d, base, SEEK_SET);
     if (dio_read(d, h, 10) != 10 || memcmp(h, "ID3", 3) != 0)
         return 0;
     int ver = h[3];
     uint32_t size = syncsafe(h + 6);
     long total = 10 + size + ((h[5] & 0x10) ? 10 : 0);
-    long end = 10 + size;
-    long pos = 10;
-    if (ver < 2 || ver > 4 || total > d->file_size || size > 64u * 1024 * 1024)
+    long end = base + 10 + size;
+    long pos = base + 10;
+    if (ver < 2 || ver > 4 || total > d->file_size - base || size > 64u * 1024 * 1024)
         return 0;
 
     if ((h[5] & 0x40) && ver >= 3)   // extended header
@@ -190,7 +190,7 @@ static long read_id3v2(decoder_t *d, track_info_t *info)
     return total;
 }
 
-static void read_id3v1(decoder_t *d, track_info_t *info, long *audio_end)
+void id3v1_tags(decoder_t *d, track_info_t *info, long *audio_end)
 {
     if (d->file_size < 128)
         return;
@@ -214,9 +214,9 @@ static void read_id3v1(decoder_t *d, track_info_t *info, long *audio_end)
 
 long mp3_tags(decoder_t *d, track_info_t *info, long *audio_end)
 {
-    long start = read_id3v2(d, info);
+    long start = id3v2_tags(d, info, 0);
     *audio_end = d->file_size;
-    read_id3v1(d, info, audio_end);
+    id3v1_tags(d, info, audio_end);
     return start;
 }
 
@@ -994,4 +994,4 @@ static void mp3_close(decoder_t *d)
     }
 }
 
-const decoder_ops_t mp3_ops = { mp3_open, mp3_read, mp3_seek, mp3_close, mp3_read16 };
+const decoder_ops_t mp3_ops = {.open = mp3_open, .read = mp3_read, .seek = mp3_seek, .close = mp3_close, .read16 = mp3_read16, .probe = mp3_probe};

@@ -12,8 +12,8 @@ obj=../build/arm9/engine
 out=build/arm/filters
 common=(-std=gnu11 -O2 -fwrapv -fno-strict-aliasing -I../engine -Wall -Wextra arm_filters.c)
 arm=(-mcpu=arm946e-s+nofp -marm -fshort-enums -nostdlib -Wl,-e,_start,-Ttext=0x10000,--gc-sections,-z,noexecstack
-     "$obj"/{analyzer.c,fft_arm.s,resampler.c,src_dot16_arm.s,eq.c,eq_arm.s,src_tables.c,eq_tables.c,tone.c}.o "$lib/libc.a" -lgcc)
-gcc "${common[@]}" ../engine/{analyzer,resampler,eq,src_tables,eq_tables,tone}.c -o "$out.host"
+     "$obj"/{analyzer.c,fft_arm.s,resampler.c,src_design.twl.c,halve.twl.c,src_dot16_arm.s,eq.c,eq_arm.s,src_tables.c,eq_tables.c,tone.c}.o -Wl,--start-group "$lib/libm.a" "$lib/libc.a" -lgcc -Wl,--end-group)
+gcc "${common[@]}" ../engine/{analyzer,resampler,src_design.twl,halve.twl,eq,src_tables,eq_tables,tone}.c -o "$out.host" -lm
 "$prefix-gcc" "${common[@]}" "${arm[@]}" -o "$out.elf"
 "$out.host" >"$out.native"
 "$qemu" -cpu arm926 "$out.elf" >"$out.arm"

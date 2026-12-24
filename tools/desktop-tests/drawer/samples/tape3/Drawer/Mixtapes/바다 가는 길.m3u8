@@ -1,0 +1,10 @@
+#EXTM3U
+#PLAYLIST:바다 가는 길
+#DSI-TAPE:kind=C90,side=A,color=1,date='08. 7. 12
+#EXTINF:300,Night Drive
+../../Music/테이프/Night Drive.mp3
+#EXTINF:231,막차 시간표
+../../Music/테이프/막차 시간표.mp3
+#DSI-SIDE:B
+#EXTINF:200,여름의 주파수
+../../Music/테이프/여름의 주파수.mp3

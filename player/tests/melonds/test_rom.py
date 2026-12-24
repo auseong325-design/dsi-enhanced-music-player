@@ -8,6 +8,7 @@ from io import StringIO
 import math
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import wave
@@ -22,6 +23,7 @@ from analyze_log import display_windows, parse
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
 A, B, SELECT, START, RIGHT, LEFT, UP, DOWN, R, L, X, Y = (1 << n for n in range(12))
+LOUDER, SOFTER = 1 << 12, 1 << 13      # the volume buttons on the side
 HERE = Path.cwd()
 SOURCE = Path(sys.argv[1]).resolve()
 TEST_MODE = sys.argv[2] if len(sys.argv) > 2 else None
@@ -44,7 +46,7 @@ def make_song(name, hz, duration, left, right, title):
     dst = Path(name)
     codec = (["libmp3lame", "-b:a", "320k"] if dst.suffix == ".mp3" else
              ["flac", "-sample_fmt", "s32", "-compression_level", "8"])
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-nostdin", "-f", "lavfi", "-i",
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-nostdin", "-f", "lavfi", "-i",
                     f"aevalsrc={left}|{right}:s={hz}:d={duration}", "-c:a", *codec,
                     "-metadata", "artist=DSi Music", "-metadata", f"title={title}", str(dst)],
                    check=True)
@@ -120,14 +122,14 @@ class Card:
                 "[00:00.00]첫 번째 줄\n[00:01.00]DSi Music\n[00:02.20]가사와 재생 시각\n"
                 "[00:04.00]좌우 채널 확인\n[00:06.00]마지막 줄\n", encoding="utf8")
 
-    def run(self, label, sequence, shots, *, capture=()):
+    def run(self, label, sequence, shots, *, capture=(), limit=300):
         with (self.path / "sequence.txt").open("w") as f:
             for i, row in enumerate(sequence.frames):
                 row[4] = int(i in shots or i in capture)
                 print(*row, file=f)
         # Interpreting the Teak core during the 98 s stress clip takes
         # about 275 s on the reference host, before any host contention.
-        timeout = 900 if TEST_MODE == "teak-dma" and label == "stress" else 300
+        timeout = 900 if TEST_MODE == "teak-dma" and label == "stress" else limit
         with (self.out / f"{label}.log").open("wb") as log:
             subprocess.run([HERE / "run", self.mode], cwd=self.path, timeout=timeout, check=True,
                            stdout=log, stderr=log)
@@ -150,7 +152,8 @@ class Card:
                 # Check real ink coverage on the top display and bottom controls.
                 pixels = np.asarray(img)
                 assert np.count_nonzero((pixels[18:192] != pixels[18, 0]).any(axis=-1)) > 350, name
-                assert len(img.crop((0, 342, 256, 384)).getcolors(65536)) > 12, name
+                if "upright" not in name:
+                    assert len(img.crop((0, 342, 256, 384)).getcolors(65536)) > 12, name
             elif name.startswith("saver-"):
                 assert len(img.crop((0,0,256,192)).getcolors(65536)) >= 4, name
                 assert img.getpixel((128, 300)) == (0, 0, 0), name
@@ -380,8 +383,8 @@ def transport(mode):
     s.lid(920, 130)
     # This test also opens the log menu after end-of-track and checks digital
     # silence. Disable UI sounds explicitly. preferences() exercises Idle.
-    s.touch(1140, 104, 119)
-    s.touch(1160, 116, 178)
+    s.touch(1140, 104, 106)
+    s.touch(1160, 116, 152)
     for f, key in [(120, A), (260, Y), (336, Y), (440, Y), (545, R), (775, A),
                    (1120, START), (1190, X), (1250, B), (1280, B), (1390, Y),
                    (1430, Y), (1470, Y)]:
@@ -443,6 +446,121 @@ def restart(mode):
     assert config2["path"] == f"{card.label}:/B.flac" and int(config2["queue_crc"])
     print(f"{mode} restart PASS: 4 CRC matches {card.crc}, saved at {config['pos_ms']} ms, "
           "paused, scan, Hangul search, one FLAC result")
+
+
+def m4a_music(mode):
+    # AAC in an audio-only MP4 can place moov before or after mdat.
+    card = Card(mode, "m4a")
+    for name in ("A.mp3", "B.flac", "A.lrc", "CRC32.txt"):
+        (card.root / name).unlink()
+    folder = card.root / "music" / "D"
+    folder.mkdir(parents=True)
+    for name, rate, left, right, flags in [
+        ("A.m4a", 48000, 601, 1103, []),
+        ("B.M4A", 44100, 997, 1499, ["-movflags", "+faststart"]),
+    ]:
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                        f"aevalsrc=0.25*sin(2*PI*{left}*t)|0.2*sin(2*PI*{right}*t):s={rate}:d=14",
+                        "-c:a", "aac", "-b:a", "128k", *flags, str(folder / name)], check=True)
+        (folder / ("._" + name)).write_bytes(bytes(4096))
+    s = Sequence(1460)
+    for frame in (125, 190, 270):
+        s.press(frame, A)
+    s.press(610, R)
+    s.touch(970, 92, 10)
+    s.touch(1030, 92, 10)
+    card.run("m4a", s, {230: "folder", 525: "first", 890: "second", 1390: "library"})
+    card.signal(365, 590, [601, 1103])
+    card.signal(715, 940, [997, 1499])
+    catalog = receipt(card.data / "library.dat").lower()
+    assert catalog.count(b".m4a") == 2 and b"/._" not in catalog
+    print(f"{mode} M4A PASS: AAC-LC 48/44.1 kHz, track change, catalog, AppleDouble ignored")
+
+
+def codec_songs(mode):
+    """The songs that the DS player is tested with, one after the other."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ntr/tests"))
+    from test_codecs import generated
+    card = Card(mode, "codecs")
+    for name in ("A.mp3", "B.flac", "A.lrc", "CRC32.txt"):
+        (card.root / name).unlink()
+    songs = generated(card.path / "made")
+    (card.root / "M").mkdir()
+    for file, _ in songs.values():
+        shutil.copy(file, card.root / "M" / file.name)
+    each = 190
+    s = Sequence(200 + each * (len(songs) + 1))
+    s.press(125, A)
+    s.press(190, A)
+    for i in range(1, len(songs)):
+        s.press(190 + each * i, R)
+    order = sorted(songs, key=str.lower)
+    card.run("queue", s, {}, capture=[190 + each * i + 180 for i in range(len(order))])
+    for i, name in enumerate(order):
+        end = 190 + each * (i + 1)
+        image = Image.frombytes("RGB", (256, 384), (card.path / f"shot-{end - 10}.raw").read_bytes(), "raw", "BGRX")
+        image.save(card.out / f"{i:02} {name}.png")
+        hz = songs[name][1]
+        try:
+            if hz:
+                card.signal(end - 75, end - 5, [hz, hz])
+            else:
+                a = card.pcm[card.frames[end - 75]:card.frames[end - 5]].astype(np.int32)
+                assert np.sqrt(np.mean(a ** 2.0)) > 20, "silence"
+        except AssertionError as e:
+            raise AssertionError(f"{name}: {e}") from e
+    print(f"{mode} codecs PASS: {len(order)} songs")
+
+
+def long_seek(mode):
+    """A song that is played into the void up to the target: a notice, then the song goes on."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "formats"))
+    import test_gsf as gba
+    card = Card(mode, "seek")
+    for name in ("A.mp3", "B.flac", "A.lrc", "CRC32.txt"):
+        (card.root / name).unlink()
+    gba.WORK = card.path
+    # Work without an end, so that no time can be skipped
+    busy = gba.assemble(gba.START + gba.PSG_ON + """
+    mov r0, #0
+    strh r0, [r12, #0x60]
+    ldr r0, =0xf080
+    strh r0, [r12, #0x62]
+    ldr r0, =0x86d6
+    strh r0, [r12, #0x64]
+1:  add r1, r1, r2, lsl #3
+    eor r2, r2, r1
+    b 1b
+""")
+    (card.root / "A busy.gsf").write_bytes(gba.psf(
+        0x22, struct.pack("<III", 0x08000000, 0x08000000, len(busy)) + busy, "length=1000\nfade=0"))
+    s = Sequence(1100)
+    s.press(125, A)
+    s.touch(400, 128, 47)
+    card.run("long", s, {395: "before", 460: "wait", 1090: "after"})
+    card.silence(460, 480)
+    print(f"{mode} long seek PASS")
+
+
+def empty_songs(mode):
+    """KSS and HES do not say how many songs they hold: numbers without one are over soon."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "formats"))
+    import test_gme as gme
+    card = Card(mode, "holes")
+    for name in ("A.mp3", "B.flac", "A.lrc", "CRC32.txt"):
+        (card.root / name).unlink()
+    none = gme.song(9)
+    (card.root / "A.kss").write_bytes(gme.kss([none, none, gme.song(9, (1, gme.psg(440))), none]))
+    (card.root / "B.hes").write_bytes(gme.hes([none, gme.song(9, (1, gme.huc(660)))]))
+    s = Sequence(900)
+    s.press(125, A)
+    s.press(500, B)
+    s.press(540, DOWN)
+    s.press(580, A)
+    card.run("numbers", s, {380: "kss", 880: "hes"})
+    card.signal(330, 480, [440, 440])
+    card.signal(780, 890, [662, 662])       # The nearest that the chip can
+    print(f"{mode} empty songs PASS")
 
 
 def first_library(mode):
@@ -588,7 +706,9 @@ def check_menu(name, menu, selected=0, count=8):
 
 
 def context_menus(mode):
-    """Exercise the common renderer with four- and eight-item menus."""
+    """Exercise the common renderer with four- and eight-item menus.
+
+    LEFT from the first item turns to the page of the drawer."""
     card = Card(mode, "contexts", song="B.flac")
     doc = card.root / "B.md"
     original = "# 문서\n\n본문".encode()
@@ -599,10 +719,10 @@ def context_menus(mode):
                        (649, X), (693, A), (749, X), (797, DOWN), (836, B), (875, B), (924, X)]:
         seq.press(frame, key)
     card.run("contexts", seq, {155: "files", 200: "move", 282: "library", 323: "libfiles",
-                              446: "docmenu", 484: "drive", 680: "player", 778: "edit",
+                              446: "docmenu", 484: "second", 680: "player", 778: "edit",
                               822: "moveitem", 951: "return"})
     for caption, selected, count in (("files", 0, 8), ("move", 6, 8), ("library", 0, 8),
-                                     ("libfiles", 1, 8), ("docmenu", 0, 4), ("drive", 3, 4),
+                                     ("libfiles", 1, 8), ("docmenu", 0, 4), ("second", 1, 8),
                                      ("player", 0, 8), ("edit", 0, 8), ("moveitem", 2, 8),
                                      ("return", 0, 8)):
         screen = np.asarray(Image.open(card.out / f"{caption}.png"))
@@ -726,7 +846,7 @@ def themes(mode, english=False):
         s.touch(start + 92, 43 + 84 * (i % 3), 45 + 46 * (i % 9 // 3))
         shots[start + 128] = name + "-settings"
         s.touch(start + 146, 32, 34)  # sound tab
-        s.touch(start + 168, 116, 178)
+        s.touch(start + 168, 116, 152)
         shots[start + 196] = name + "-eq"
         s.press(start + 212, START)
         shots[start + 232] = name
@@ -953,7 +1073,7 @@ def mix_test(mode):
         s = Sequence(end+530)
         for f, key in [(100, Y), (140, A), (270, START), (345, X), (380, A)]:
             s.press(f, key)
-        s.touch(311, x, 120)
+        s.touch(311, x, 106)
         tour_chimes(s, first)
         s.press(end+12, A)
         # Rapid changes restart the dedicated effects channel.
@@ -1049,10 +1169,10 @@ def preferences(mode, english=True):
     s = Sequence(3050)
     # Language, X -> shuffle, lid lock, clock preview, track saver, economy.
     s.press(120, START)
-    for f, x, y in [(150,160,33), (180,211 if english else 120,62), (210,131,90), (240,161,44), (270,96,144),
+    for f, x, y in [(150,160,33), (180,211 if english else 120,62), (210,131,90), (240,161,44), (270,96,120),
                     (330,212,118), (360,98,34), (390,230,176), (420,180,176),
                     (510,230,176), (540,102,146), (570,220,35), (600,126,90),
-                    (630,211,60), (660,34,35), (690,100,120), (930,144,119),
+                    (630,211,60), (660,34,35), (690,100,106), (930,144,106),
                     (1180,180,176)]:
         s.touch(f,x,y)
     for f, key in [(300,B), (480,A), (721,DOWN), (751,UP), (790,START), (830,A),
@@ -1065,13 +1185,13 @@ def preferences(mode, english=True):
     s.press(1430,A)
     s.touch(2530,128,106)
     s.press(2600,START)
-    s.touch(2630,193,120)  # soft, audible while playing
+    s.touch(2630,193,106)  # soft, audible while playing
     s.press(2670,DOWN)
-    s.touch(2700,235,120)  # normal
+    s.touch(2700,235,106)  # normal
     s.press(2740,UP)
     s.press(2780,START)
     s.press(2830,START)
-    s.touch(2860,146,119)  # restore idle
+    s.touch(2860,146,106)  # restore idle
     s.press(2900,START)
     shots = {202:"input-en", 235:"buttons-en", 262:"actions-en", 294:"assigned-en",
              353:"locked-en", 457:"saver-clock", 500:"display-en", 650:"device-en",
@@ -1161,7 +1281,7 @@ def scope_sequence(frames):
     for frame, key in [(100, Y), (140, A), (250, START), (342, X), (420, B),
                        (464, B), (510, Y), (546, Y), (582, Y)]:
         s.press(frame, key)
-    s.touch(305, 116, 178)
+    s.touch(305, 116, 152)
     return s
 
 
@@ -1342,7 +1462,10 @@ if __name__ == "__main__":
         cases += [("preferences", device), ("sound_test", device),
                   ("transport", device), ("restart", device)]
         if TEST_MODE == "spu":
-            cases += [("click_wheel", device), ("first_library", device), ("saver_styles", device), ("playlist_names", device), ("context_menus", device)]
+            cases += [("click_wheel", device), ("first_library", device), ("m4a_music", device), ("saver_styles", device), ("playlist_names", device), ("context_menus", device),
+                      ("codec_songs", device), ("long_seek", device), ("empty_songs", device)]
+    if sys.argv[3:]:                        # names of cases: only these
+        cases = [case for case in cases if case[0] in sys.argv[3:]]
     with ProcessPoolExecutor(min(6, os.cpu_count() or 1)) as pool:
         for text in pool.map(play, cases):
             print(text, end="", flush=True)

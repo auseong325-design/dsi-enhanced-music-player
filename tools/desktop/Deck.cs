@@ -32,7 +32,7 @@ internal sealed partial class StudioForm
         int loop = wifi ? remote.Repeat : repeat;
         bool random = wifi ? remote.Shuffle : shuffle;
         string title = has ? song : s.Name;
-        string caption = has ? by : wifi ? T("본체에서 곡 선택", "Choose a DSi song") : "DSi Music";
+        string caption = has ? by : wifi ? T("본체에서 곡 선택", "Choose a DSi song") : Brand.Name;
         string sub = has ? album : T("재생 대기", "Ready");
         string format = wifi ? "DSi   /   WPA2   /   TLS 1.2" : usb ? "PCM     48 kHz     16 bit     Stereo" :
             has ? Path.GetExtension(currentSong)!.TrimStart('.').ToUpperInvariant() + "     /     " + T("내 PC에서 재생", "PC playback") :

@@ -115,6 +115,17 @@ static bool names(const char *path, char tmp[128], char bak[128])
     return true;
 }
 
+bool store_remove(const char *path)
+{
+    char tmp[128], bak[128];
+    if (!names(path, tmp, bak)) return false;
+    // The record itself goes last: until then a power cut leaves the newest one.
+    bool ok = !unlink(bak) || errno == ENOENT;
+    ok &= !unlink(tmp) || errno == ENOENT;
+    ok &= !unlink(path) || errno == ENOENT;
+    return ok;
+}
+
 size_t store_load(const char *path, void *data, size_t cap, bool legacy)
 {
     char tmp[128], bak[128];
@@ -307,6 +318,122 @@ bool store_create(const char *path, const void *data, size_t len)
 static bool clear_file(const char *path)
 {
     return unlink(path) == 0 || errno == ENOENT;
+}
+
+void *store_read_file(const char *path, size_t cap, size_t *size)
+{
+    struct stat st;
+    if (stat(path, &st) || !S_ISREG(st.st_mode) || st.st_size < 0 || (size_t)st.st_size > cap) return NULL;
+    size_t left = st.st_size, done = 0;
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return NULL;
+    uint8_t *data = malloc(left + 1);
+    bool ok = data != NULL;
+    while (ok && left)
+    {
+        size_t n = left < sizeof(io) ? left : sizeof(io);
+        ok = read(fd, io, sizeof(io)) == (ssize_t)n;
+        if (!ok) break;
+        memcpy(data + done, io, n);
+        done += n;
+        left -= n;
+        if (pump_audio) pump_audio();
+    }
+    if (close(fd) < 0) ok = false;
+    if (!ok) { free(data); return NULL; }
+    data[done] = 0;
+    *size = done;
+    return data;
+}
+
+enum { USER_PATH = 512 };
+
+// The drawer's files. On a DSi this lives in its own memory: the main part is
+// nearly full, and two names of 512 bytes are too much for a 7 KiB stack.
+#ifdef MUSIC_NTR
+#define USER_CODE
+#define USER_DATA
+#else
+#define USER_CODE __attribute__((section(".twl.text.store"), noinline))
+#define USER_DATA __attribute__((section(".twl.bss.store")))
+#endif
+static USER_DATA char fresh[USER_PATH], old[USER_PATH];
+
+USER_CODE static bool user_names(const char *path)
+{
+    if (!path || !*path || strlen(path) > USER_PATH - 8) return false;
+    snprintf(fresh, USER_PATH, "%s.dsnew", path);
+    snprintf(old, USER_PATH, "%s.dsold", path);
+    return true;
+}
+
+USER_CODE void store_recover(const char *path)
+{
+    struct stat st;
+    if (!user_names(path)) return;
+    bool kept = !stat(old, &st);
+    if (!stat(path, &st))
+    {
+        // Before the exchange, or after it: the named file is complete.
+        clear_file(fresh);
+        if (kept) clear_file(old);
+        return;
+    }
+    if (errno != ENOENT) return;
+    // The old file moves away only once the new one has been read back.
+    if (!stat(fresh, &st) && st.st_size > 0)
+    {
+        if (!rename(fresh, path) && kept) clear_file(old);
+    }
+    else if (kept) rename(old, path);
+}
+
+USER_CODE bool store_replace_generated(const char *path, store_generate_t generate, const void *context)
+{
+    if (!user_names(path)) { errno = EINVAL; return false; }
+    store_recover(path);
+    struct stat st;
+    bool exists = !stat(path, &st);
+    if (!exists && errno != ENOENT) return false;
+    if (!clear_file(fresh) || !write_new(fresh, generate, context, NULL)) return false;
+    if (exists && (!clear_file(old) || rename(path, old) < 0))
+    {
+        clear_file(fresh);
+        errno = EIO;
+        return false;
+    }
+    if (rename(fresh, path) < 0)
+    {
+        if (exists) rename(old, path);
+        clear_file(fresh);
+        errno = EIO;
+        return false;
+    }
+    if (exists) clear_file(old);
+    return true;
+}
+
+USER_CODE bool store_replace(const char *path, const void *data, size_t len)
+{
+    if (!data || !len || len > MAX_FILE) { errno = EINVAL; return false; }
+    record_t r = {NULL, data, 0, len};
+    return store_replace_generated(path, generate_record, &r);
+}
+
+USER_CODE size_t store_load_spare(const char *path, void *data, size_t cap) { return load_one(path, data, cap, false, NULL); }
+
+USER_CODE bool store_save_spare(const char *path, const void *data, size_t len)
+{
+    if (!data || !len || len > MAX_FILE) { errno = EINVAL; return false; }
+    const uint32_t crc = store_crc(0, data, len);
+    int fd = open(path, O_CREAT | O_TRUNC | O_WRONLY, 0644);
+    if (fd < 0) return false;
+    store_stream_t s = {.fd = fd, .limit = len};
+    s.used = snprintf((char *)io, sizeof(io), "#DSM1 %08lX %08lX\n", (unsigned long)len, (unsigned long)crc);
+    bool ok = s.used == HEADER && store_append(&s, data, len) && (!s.used || flush_output(&s));
+    if (close(fd) < 0) ok = false;
+    if (!ok) { const int why = errno; unlink(path); errno = why; }     // a full card gets its room back
+    return ok;
 }
 
 bool store_save(const char *path, const void *data, size_t len)

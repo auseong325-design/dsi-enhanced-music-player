@@ -38,8 +38,8 @@ internal static partial class TestLink
         File.Move("sd/roms/dsi_music_wifi.nds","sd/roms/dsi_music.nds");
         var themes=Directory.GetDirectories("themes").Select(Path.GetFileName)
             .OfType<string>().Order(StringComparer.Ordinal).ToArray();
-        Check(themes.Length==17 && themes.Distinct().Count()==17 && themes.Contains("crystal") &&
-              themes.Contains("lagoon"),"expected 17 original themes");
+        Check(themes.Length==22 && themes.Distinct().Count()==22 && themes.Contains("crystal") &&
+              themes.Contains("lagoon"),"expected the 22 themes of themes.txt");
         Directory.Move("themes","sd/_dsimusic/themes");
         string keys=Path.GetFullPath("key/pc.dat");
         using var key=Identity.Pair(keys,"sd",true);
@@ -71,7 +71,6 @@ internal static partial class TestLink
         using var link=new DeviceLink(keys,Path.GetFullPath("downloads"));
         link.ListenForTest();
         using var tcp=new TcpClient { NoDelay=true };
-        await tcp.ConnectAsync(IPAddress.Loopback,Identity.Port);
         var start=new ProcessStartInfo("wsl.exe"){
             CreateNoWindow=true,UseShellExecute=false,RedirectStandardInput=true,
             RedirectStandardOutput=true,RedirectStandardError=true
@@ -79,6 +78,13 @@ internal static partial class TestLink
         foreach(string arg in new[]{"-d","Ubuntu","--exec",executable,"slot"}) start.ArgumentList.Add(arg);
         using var device=Process.Start(start)!;
         var log=device.StandardError.ReadToEndAsync();
+        // The PC allows 18 seconds for the handshake. On a busy machine the console
+        // needs longer to get that far, so the two meet when it has spoken.
+        var first=new byte[4096];
+        int spoken=await device.StandardOutput.BaseStream.ReadAsync(first).AsTask().WaitAsync(TimeSpan.FromSeconds(120));
+        Check(spoken>0,"the console never called");
+        await tcp.ConnectAsync(IPAddress.Loopback,Identity.Port);
+        await tcp.GetStream().WriteAsync(first.AsMemory(0,spoken));
         var down=Relay(tcp.GetStream(),device.StandardInput.BaseStream);
         var up=Relay(device.StandardOutput.BaseStream,tcp.GetStream());
         string name="실험 01.txt";

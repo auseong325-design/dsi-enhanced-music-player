@@ -31,7 +31,7 @@ static void status(px *fb,const ui_snapshot_t *s,bool lyrics)
         snprintf(time,sizeof(time),"%u / %u",s->track_number,s->track_count);
         label(fb,58,2,89,time,f->white);
     }
-    else label(fb,49,2,132,"DS Music",f->white);
+    else label(fb,49,2,132,"DS Fliptune",f->white);
     if (s->shuffle) symbol(fb,165,1,MIX,f->white);
     if (s->repeat) symbol(fb,187,1,LOOP,f->white);
     box(fb,222,3,23,10,f->white);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Net;
+using System.Threading.Tasks;
 
 namespace DsiMusic.Wifi;
 
@@ -26,6 +27,17 @@ internal sealed record LinkView(
     internal const int Mute = -41, Loudest = 0;
 }
 
+/// <summary>Uses the quiet moments between two requests of a link: the song of this PC.</summary>
+internal interface ILinkGuest
+{
+    /// <summary>It has something to say, or to ask.</summary>
+    bool Due { get; }
+    /// <summary>One exchange, on the thread of the link. An error of the connection goes through.</summary>
+    Task Turn(Func<ReadOnlyMemory<byte>, Task<byte[]>> song);
+    /// <summary>The session is over.</summary>
+    void Left();
+}
+
 internal interface IDeviceLink : IDisposable
 {
     event Action<LinkView>? Changed;
@@ -35,8 +47,8 @@ internal interface IDeviceLink : IDisposable
     void Start(Adapter adapter);
     void Stop();
     void Browse(string folder); // root is empty, otherwise e.g. "music" or "music/Album"
-    void Send(string[] localFiles,string target, IReadOnlyCollection<string>? photoResults=null); // target auto/music/photo/video/books/documents/inbox
-    void Receive(RemoteEntry[] entries); // from current folder into the local inbox
+    void Send(string[] localFiles,string target, IReadOnlyCollection<string>? photoResults=null); // target auto/music/photo/video/books/documents/inbox/Drawer
+    void Receive(RemoteEntry[] entries); // from current folder into the local inbox, notes into its Drawer/<month>
     void Control(Transport command);
     // Latest value wins: a slider may call these for every mouse move.
     void Seek(uint milliseconds) => throw new NotSupportedException();
@@ -45,4 +57,7 @@ internal interface IDeviceLink : IDisposable
     void Tracks(RemoteEntry[] entries, bool play);
     void Cancel(); // stop the current transfer and clear queued tasks
     void SetInbox(string folder);
+    /// <summary>One piece of work on the card, in its turn between the others. A label shows it as a transfer.</summary>
+    Task<T> Ask<T>(string label, Func<Wire, Func<bool>, Action<long,long,long>, Task<T>> work) => throw new NotSupportedException();
+    ILinkGuest? Guest { get => null; set { } }
 }

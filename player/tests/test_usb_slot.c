@@ -2,6 +2,7 @@
 // and transfer setup, with the emulated rings at a legal main-RAM address.
 #include <nds.h>
 #include <stdio.h>
+#include <stddef.h>
 #include <string.h>
 #include <assert.h>
 #include <stdlib.h>
@@ -24,6 +25,16 @@ static usb_input_t speaker[2] __attribute__((section(".test_audio"),aligned(32))
 static volatile usb_input_t *const q=&speaker[0];
 static uint32_t rom,events[4],status,word;
 static int speaker_mode,stall_read,armed[2]={-1,-1};
+// The linked speaker: its remote on 0x82 and data from the host on 0.
+static bool link_mode,remote_open;
+static uint8_t from_host[64],reports[64],loaded[2][16];
+// With the messages of the PC application: numbered reports.
+static bool app_mode;
+static uint8_t letters[8][16];
+static unsigned nletters;
+static unsigned nreports,remote_arms,remote_loads,replies;
+static uint32_t mixer;
+static unsigned mixers;
 static unsigned reads,arms,opens,stall_polls,subs[4],nsubs,committed;
 static usb_block_t note;
 // A cartridge that stopped: the clock lines still work, the data is noise.
@@ -53,8 +64,35 @@ static unsigned work(const uint8_t *cmd)
 }
 
 void irqSet(unsigned irq,void (*fn)(void)) { assert(irq==IRQ_CARD_LINE); line_cb=fn; }
-void irqEnable(unsigned irq) { assert(irq==IRQ_CARD_LINE); enabled=1; }
-void irqDisable(unsigned irq) { assert(irq==IRQ_CARD_LINE); enabled=0; }
+// The FIFO interrupt rests only while the power chip is asked.
+static bool messages=true;
+void irqEnable(unsigned irq)
+{
+    if (irq==IRQ_RECV_FIFO) { assert(!messages); messages=true; return; }
+    assert(irq==IRQ_CARD_LINE); enabled=1;
+}
+void irqDisable(unsigned irq)
+{
+    if (irq==IRQ_RECV_FIFO) { assert(messages); messages=false; return; }
+    assert(irq==IRQ_CARD_LINE); enabled=0;
+}
+// The power chip of the DSi: a level of 0 to 31, and blank registers.
+uint32_t REG_AUXIE=IRQ_I2C;
+static uint8_t amplifier=31;
+static unsigned looks,knobs;
+static uint32_t turned;
+uint8_t i2cReadRegister(uint8_t device,uint8_t reg)
+{
+    assert(device==I2C_PM && !messages && !(REG_AUXIE&IRQ_I2C) && link_mode);
+    looks++;
+    return reg==0x40?amplifier:0x5a;
+}
+uint8_t i2cWriteRegister(uint8_t device,uint8_t reg,uint8_t value)
+{
+    assert(device==I2C_PM && !messages && !(REG_AUXIE&IRQ_I2C) && reg==0x40 && value<32);
+    amplifier=value;
+    return 1;
+}
 void swiWaitForVBlank(void) { pico_usb_vblank(); }
 void swiIntrWait(unsigned mode,unsigned flags)
 {
@@ -68,6 +106,8 @@ void fifoSetValue32Handler(unsigned id,void (*fn)(u32,void*),void *context)
 bool fifoSendValue32(unsigned id,uint32_t value)
 {
     assert(id==PICO_CHANNEL);
+    if (value>>28==USB_MIXER) { assert(link_mode); mixer=value; mixers++; return true; }
+    if (value>>28==USB_KNOB) { assert(link_mode); turned=value&0x0fffffff; knobs++; return true; }
     status=value>>28;
     word=value;
     return true;
@@ -81,6 +121,15 @@ static int16_t sample(unsigned k,unsigned n)
 // Endpoint 1 OUT bank read: 512 clocked bytes, only the first 192 are PCM.
 static void read_block(const uint8_t *cmd)
 {
+    if (link_mode && !cmd[2])
+    {
+        // What the host has sent to endpoint 0.
+        assert(!cmd[1] && !cmd[3] && !cmd[4] && !cmd[5] && !cmd[6] && !cmd[7]);
+        assert((rom&0x7f3f0000)==0x21040000 && dma_cr[3]==0xa7000001 && !(dma_dest[3]&3));
+        memset((void *)dma_dest[3],0x66,512);
+        memcpy((void *)dma_dest[3],from_host,app_mode?64:2);
+        return;
+    }
     assert(speaker_mode && cmd[1]==0 && cmd[2]==0x01 && cmd[3]<2);
     assert(!cmd[4] && !cmd[5] && !cmd[6] && !cmd[7]);
     assert(cmd[3]==armed[0] && armed[1]==(armed[0]^1));
@@ -97,6 +146,27 @@ static void control(const uint8_t *cmd)
     subs[nsubs++&3]=cmd[1];
     if (cmd[1]==12) committed=cmd[2];
     if (!speaker_mode) return;
+    if (link_mode && cmd[1]==13 && cmd[2]==0x82)
+    {
+        assert(cmd[3]==3 && cmd[7]==(app_mode?16:8) && !cmd[4] && !cmd[5] && !cmd[6]);
+        remote_open=true;
+        return;
+    }
+    if (link_mode && cmd[1]==16 && cmd[2]==0x82)
+    {
+        assert(remote_open && cmd[3]<2 && !cmd[4] && !cmd[5] && !cmd[6] && nreports<sizeof(reports));
+        remote_arms++;
+        if (app_mode && cmd[7]==16)
+        {
+            assert(!cmd[3] && loaded[0][0]==3 && nletters<8);
+            memcpy(letters[nletters++],loaded[0],16);
+            return;
+        }
+        assert(cmd[7]==(app_mode?2:1) && (!app_mode || loaded[cmd[3]][0]==1));
+        reports[nreports++]=loaded[cmd[3]][app_mode];
+        return;
+    }
+    if (cmd[1]==8) remote_open=false;
     if (cmd[1]==13) { assert(cmd[2]==0x01 && cmd[3]==1 && cmd[7]==192); opens++; }
     if (cmd[1]==16 && cmd[2]&0x7f)
     {
@@ -151,6 +221,21 @@ uint32_t *mock_rom(void)
             if (pos==end) REG_CARD_DATA_RD|=0x80000000u;
             if (broken || noise) { REG_CARD_DATA_RD=0xffffffffu; if (noise) noise--; }
             rom=CARD_DATA_READY;
+        }
+        else if (link_mode && cmd[0]==0xe9 && (cmd[7] || cmd[6]))
+        {
+            assert(dma_cr[3]==0xa6400001 && dma_dest[3]==(uintptr_t)&REG_CARD_DATA_RD);
+            const usb_block_t *p=(const usb_block_t *)dma_src[3];
+            if (cmd[2]==0x82)
+            {
+                // A report is loaded ahead of time and started apart.
+                assert(!cmd[3] && cmd[1]<2);
+                for (int n=app_mode?p->bytes[0]==3?16:2:1;n<512;n++) assert(!p->bytes[n]);
+                memcpy(loaded[cmd[1]],p->bytes,16);
+                remote_loads++;
+            }
+            else { assert(cmd[2]==0x80 && cmd[3]==1 && !cmd[1]); replies++; }
+            rom=0;
         }
         else if (cmd[0]==0xe9 && cmd[7])
         {
@@ -251,7 +336,7 @@ static void speaker_start(bool enumerate)
     // No tag mismatch, misalignment or out-of-window offset may enable USB
     // or be dereferenced (outside .test_audio this host would fault).
     const uint32_t bad[]={
-        0x52000000u|base, 0x54000000u|base, 0xd3000000u|base, USB_SPEAKER|(base+4),
+        0x52000000u|base, 0x56000000u|base, 0xd3000000u|base, USB_SPEAKER|(base+4),
         USB_SPEAKER|(base+16), USB_SPEAKER, USB_SPEAKER|0x20, USB_SPEAKER|0x3fe0,
         USB_SPEAKER|(0x01000000u-(uint32_t)sizeof(usb_input_t)+32), USB_SPEAKER|0x00ffffe0u,
         USB_REQUEST^1, USB_CLOSE, 0, 0xffffffffu
@@ -576,9 +661,283 @@ static void stopped(void)
     assert(status==USB_END && nsubs==before);
 }
 
+// Mode 12: the linked speaker through the same service loop: its own start
+// tag, presses from the FIFO, the mixer word, waking the host, and an end
+// that waits for a key to come up again.
+static void press_release(unsigned keys)
+{
+    unsigned had=nreports;
+    push(app_mode?0x30000282:0x30000182,0,1);
+    assert(nreports==had+1 && reports[had]==0);     // the release follows by itself
+    push(app_mode?0x30000282:0x30000182,0,1);
+    assert(nreports==had+1 && reports[had-1]==keys);
+}
+static void linked(void)
+{
+    link_mode=true;
+    speaker_mode=1;
+    memset(speaker,0x5a,sizeof(speaker));
+    uint32_t base=(uint32_t)((uintptr_t)&speaker[0]-0x02000000u);
+    timer_data[2]=0xff00;
+    pico_usb_init();
+    // Not before a session, and never in the plain one.
+    request_cb(USB_PRESS|USB_KEY_PLAY,NULL);
+    request_cb(USB_WAKE,NULL);
+    pico_usb_step();
+    assert(!ops && !enabled);
+    request_cb(USB_LINKED|(base+4),NULL);
+    pico_usb_step();
+    assert(!ops && !enabled);
+    request_cb(USB_LINKED|base,NULL);
+    request_cb(USB_PRESS|USB_KEY_PLAY,NULL);        // no host yet: forgotten
+    pico_usb_step();
+    assert(enabled && status==USB_WAIT && ops==FIRST && mixers==1);
+    assert((int16_t)mixer==USB_DB_START && !(mixer&(USB_MIXER_READY|USB_MIXER_SET|USB_MIXER_MUTED)));
+    // The volume buttons: found, and moved off the end of their range.
+    assert(knobs==1 && !turned && amplifier==30);
+    push(1,0,1);
+    push(0x40000000,0x00090001,2);
+    assert(status==USB_READY && remote_open && !opens && !nreports);
+    assert(mixer&USB_MIXER_READY && USB_MIXER_LIFE(mixer)==1 && mixers==2);
+    // While the sound of the host rests.
+    request_cb(USB_PRESS|USB_KEY_PLAY,NULL);
+    pico_usb_step();
+    pico_usb_step();
+    assert(nreports==1 && reports[0]==USB_KEY_PLAY && remote_loads==2);
+    press_release(USB_KEY_PLAY);
+    // SET_CUR volume: a request, two bytes from the host, one word to the ARM9.
+    from_host[0]=0x00; from_host[1]=0xf6;           // -10 dB
+    push(0x40020300,0x21010200,2);
+    assert(mixers==2);
+    push(0x30000200,0,1);
+    assert(mixers==3 && (int16_t)mixer==-2560 && mixer&USB_MIXER_SET && USB_MIXER_LEVELS(mixer)==1);
+    push(0x30000080,0,1);
+    push(0x40010300,0x21010100,2);
+    from_host[0]=1;
+    push(0x30000100,0,1);
+    assert(mixers==4 && mixer&USB_MIXER_MUTE && mixer&USB_MIXER_MUTED && USB_MIXER_MUTES(mixer)==1);
+    push(0x30000080,0,1);
+    // Sound: alt 1 opens and arms once. The ring, the interrupt path and the
+    // order "arm, then read" are those of the plain speaker.
+    push(0x40000001,0x010b0001,2);
+    for (int i=0;i<3 && !arms;i++) pico_usb_step();
+    assert(opens==1 && arms==1 && armed[1]==0);
+    stream(300);
+    // A volume button in the stream: a word to the ARM9, and the amplifier
+    // is back at its level. The power chip is asked 30 times a second.
+    quiet_frames(4);
+    looks=0;
+    quiet_frames(60);
+    assert(looks>=28 && looks<=31 && knobs==1);
+    amplifier=31;
+    quiet_frames(4);
+    assert(knobs==2 && turned==USB_KNOB_LOUDER && amplifier==30);
+    quiet_frames(4);
+    amplifier=25;
+    quiet_frames(4);
+    assert(knobs==3 && turned==USB_KNOB_SOFTER && amplifier==30);
+    quiet_frames(20);
+    assert(knobs==3 && messages && REG_AUXIE==IRQ_I2C);
+    // Presses in the stream: neither the sound nor its slots move.
+    for (int i=0;i<20;i++)
+    {
+        unsigned had=nreports,r=reads;
+        request_cb(USB_PRESS|USB_KEY_NEXT,NULL);
+        stream(3);
+        assert(nreports==had+1 && reports[had]==USB_KEY_NEXT && reads==r+3);
+        press_release(USB_KEY_NEXT);
+        stream(3);
+        if (nreports>40) nreports=0;
+    }
+    // Nine at once: eight wait, one is dropped, none is lost silently later.
+    nreports=0;
+    for (int i=0;i<9;i++) request_cb(USB_PRESS|(i&1?USB_KEY_SOFTER:USB_KEY_LOUDER),NULL);
+    pico_usb_step();
+    for (int i=0;i<40;i++) push(0x30000182,0,1);
+    assert(nreports==16);
+    for (int i=0;i<16;i++) assert(reports[i]==(i&1?0:i&2?USB_KEY_SOFTER:USB_KEY_LOUDER));
+    // Alt 0 sends nothing at all: the endpoint keeps its waiting transfer.
+    unsigned before=nsubs,a=arms;
+    push(0x40000001,0x010b0000,2);
+    push(0x30000080,0,1);
+    assert(status==USB_READY && nsubs==before && remote_open);
+    push(0x40000001,0x010b0001,2);
+    push(0x30000080,0,1);
+    assert(nsubs==before && arms==a && opens==1);
+    stream(100);
+    // The host sleeps and may be woken: only then is the command sent.
+    push(0x40000000,0x00010001,2);                  // CLEAR_FEATURE(remote wakeup)
+    push(0x30000080,0,1);
+    push(3,0,1);
+    assert(status==USB_SLEEP && !(mixer&(USB_MIXER_READY|USB_MIXER_ROUSE)));
+    before=nsubs;
+    request_cb(USB_WAKE,NULL);
+    request_cb(USB_PRESS|USB_KEY_PLAY,NULL);
+    nreports=0;
+    pico_usb_step();
+    assert(nsubs==before && !nreports);
+    push(4,0,1);
+    push(0x40000000,0x00030001,2);                  // SET_FEATURE
+    push(0x30000080,0,1);
+    push(3,0,1);
+    assert(mixer&USB_MIXER_ROUSE);
+    before=nsubs;
+    request_cb(USB_WAKE,NULL);
+    pico_usb_step();
+    assert(nsubs==before+1 && last(1)==3);
+    push(0x20000123,0,1);                           // an old frame number
+    assert(last(1)==6 && status==USB_SLEEP);
+    push(0x20000124,0,1);
+    pico_usb_step();
+    assert(last(1)==7 && status!=USB_SLEEP && mixer&USB_MIXER_READY && !(mixer&USB_MIXER_ROUSE) && !nreports);
+    // The end waits for the release, and then leaves as always.
+    request_cb(USB_PRESS|USB_KEY_PLAY,NULL);
+    pico_usb_step();
+    pico_usb_step();
+    assert(nreports==1);
+    request_cb(USB_CLOSE,NULL);
+    before=nsubs;
+    pos=end=0;
+    pico_usb_step();
+    pico_usb_step();
+    assert(enabled && status!=USB_END && nsubs==before);
+    events[0]=0x30000182; pos=0; end=1;
+    line_cb();
+    pico_usb_step();
+    assert(enabled && nreports==2 && !reports[1]);
+    events[0]=0x30000182; pos=0; end=1;
+    line_cb();
+    pico_usb_step();
+    assert(!enabled && status==USB_END && last(4)==5 && last(3)==8 && last(2)==18 && last(1)==14);
+    // A host that no longer reads holds it up for a fifth of a second.
+    request_cb(USB_LINKED|base,NULL);
+    for (unsigned n=0;!enabled && n<1000;n++) pico_usb_step();
+    push(1,0,1);
+    push(0x40000000,0x00090001,2);
+    assert(mixer&USB_MIXER_READY && (int16_t)mixer==USB_DB_START && !(mixer&USB_MIXER_SET));
+    request_cb(USB_PRESS|USB_KEY_PLAY,NULL);
+    pico_usb_step();
+    pico_usb_step();
+    request_cb(USB_CLOSE,NULL);
+    unsigned frames=0;
+    pos=end=0;
+    while (enabled && frames<100) { pico_usb_step(); pico_usb_vblank(); frames++; }
+    assert(frames>=12 && frames<=14 && status==USB_END && decoy_intact());
+}
+
+// Mode 13: messages of the PC application in both directions, over the two
+// rings behind the sound.
+static void mail_from_host(unsigned n)
+{
+    for (unsigned i=0;i<64;i++) from_host[i]=(uint8_t)(i?n*7+i:2);
+}
+static void talking(void)
+{
+    link_mode=app_mode=true;
+    speaker_mode=1;
+    memset(speaker,0,sizeof(speaker));
+    assert(sizeof(usb_talk_t)<sizeof(speaker) && !(offsetof(usb_talk_t,mail)&31));
+    volatile usb_mail_t *mail=&((volatile usb_talk_t *)speaker)->mail;
+    memset((uint8_t *)&speaker[0]+sizeof(usb_talk_t),0x5a,64);
+    uint32_t base=(uint32_t)((uintptr_t)&speaker[0]-0x02000000u);
+    timer_data[2]=0xff00;
+    pico_usb_init();
+    request_cb(USB_TALKING|(base+8),NULL);
+    request_cb(USB_TALKING|(0x01000000u-(uint32_t)sizeof(usb_talk_t)+32),NULL);
+    pico_usb_step();
+    assert(!ops && !enabled);
+    request_cb(USB_TALKING|base,NULL);
+    pico_usb_step();
+    assert(enabled && status==USB_WAIT && ops==FIRST);
+    // Nobody there: what the ARM9 says is not kept.
+    mail->out_put=2;
+    pico_usb_step();
+    assert(mail->out_got==2);
+    push(1,0,1);
+    push(0x40000000,0x00090001,2);
+    assert(status==USB_READY && remote_open && !nletters && !nreports);
+    push(0x40000001,0x010b0001,2);
+    for (int i=0;i<3 && !arms;i++) pico_usb_step();
+    stream(100);
+    // Reports of the application: whole, in order, and one that finds no
+    // room is counted. The sound goes on in the interrupt meanwhile.
+    for (unsigned n=0;n<MAIL_WAITING+3;n++)
+    {
+        push(0x40400002,0x21090202,2);
+        mail_from_host(n);
+        push(0x30004000,0,1);
+        assert(mail->in_put==(n<MAIL_WAITING?n+1:MAIL_WAITING) && mail->lost==(n<MAIL_WAITING?0:n+1-MAIL_WAITING));
+        push(0x30000080,0,1);
+        stream(2);
+    }
+    for (unsigned n=0;n<MAIL_WAITING;n++)
+        for (unsigned i=0;i<MAIL_IN;i++) assert(mail->in[n][i]==(uint8_t)(n*7+i+1));
+    // Room again.
+    mail->in_got=5;
+    push(0x40400002,0x21090202,2);
+    mail_from_host(99);
+    push(0x30004000,0,1);
+    push(0x30000080,0,1);
+    assert(mail->in_put==MAIL_WAITING+1 && mail->in[0][0]==(uint8_t)(99*7+1));
+    // A request comes while the main loop reads the card: the interrupt
+    // takes it, and goes on with the sound before and behind it.
+    unsigned r=reads,a=arms,put=mail->in_put;
+    events[0]=0x40400002; events[1]=0x21090202; pos=0; end=2; line_cb();
+    for (unsigned n=0;n<5;n++) { events[0]=0x3000c001; pos=0; end=1; line_cb(); assert(reads==r+n+1 && arms==a+n+1); }
+    pico_usb_step();
+    pico_usb_step();
+    mail_from_host(100);
+    push(0x30004000,0,1);
+    push(0x30000080,0,1);
+    assert(mail->in_put==put+1 && mail->in[put%MAIL_WAITING][0]==(uint8_t)(100*7+1));
+    stream(10);
+    // The other way: one message at a time, behind a key that is under way.
+    for (unsigned n=0;n<3;n++)
+        for (unsigned i=0;i<MAIL_OUT;i++) mail->out[(2+n)%MAIL_ANSWERS][i]=(uint8_t)(n*31+i);
+    request_cb(USB_PRESS|USB_KEY_NEXT,NULL);
+    mail->out_put=5;
+    pico_usb_step();
+    pico_usb_step();
+    assert(nreports==1 && reports[0]==USB_KEY_NEXT && !nletters);
+    press_release(USB_KEY_NEXT);
+    for (int i=0;i<4;i++) pico_usb_step();
+    for (unsigned n=0;n<3;n++)
+    {
+        assert(nletters==n+1);
+        for (unsigned i=0;i<MAIL_OUT;i++) assert(letters[n][1+i]==(uint8_t)(n*31+i));
+        push(0x30001082,0,1);
+        for (int i=0;i<4;i++) pico_usb_step();
+    }
+    assert(nletters==3 && mail->out_got==5 && nreports==2);
+    stream(50);
+    for (unsigned i=0;i<64;i++) assert(((uint8_t *)&speaker[0])[sizeof(usb_talk_t)+i]==0x5a);
+    // The end does not wait for a message nobody reads.
+    mail->out_put=6;
+    pico_usb_step();
+    pico_usb_step();
+    assert(nletters==4);
+    request_cb(USB_CLOSE,NULL);
+    pos=end=0;
+    pico_usb_step();
+    pico_usb_step();
+    assert(!enabled && status==USB_END && last(4)==5 && last(1)==14);
+    // Afterwards the rings belong to the ARM9 alone.
+    put=mail->in_put;
+    request_cb(USB_LINKED|base,NULL);
+    app_mode=false;
+    for (unsigned n=0;!enabled && n<1000;n++) pico_usb_step();
+    mail->out_put=7;
+    push(1,0,1);
+    push(0x40000000,0x00090001,2);
+    push(0x40400002,0x21090202,2);
+    assert(mail->in_put==put && mail->out_got==6);
+}
+
 int main(int argc,char **argv)
 {
     int mode=argc>1 ? atoi(argv[1]):0;
+    if (mode==13) { talking(); puts("USB messages PASS: tag, rings in order, full ring counted, requests taken by the interrupt under sound, one report at a time, end"); return 0; }
+    if (mode==12) { linked(); puts("USB linked PASS: tag, presses, release before the end, volume words, alt 0 without a command, wake-up"); return 0; }
     if (mode==11) { stopped(); puts("USB cartridge PASS: noise tolerated, silence found by heartbeat, slot kept closed, fourth start refused"); return 0; }
     if (mode==10) { recover(); puts("USB recovery PASS: late hotplug, IRQ address commit, 3 re-attach cycles, fault cause, probe, retry gap, removal"); return 0; }
     if (mode==6) { speaker_normal(); puts("USB speaker PASS: rejected requests, 5096 OUT packets, 64-slot wrap, close"); return 0; }

@@ -8,6 +8,8 @@
 #include <unistd.h>
 
 #ifdef __arm__
+// The designed filter banks are allocated.
+__asm__(".bss\n.balign 8\n.global __heap_start,__heap_end\n__heap_start: .space 1048576\n__heap_end:\n.text");
 __attribute__((naked,noreturn)) void _start(void)
 {
     __asm__ volatile("bl main\nmov r7,#248\nsvc 0\n");

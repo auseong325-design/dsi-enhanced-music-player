@@ -2,6 +2,7 @@
 
 static const char *const ko[T_COUNT] = {
     [T_FAVORITES] = "즐겨찾기",
+    [T_DRAWER] = "서랍",
     [T_SETTINGS] = "설정",
     [T_EMPTY] = "음악 파일이 없습니다",
     [T_NO_CARD] = "카드를 읽을 수 없습니다 (DLDI)",
@@ -47,10 +48,12 @@ static const char *const ko[T_COUNT] = {
     [T_INFO_MEMORY] = "메모리",
     [T_INFO_VERSION] = "버전",
     [T_BUFFERING_SLOW] = "카드 읽기가 느립니다",
+    [T_SEEKING] = "위치를 찾는 중 · 버튼을 누르면 멈춤",
 };
 
 static const char *const en[T_COUNT] = {
     [T_FAVORITES] = "Favorites",
+    [T_DRAWER] = "Drawer",
     [T_SETTINGS] = "Settings",
     [T_EMPTY] = "No music files",
     [T_NO_CARD] = "Cannot read the card (DLDI)",
@@ -96,6 +99,7 @@ static const char *const en[T_COUNT] = {
     [T_INFO_MEMORY] = "Memory",
     [T_INFO_VERSION] = "Version",
     [T_BUFFERING_SLOW] = "The card is reading slowly",
+    [T_SEEKING] = "Finding the position. A button stops it",
 };
 
 static int lang_en;

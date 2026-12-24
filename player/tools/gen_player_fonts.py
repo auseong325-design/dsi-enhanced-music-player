@@ -56,7 +56,7 @@ def repertoire():
         for span in line.partition("#")[0].split():
             start, _, end = span.partition("-")
             codes.extend(range(int(start, 16), int(end or start, 16) + 1))
-    if len(codes) != 20454 or len(set(codes)) != len(codes) or not set(range(0xac00, 0xd7a4)) <= set(codes):
+    if len(codes) != 20861 or len(set(codes)) != len(codes) or not set(range(0xac00, 0xd7a4)) <= set(codes):
         raise ValueError("Invalid UF12 repertoire")
     return sorted(codes)
 

@@ -62,12 +62,13 @@ static bool valid(const settings_t *s)
 // bytes) is the card root or a folder below it with its trailing '/',
 // 'name' ('nn' bytes) is one entry of that folder, or for favourites a path
 // below the root. Both are whole UTF-8 text, hold no "." or ".." component
-// and nothing a FAT name cannot, and are one path of at most
+// and nothing a FAT name cannot (but the number of a song in its file after
+// the name), and are one path of at most
 // RESUME_PATH_MAX bytes together.
 static bool resume_ok(const char *dir, size_t dn, const char *name, size_t nn, bool favorites)
 {
     if (!nn || dn < ROOT_LEN || dn + nn > RESUME_PATH_MAX || memcmp(dir, LIB_ROOT, ROOT_LEN) ||
-        dir[dn - 1] != '/' || !utf8_ok(dir, dn) || !utf8_ok(name, nn) || !path_ok(name, nn))
+        dir[dn - 1] != '/' || !utf8_ok(dir, dn) || !utf8_ok(name, nn) || !path_ok(name, song_split(name, nn, NULL)))
         return false;
     if (favorites)
         return dn == ROOT_LEN;

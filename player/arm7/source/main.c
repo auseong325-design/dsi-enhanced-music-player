@@ -7,6 +7,9 @@
 
 #include <nds.h>
 
+#include "camera.h"
+#include "mic.h"
+#include "pen.h"
 #include "spu_ipc.h"
 #include "watch.h"
 #ifdef MUSIC_WIFI
@@ -48,8 +51,11 @@ static bool arm9_runs(void)
         SCHANNEL_VOL(SPU_CH_RIGHT) = volume;
     }
     if (event == WATCH_STOPPED)
+    {
+        mic_halt();
         writePowerManagement(PM_CONTROL_REG, readPowerManagement(PM_CONTROL_REG) |
                              PM_BACKLIGHT_BOTTOM | PM_BACKLIGHT_TOP);
+    }
     if (exit_loop && !leaving && watch_leave(&watch)) systemReboot();
     return !watch.stopped;
 }
@@ -58,7 +64,9 @@ static void vblank_handler(void)
 {
     if (arm9_runs())
     {
-        inputGetAndSend();
+        pen_input();
+        mic_frame();
+        camera_frame();
 #ifdef MUSIC_WIFI
         Wifi_Update();
 #endif
@@ -120,6 +128,11 @@ static void cue_handler(int bytes, void *userdata)
     if (!cue.volume)
     {
         SCHANNEL_CR(SPU_CH_CUE) = 0;
+        return;
+    }
+    if (!cue.source)
+    {
+        SCHANNEL_VOL(SPU_CH_CUE) = cue.volume;
         return;
     }
     // Keep the current decay intact during fast key repeat. Never queue
@@ -195,6 +208,9 @@ int main(int argc, char *argv[])
 #endif
     fifoSetDatamsgHandler(SPU_FIFO_CHANNEL, spu_fifo_handler, NULL);
     fifoSetDatamsgHandler(CUE_FIFO_CHANNEL, cue_handler, NULL);
+    pen_init();
+    mic_init();
+    camera_init();
 
 #ifdef MUSIC_USB
     pico_usb_init();
@@ -207,6 +223,7 @@ int main(int argc, char *argv[])
 
     while (!exit_loop)
     {
+        camera_step();
         // ARM9 owns the exit chord, including manual and lid locks. Exiting
         // here on a raw four-key chord could cut audio during a locked ride.
 #ifdef MUSIC_USB
@@ -220,6 +237,8 @@ int main(int argc, char *argv[])
     pico_usb_exit();
 #endif
     leaving = true;
+    mic_halt();
+    camera_halt();
     SCHANNEL_CR(SPU_CH_CUE) = 0;
     spu_stop();
     return 0;

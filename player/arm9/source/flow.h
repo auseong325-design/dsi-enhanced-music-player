@@ -22,17 +22,22 @@ void flow_init(void);
 // (0..31) and the opacity of the gloss on the covers (0 = none, 1..31).
 void flow_set_style(const uint16_t *note, const uint16_t *folder, uint16_t frame, int side_shade,
                     int gloss);
+// The toys used the 3D circuit and its picture memory: everything of the
+// covers again, in the style set last.
+void flow_restore(void);
 // Shows or hides the 3D layer.
 void flow_show(bool on);
 // Per frame while shown: moves toward the cursor and draws when anything
 // changed. Returns true while moving.
 bool flow_frame(const browser_t *br);
+// The pictures may have changed: all covers again.
+void flow_forget(void);
 // Stylus drag: pos in 1/256 entries; FLOW_NO_DRAG ends the drag.
 void flow_drag(int pos256);
 int flow_pos(void);
 // Entry under a touch, or -1.
 int flow_hit(const browser_t *br, int px, int py);
-// One idle task at a time. In economy mode only load the selected entry.
+// One idle task at a time, in the pieces of media_enough(). In economy mode only load the selected entry.
 void flow_work(const browser_t *br, bool neighbors);
 bool flow_moving(void);
 

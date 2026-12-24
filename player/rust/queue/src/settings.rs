@@ -66,6 +66,9 @@ struct Fields {
     lid_lock: u8,
     binding: [u8; 12],
     top_cycle: u8,
+    usb: u8,
+    usb_sound: u8,
+    start_sound: u8,
 }
 
 fn text(dst: &mut [u8], v: &str) {
@@ -98,6 +101,11 @@ impl Fields {
                 "list_big" => self.big = num(0, 1, 0),
                 "top_view" => self.view = num(0, 3, 0),
                 "top_cycle" => self.top_cycle = num(1, 15, 15) as u8,
+                "usb" => self.usb = num(0, 15, 0) as u8,
+                "usb_sound" => {
+                    let both = num(0, 79, 0);
+                    self.usb_sound = if both & 15 <= presets { both as u8 } else { 0 };
+                }
                 "repeat" => self.repeat = num(0, 2, 0),
                 "shuffle" => self.shuffle = num(0, 1, 0),
                 "theme" => self.theme = num(0, 1, 0),
@@ -124,11 +132,12 @@ impl Fields {
                 "still" => self.still = num(0, 1, 0) as u8,
                 "saver" => self.saver = num(0, 6, 0) as u8,
                 "lid_lock" => self.lid_lock = num(0, 1, 0) as u8,
+                "start_sound" => self.start_sound = num(0, 1, 1) as u8,
                 "buttons" => {
                     // A partial or unknown map must not strand the controls.
                     self.binding.fill(0);
                     if v.len() == self.binding.len()
-                        && v.bytes().all(|c| (b'A'..=b'Q').contains(&c))
+                        && v.bytes().all(|c| (b'A'..=b'T').contains(&c))
                     {
                         for (key, value) in self.binding.iter_mut().zip(v.bytes()) {
                             *key = value - b'A';
@@ -203,11 +212,43 @@ mod tests {
         }
     }
     #[test]
+    fn usb_page_memory() {
+        let mut f: Fields = unsafe { core::mem::zeroed() };
+        assert!(f.parse(b"volume=-5\n", 12));
+        assert_eq!(f.usb, 0);
+        for bits in 0..=15 {
+            assert!(f.parse(format!("usb={bits}\n").as_bytes(), 12));
+            assert_eq!(f.usb, bits);
+        }
+        for bad in ["", "16", "-1", "1.5", "abc", "255"] {
+            f.usb = 3;
+            assert!(f.parse(format!("usb={bad}\n").as_bytes(), 12));
+            assert_eq!(f.usb, 0);
+        }
+        // The equalizer in the low half, one of five sound modes above it.
+        assert_eq!(f.usb_sound, 0);
+        for good in [1, 12, 16, 64 + 12] {
+            assert!(f.parse(format!("usb_sound={good}\n").as_bytes(), 12));
+            assert_eq!(f.usb_sound, good);
+        }
+        for bad in ["", "13", "80", "-1", "31", "256"] {
+            f.usb_sound = 3;
+            assert!(f.parse(format!("usb_sound={bad}\n").as_bytes(), 12));
+            assert_eq!(f.usb_sound, 0);
+        }
+    }
+    #[test]
     fn ui_settings_and_key_map() {
         let mut f: Fields = unsafe { core::mem::zeroed() };
         f.effects = 1;
+        f.start_sound = 1;
         assert!(f.parse(b"volume=-5\n", 12));
-        assert_eq!((f.effects, f.binding), (1, [0; 12]));
+        assert_eq!((f.effects, f.start_sound, f.binding), (1, 1, [0; 12]));
+        for (line, want) in [("0", 0), ("1", 1), ("2", 1), ("", 1), ("-1", 1)] {
+            f.start_sound = 0;
+            assert!(f.parse(format!("start_sound={line}\n").as_bytes(), 12));
+            assert_eq!(f.start_sound, want, "start_sound={line}");
+        }
         assert!(f.parse(
             b"english=1\neffects=3\nstill=1\nsaver=2\nlid_lock=1\nbuttons=ABCDEFGHIJKQ\n",
             12
@@ -224,7 +265,7 @@ mod tests {
         assert_eq!(f.tone, 0);
         for data in [
             "buttons=ABC",
-            "buttons=ABCDEFGHIJKR",
+            "buttons=ABCDEFGHIJKU",
             "buttons=ABCDEFGHIJKLM",
         ] {
             f.binding.fill(8);

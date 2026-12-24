@@ -21,6 +21,7 @@ internal sealed partial class StudioForm
     private void DevicePage(bool usb)
     {
         usbPage = usb;
+        songPage = syncTab = false;
         Go(Sheet.Devices);
     }
 
@@ -52,6 +53,7 @@ internal sealed partial class StudioForm
     {
         usbWatch = clock.ElapsedMilliseconds + 10000;
         nextDevicePoll = Math.Min(nextDevicePoll, clock.ElapsedMilliseconds + 500);
+        SyncLook();
     }
 
     private async void RefreshUsb()
@@ -183,7 +185,7 @@ internal sealed partial class StudioForm
         using var dialog = new FolderBrowserDialog
         {
             Description = T("플레이어를 설치한 SD 카드의 최상위 드라이브를 선택하세요.",
-                          "Select the root drive of an SD card with DSi Music installed."),
+                          "Select the root drive of an SD card with DSi Fliptune installed."),
             UseDescriptionForTitle = true,
             ShowNewFolderButton = false,
             RootFolder = Environment.SpecialFolder.MyComputer
@@ -197,12 +199,19 @@ internal sealed partial class StudioForm
     {
         var b = Body;
         float x = b.Left + 15, y = b.Top + 14, w = b.Width - 30;
-        c.Key("device.wifi", T("Wi-Fi 연결", "Wi-Fi link"), R(x, y, 132, 34),
-            () => DevicePage(false), !usbPage);
-        c.Key("device.usb", T("USB 오디오", "USB audio"), R(x + 137, y, 133, 34),
-            () => DevicePage(true), usbPage);
+        var tabs = new List<(string Key, string Label, Action Open, bool On)> {
+            ("wifi", T("Wi-Fi 연결", "Wi-Fi link"), () => DevicePage(false), !usbPage && !songPage && !syncTab),
+            ("usb", T("USB 오디오", "USB audio"), () => DevicePage(true), usbPage),
+            ("sync", T("맞추기", "Sync"), OpenSync, SyncPage) };
+        if (SongSupported) tabs.Insert(2, ("song", T("지금 듣는 곡", "Now playing"), SongPage, songPage));
+        float tab = Math.Min(133, (w - 106) / tabs.Count - 5);
+        for (int i = 0; i < tabs.Count; i++)
+            c.Key("device." + tabs[i].Key, tabs[i].Label, R(x + i * (tab + 5), y, tab, 34), tabs[i].Open, tabs[i].On);
+        if (songPage) { DrawSong(c, x, y + 52, w, DeviceUnit); return; }
         c.Key("refresh", T("새로고침", "Refresh"), R(x + w - 100, y, 100, 34),
-            () => { if (usbPage) RefreshUsb(); else RefreshInterfaces(); }, false, usbPage ? !USB : !remote.Listening);
+            () => { if (SyncPage) SyncAgain(); else if (usbPage) RefreshUsb(); else RefreshInterfaces(); },
+            false, SyncPage ? syncWork == null : usbPage ? !USB : !remote.Listening);
+        if (SyncPage) { DrawSync(c, x, y + 52, w, DeviceUnit); return; }
         float h = Math.Clamp((b.Height - 80) / 373, .79f, 1.38f);
         RectangleF Region(float offset, float high) => R(x, y + (52 + offset * h), w, high * h);
         string state = usbPage ? UsbStatus() : remote.Connected ? T("DSi 연결됨", "DSi connected") :
@@ -222,13 +231,13 @@ internal sealed partial class StudioForm
         else DrawWifi(c, x, y + 52, w, h);
     }
 
-    private void DrawConnectionStrip(Canvas c, RectangleF r, string state, string detail, string address)
+    private void DrawConnectionStrip(Canvas c, RectangleF r, string state, string detail, string address, string? caption = null, bool on = false)
     {
         // An illustrated connection path, with an inset address field like a
         // mid-2000s control panel. The RPI boot volume is never an audio endpoint.
         var s = skin;
         bool boot = usbPage && BootOnly;
-        bool connected = usbPage ? USB || inputs.Count>0 || SpeakerPresent : remote.Connected;
+        bool connected = caption != null ? on : usbPage ? USB || inputs.Count>0 || SpeakerPresent : remote.Connected;
         Color signal = connected ? Skin.Hex(s.Dark ? "73e9a4" : "197648") :
             boot ? Skin.Hex(s.Dark ? "ffb26a" : "a44709") : s.Accent;
         c.Grad(r, Mix(s.Panel,s.Background,.6), Mix(s.Panel,s.Background,.13));
@@ -236,14 +245,14 @@ internal sealed partial class StudioForm
         c.Line(r.X, r.Bottom, r.Right, r.Bottom, s.Edge);
         float y = r.Y + r.Height/2, x = r.X + 9;
         c.Icon(6,x,y-13,26);
-        c.Icon(usbPage?8:7,x+44,y-12,24);
+        c.Icon(usbPage || caption!=null && !(songPage && songLink is { OnAir: true } or { State: SongLinkState.Old or SongLinkState.Full })?8:7,x+44,y-12,24);
         for(int i=0;i<3;i++) c.Fill(R(x+29+5*i,y-1,3,3),boot ? signal : Mix(s.Panel,signal,.44+.24*i));
         float field = Math.Clamp(r.Width*.26f, 135, 176);
         c.Text(state, R(x+74, y-22, r.Width-field-98, 24), boot?signal:s.Ink, 15, true);
         c.Text(detail, R(x+74, y+1, r.Width-field-98, 21), s.Subtle, 12);
         var stripe = R(r.Right-field-8,y-17,field,34);
         c.Line(stripe.Left,y-16,stripe.Left,y+16,s.Edge);
-        c.Right(boot ? "BOOTSEL" : usbPage ? "USB AUDIO" : T("PC 주소","PC ADDRESS"),
+        c.Right(caption ?? (boot ? "BOOTSEL" : usbPage ? "USB AUDIO" : T("PC 주소","PC ADDRESS")),
                 R(stripe.X+5,y-19,field-10,16),s.Subtle,10.5f,true,prefs.English?"Tahoma":"Malgun Gothic");
         c.Right(address,R(stripe.X+5,y-4,field-10,22),s.Ink,14,true,"Consolas");
     }

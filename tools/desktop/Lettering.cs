@@ -91,6 +91,13 @@ internal sealed partial class Typefaces
     }
 
     internal ThemeBank? Bank { get; set; }
+    private readonly Dictionary<string,bool> installed=new();
+    internal bool Installed(string family)
+    {
+        if(installed.TryGetValue(family,out bool known)) return known;
+        using var font=new Font(family,12,GraphicsUnit.Pixel);
+        return installed[family]=font.FontFamily.GetName(1033)==family;
+    }
     private Bitmap? measureSurface;
     private Graphics? metrics;
 

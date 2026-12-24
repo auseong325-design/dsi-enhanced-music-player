@@ -1,0 +1,60 @@
+// Made by tools/toys/make.py musicbox. Do not edit.
+#ifndef TOY_GEN_MUSICBOX_H
+#define TOY_GEN_MUSICBOX_H
+#include "../gx.h"
+#define MUSICBOX_MAKE 0x2989FE31u
+enum { MUSICBOX_BOX, MUSICBOX_LID, MUSICBOX_NAME, MUSICBOX_CYLINDER, MUSICBOX_CRANK, MUSICBOX_KNOB, MUSICBOX_FAN, MUSICBOX_KEY, MUSICBOX_SHADOW, MUSICBOX_PARTS };
+static const part_t musicbox_part[MUSICBOX_PARTS] = {
+    {0, 314, 1232},    // BOX
+    {16480, 35, 140},    // LID
+    {18528, 1, 4},    // NAME
+    {18624, 159, 606},    // CYLINDER
+    {25920, 232, 892},    // CRANK
+    {38624, 6, 18},    // KNOB
+    {38880, 7, 28},    // FAN
+    {39232, 103, 412},    // KEY
+    {44416, 1, 4},    // SHADOW
+};
+#define MUSICBOX_W 9.6000f
+#define MUSICBOX_H 3.0000f
+#define MUSICBOX_D 5.2000f
+#define MUSICBOX_AY 0.4200f
+#define MUSICBOX_AZ -1.2200f
+#define MUSICBOX_R 0.9200f
+#define MUSICBOX_CY 0.8600f
+#define MUSICBOX_TIP -0.4400f
+#define MUSICBOX_X0 -3.0000f
+#define MUSICBOX_PITCH 0.3000f
+#define MUSICBOX_CX 2.8600f
+#define MUSICBOX_CRY 1.2200f
+#define MUSICBOX_ARM 1.4200f
+#define MUSICBOX_CZ 3.1000f
+#define MUSICBOX_SLIT0 1.0200f
+#define MUSICBOX_SLIT1 0.5000f
+#define MUSICBOX_ZB 1.7200f
+#define MUSICBOX_KEYX -3.7200f
+#define MUSICBOX_KEYY 0.3200f
+#define MUSICBOX_FANX -3.6800f
+#define MUSICBOX_FANY 0.5200f
+#define MUSICBOX_FANZ 0.6200f
+#define MUSICBOX_TUNES 8
+#define MUSICBOX_WORDS_TEX 0x3CD04400u
+#define MUSICBOX_WORDS_TPAL 0u
+#define MUSICBOX_NAMES_TEX 0x1A201C00u
+#define MUSICBOX_NAMES_TPAL 66u
+#define MUSICBOX_TITLE_AT 0u
+#define MUSICBOX_WORDS_AT 8192u
+static const uint16_t musicbox_tune[9] = {
+    0,
+    402,
+    918,
+    1421,
+    1935,
+    2339,
+    2873,
+    3403,
+    3851,
+};
+enum { MUSICBOX_TUNE_AT = 0, MUSICBOX_TUNE_SIZE = 3851 };
+enum { S_RING, S_PLUCK, S_BUZZ, S_CLACK, S_GEAR, S_WIND, S_WHIRR, S_SHUT, S_KNOCK, S_GROUPS };
+#endif

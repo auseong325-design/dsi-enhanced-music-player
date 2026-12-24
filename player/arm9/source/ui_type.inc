@@ -114,14 +114,9 @@ static void type_shape(int x, int y, int w, int h, uint16_t c)
     }
 }
 
-static void type_key(int id, const library_view_t *v)
+static uint16_t type_cap(int id, int x, int y, int w, int h, bool mark, bool focus, bool control, bool soft)
 {
-    const keycap_box_t box=keycap_box(id);
-    const int x=box.x+1,y=box.y+1,w=box.w-2,h=box.h-2;
-    bool focus=id==v->key, active=id==CAP_SHIFT && v->shifted;
-    bool control=id==CAP_SHIFT || id>=CAP_DEL;
-    bool mark=focus || active || id==CAP_OK;
-    uint16_t cap=mark ? T->accent : control ? T->button : id<10 ? blend(T->panel,T->button,152) : T->panel;
+    uint16_t cap=mark ? T->accent : control ? T->button : soft ? blend(T->panel,T->button,152) : T->panel;
     uint16_t line=blend(T->line,T->text,88), rim=focus ? T->text : mark ? T->accent : line;
     uint16_t light=blend(cap,RGB(255,255,255),79), shade=blend(cap,RGB(0,0,0),66);
     uint16_t label=mark ? type_ink(cap) : T->text;
@@ -217,6 +212,18 @@ static void type_key(int id, const library_view_t *v)
         rect(BOT,x+6,y+h-2,w-12,1,mark ? shade : blend(cap,T->accent,100));
         break;
     }
+    return cap;
+}
+
+static void type_key(int id, const library_view_t *v)
+{
+    const keycap_box_t box=keycap_box(id);
+    const int x=box.x+1,y=box.y+1,w=box.w-2,h=box.h-2;
+    bool focus=id==v->key, active=id==CAP_SHIFT && v->shifted;
+    bool control=id==CAP_SHIFT || id>=CAP_DEL;
+    bool mark=focus || active || id==CAP_OK;
+    uint16_t cap=type_cap(id,x,y,w,h,mark,focus,control,id<10);
+    uint16_t label=mark ? type_ink(cap) : T->text;
     int cx=x+w/2,cy=y+h/2-(motif==REELS || motif==PIXEL || motif==SIGNAL_BARS);
     if (focus)
     {
@@ -249,7 +256,7 @@ static void type_key(int id, const library_view_t *v)
         if (id==CAP_LANGUAGE) glyph=v->keyboard==KBD_KO ? "ABC" : TX("한글","KO");
         if (id==CAP_SYMBOL) glyph=v->keyboard==KBD_SYMBOL ? TX("복귀","abc") : "#+=";
         if (id==CAP_SPACE) glyph=TX("띄어쓰기","Space");
-        if (id==CAP_OK) glyph=v->naming ? TX("저장","Save") : TX("검색","Find");
+        if (id==CAP_OK) glyph=v->enter ? v->enter : v->naming ? TX("저장","Save") : TX("검색","Find");
         bool big=!control && id>=10;
         text_center(BOT,big ? FONT_16 : FONT_12,x+1,cy-(big ? 8 : 6),w-2,glyph,label);
     }

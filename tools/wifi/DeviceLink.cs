@@ -22,7 +22,8 @@ internal sealed class DeviceLink : IDeviceLink
     private sealed record Target(uint Ms, string Track, string Artist);
     private sealed record Job(Op Op, string Path, string File = "", long Size = 0,
                               Transport Control = default, Batch? Batch = null,
-                              int Value = 0, Absolute? Kind = null, Target? Seek = null);
+                              int Value = 0, Absolute? Kind = null, Target? Seek = null,
+                              Func<Wire,Func<bool>,Action<long,long,long>,Task>? Work = null, Action? Drop = null);
     private CancellationTokenSource? source;
     private Task? service;
     private long generation, cancelled;
@@ -55,6 +56,8 @@ internal sealed class DeviceLink : IDeviceLink
 
     public event Action<LinkView>? Changed;
     public LinkView View { get { lock (gate) return view; } }
+    private volatile ILinkGuest? guest;
+    public ILinkGuest? Guest { get => guest; set => guest = value; }
     public IReadOnlyList<Adapter> Adapters() => PrivateLan.List();
 
     // All publications are serialized. The form posts to the UI thread with BeginInvoke.
@@ -197,13 +200,22 @@ internal sealed class DeviceLink : IDeviceLink
                 {
                     if (generation == id) Reset(true,result);
                 }
+                guest?.Left();
             }
         }
     }
 
+    // Whoever waits for work that will not be done has to know.
+    private void Clear()
+    {
+        var dropped = queue.Where(j => j.Drop != null).ToArray();
+        queue.Clear();
+        foreach (var job in dropped) job.Drop!();
+    }
+
     private void Reset(bool listening, string msg)
     {
-        queue.Clear();
+        Clear();
         seekTo = null;
         volumeTo = null;
         cancelled++;
@@ -366,7 +378,7 @@ internal sealed class DeviceLink : IDeviceLink
             string file = Path.GetFullPath(f);
             if (!File.Exists(file)) throw new IOException("PC 파일을 열 수 없습니다.");
             string root = target=="auto" ? TransferPaths.Destination(file,photos) : target;
-            return new Job(Op.Put,TransferPaths.Join(root,Path.GetFileName(file)),file);
+            return new Job(Op.Put,TransferPaths.Place(root,file),file);
         }));
     }
 
@@ -376,7 +388,7 @@ internal sealed class DeviceLink : IDeviceLink
         {
             if (play && entries.Length!=1) throw new IOException("재생할 곡 하나를 선택해 주세요.");
             Add(entries.Select(e => {
-                if (e.Directory || !view.Entries.Contains(e) || !TransferPaths.Audio(e.Name))
+                if (e.Directory || !view.Entries.Contains(e) || !TransferPaths.Playable(e.Name))
                     throw new IOException("현재 폴더의 MP3 또는 FLAC 파일을 선택해 주세요.");
                 return new Job(play?Op.Play:Op.Enqueue,TransferPaths.Join(view.Folder,e.Name));
             }));
@@ -391,16 +403,31 @@ internal sealed class DeviceLink : IDeviceLink
                 if (e.Directory || !view.Entries.Contains(e) || view.Folder.Length == 0)
                     throw new IOException("현재 폴더에서 받을 파일을 선택해 주세요.");
                 string path = TransferPaths.Join(view.Folder,e.Name);
-                return new Job(Op.Get,path,Path.Combine(view.Inbox,e.Name),e.Size);
+                // Notes of different months share names. The inbox then holds a
+                // drawer that can be opened like a backup.
+                bool drawer = path.StartsWith(TransferPaths.Drawer+"/",StringComparison.OrdinalIgnoreCase);
+                return new Job(Op.Get,path,Path.Combine(view.Inbox,drawer ? path.Replace('/',Path.DirectorySeparatorChar) : e.Name),e.Size);
             }));
         }
+    }
+
+    public Task<T> Ask<T>(string label, Func<Wire, Func<bool>, Action<long,long,long>, Task<T>> work)
+    {
+        // The caller goes on elsewhere, never on the thread of the link.
+        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Add([new(Op.Hello, label, Drop: () => done.TrySetException(new DeviceError("DSi 연결을 종료했습니다.",true)), Work: async (wire,cancelled,progress) => {
+            try { done.TrySetResult(await work(wire,cancelled,progress)); }
+            catch (DeviceError e) { done.TrySetException(e); }
+            catch (Exception e) { done.TrySetException(new DeviceError(Expected(e) ? Display(e) : e.Message,true)); throw; }
+        })]);
+        return done.Task;
     }
 
     public void Cancel()
     {
         lock (gate)
         {
-            queue.Clear();
+            Clear();
             cancelled++;
             Publish(view with { LastResult=view.Busy?"전송 중단 중":"대기열을 비웠습니다." });
         }
@@ -413,6 +440,8 @@ internal sealed class DeviceLink : IDeviceLink
         bool refresh = false;
         while (!stop.IsCancellationRequested)
         {
+            // Between two requests, also between two files, never inside one.
+            if (guest is { Due: true } song) await song.Turn(wire.Song);
             long ticket;
             Job? job;
             lock (gate)
@@ -433,14 +462,18 @@ internal sealed class DeviceLink : IDeviceLink
                 else queue.TryDequeue(out job);
                 if (job != null)
                 {
-                    bool data = job.Op is Op.Get or Op.Put;
+                    bool data = job.Op is Op.Get or Op.Put || job.Work != null && job.Path.Length > 0;
                     Publish(view with { Busy=data, Listing=job.Op==Op.List, Transfer=data ?
-                        (job.Op==Op.Get?"받기  ":"보내기  ")+job.Path : "", Completed=0,Total=0,BytesPerSecond=0 });
+                        (job.Work!=null?"":job.Op==Op.Get?"받기  ":"보내기  ")+job.Path : "", Completed=0,Total=0,BytesPerSecond=0 });
                 }
             }
             if (job == null)
             {
-                if (clock.ElapsedMilliseconds < statusAt) { await Task.Delay(60,stop); continue; }
+                if (clock.ElapsedMilliseconds < statusAt)
+                {
+                    if (guest is not { Due: true }) await Task.Delay(60,stop);
+                    continue;
+                }
                 var now = await wire.Info();
                 string state = now.State switch { 1=>"재생",2=>"일시 정지",_=>"정지" };
                 string repeat = now.Repeat switch { 1=>" · 전체 반복", 2=>" · 한 곡 반복", _=>"" };
@@ -473,7 +506,8 @@ internal sealed class DeviceLink : IDeviceLink
             DeviceError? error=null;
             try
             {
-                switch (job.Op)
+                if (job.Work != null) await job.Work(wire,Cancelled,Progress);
+                else switch (job.Op)
                 {
                     case Op.List:
                         var entries = await wire.List(job.Path);
@@ -509,13 +543,14 @@ internal sealed class DeviceLink : IDeviceLink
             catch (DeviceError e)
             {
                 error=e;
-                message = e.Message + (job.Path.Length>0?"  ·  "+job.Path:"");
+                // Whoever asked for the work says what went wrong.
+                if (job.Work == null) message = e.Message + (job.Path.Length>0?"  ·  "+job.Path:"");
             }
             lock (gate) if (generation == id)
             {
                 if (error?.CancelQueue==true)
                 {
-                    queue.Clear();
+                    Clear();
                     cancelled++;
                 }
                 if (job.Batch is { } batch && ticket==cancelled)
@@ -535,7 +570,7 @@ internal sealed class DeviceLink : IDeviceLink
                 }
                 Publish(view with { Busy=false,Listing=false,Transfer="",LastResult=message==""?view.LastResult:message });
             }
-            statusAt=0;
+            if (job.Work == null) statusAt=0;
         }
     }
 }

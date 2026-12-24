@@ -2,7 +2,7 @@
 <html lang="ko">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DSi Music · 테마와 조작</title>
+<title>DSi Fliptune · 테마와 조작</title>
 <style>
 :root {
   color-scheme:light dark;
@@ -85,7 +85,7 @@ html:lang(en) #views button,html:lang(en) #guide button {font-size:12px}
 #pc .line {flex-wrap:wrap}
 </style>
 <main>
- <section class="viewer" aria-label="DSi Music 테마 모음" data-label="DSi Music theme gallery">
+ <section class="viewer" aria-label="DSi Fliptune 테마 모음" data-label="DSi Fliptune theme gallery">
   <figure>
    <img id="frame" alt="DSi의 위아래 화면" width="256" height="384">
    <figcaption><span id="caption"></span><button id="motion" type="button">동작 재생</button></figcaption>
@@ -320,7 +320,7 @@ const language = byId("language");
 language.onclick = () => {
     english = !english;
     document.documentElement.lang = tr("ko","en");
-    document.title = "DSi Music · " + tr("테마와 조작","Themes and controls");
+    document.title = "DSi Fliptune · " + tr("테마와 조작","Themes and controls");
     language.lang = tr("en","ko");
     language.textContent = tr("English","한국어");
     for (const el of document.querySelectorAll("[data-en]")) {

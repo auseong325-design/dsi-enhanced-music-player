@@ -1,6 +1,7 @@
 #include "library.h"
 #include "config.h"
 #include "keycaps.h"
+#include "formats.h"
 #include "typing.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -201,8 +202,7 @@ const char *library_row(int pos, int *count)
         song_t song;
         if (!library_song(pos,&song)) return "";
         if (song.title && *song.title) return song.title;
-        const char *p = strrchr(song.path,'/');
-        return p ? p+1 : song.path;
+        return format_label(song.path);
     }
     return catalog_field(index_at(pos), SORT_TITLE);
 }

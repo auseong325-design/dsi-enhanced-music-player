@@ -132,7 +132,9 @@ internal sealed partial class StudioForm
     private void DrawClassic(Canvas c)
     {
         c.Grad(R(0,0,width,24),Skin.Hex("efefef"),Skin.Hex("dcdcdc"));
-        c.Mid("DSi Music",R(0,1,width,21),skin.Ink,13,true);
+        float mark=(width-(prefs.Icon?19:0)-Brand.Width(10))/2;
+        if(prefs.Icon) Brand.Icon(c,R(mark,4,16,16));
+        Brand.Mark(c,mark+(prefs.Icon?22:0),17,10,skin.Ink);
         for(int i=0;i<3;i++)
         {
             var r=R(10+20*i,6,13,13);
@@ -205,7 +207,7 @@ internal sealed partial class StudioForm
     {
         float y=work.Top, w=work.X-1;
         c.Fill(R(1,y,w,work.Height),Skin.Hex("dce4ee"));
-        float row=Math.Clamp((work.Height-159)/11,19,25);
+        float row=Math.Clamp((work.Height-159)/12,19,25);
         void Group(string name)
         {
             c.Text(name,R(9,y+1,w-14,20),Skin.Hex("586978"),11,true);
@@ -222,12 +224,12 @@ internal sealed partial class StudioForm
             y+=row;
         }
         Group(T("보관함","LIBRARY"));
-        string[] names=prefs.English?["Music","Send","Receive","Convert","Connect","Skins"]:
-            ["음악","보내기","받기","미디어 변환","기기 연결","테마"];
+        string[] names=prefs.English?["Music","Send","Receive","Convert","Connect","Skins","Drawer"]:
+            ["음악","보내기","받기","미디어 변환","기기 연결","테마","서랍"];
         for(int i=0;i<names.Length;i++)
         {
             var dest=(Sheet)i;
-            Item("nav."+dest,names[i],i,()=>Go(dest),i==0);
+            Item("nav."+dest,names[i],dest==Sheet.Drawer?14:i,()=>Go(dest),i==0);
         }
         Group(T("재생 기기","DEVICES"));
         for(int i=0;i<3;i++)

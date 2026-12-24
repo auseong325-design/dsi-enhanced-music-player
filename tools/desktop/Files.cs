@@ -28,15 +28,10 @@ internal sealed partial class StudioForm
             IntegralHeight = false;
             BorderStyle = BorderStyle.None;
             SelectionMode = SelectionMode.MultiExtended;
-            AccessibleName = "DSi Music";
+            AccessibleName = Brand.Name;
             AllowDrop = true;
             SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
         }
-
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
-        private static extern nint GetWindowDC(nint handle);
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
-        private static extern int ReleaseDC(nint handle,nint dc);
 
         // Retain the native scrollbar hit testing, keyboard and accessibility.
         protected override void WndProc(ref Message m)
@@ -44,32 +39,43 @@ internal sealed partial class StudioForm
             base.WndProc(ref m);
             if(m.Msg is not (0x85 or 0xf or 0x115 or 0x20a) || !IsHandleCreated ||
                 Parent is not StudioForm desk || Width<=ClientSize.Width || Items.Count==0) return;
-            int side=Width-ClientSize.Width;
-            if(Height<=3*side) return;
-            nint dc=GetWindowDC(Handle);
-            if(dc==0) return;
-            try
-            {
-                using var g=Graphics.FromHdc(dc);
-                var c=new Canvas(g,desk.skin,desk.fonts,1,null,null,null);
-                float rail=Height-2*side;
-                int rows=Math.Max(1,ClientSize.Height/ItemHeight);
-                float thumb=Math.Clamp(rail*rows/Items.Count,side,rail);
-                float y=side+(rail-thumb)*Math.Clamp((float)TopIndex/Math.Max(1,Items.Count-rows),0,1);
-                int x=ClientSize.Width;
-                c.Fill(R(x,0,side,Height),Mix(desk.skin.Panel,desk.skin.Edge,.3));
-                c.Sprite("seg32_off",R(x,0,side,side));
-                c.Sprite("seg32_off",R(x,Height-side,side,side));
-                for(int i=0;i<4;i++)
-                {
-                    c.Fill(R(x+side/2-i,side/2-2+i,1+2*i,1),desk.skin.Button);
-                    c.Fill(R(x+side/2-i,Height-side/2+2-i,1+2*i,1),desk.skin.Button);
-                }
-                c.Sprite("seg32_on",R(x,y,side,thumb));
-                for(int i=-1;i<=1;i++) c.Fill(R(x+side*.25f,y+thumb/2+i*2,side*.5f,1),desk.skin.Pressed);
-            }
-            finally { ReleaseDC(Handle,dc); }
+            PaintRail(desk,Handle,Width,ClientSize.Width,Height,TopIndex,Math.Max(1,ClientSize.Height/ItemHeight),Items.Count);
         }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint GetWindowDC(nint handle);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int ReleaseDC(nint handle,nint dc);
+
+    // The skinned scroll bar over the native one at the right edge of a window.
+    private static void PaintRail(StudioForm desk,nint window,int width,int x,int height,int first,int rows,int count)
+    {
+        int side=width-x;
+        if(height<=3*side) return;
+        nint dc=GetWindowDC(window);
+        if(dc==0) return;
+        try
+        {
+            using var g=Graphics.FromHdc(dc);
+            var c=new Canvas(g,desk.skin,desk.fonts,1,null,null,null);
+            float rail=height-2*side;
+            float thumb=Math.Clamp(rail*rows/Math.Max(1,count),side,rail);
+            float y=side+(rail-thumb)*Math.Clamp((float)first/Math.Max(1,count-rows),0,1);
+            c.Fill(R(x,0,side,height),Mix(desk.skin.Panel,desk.skin.Edge,.3));
+            c.Sprite("seg32_off",R(x,0,side,side));
+            c.Sprite("seg32_off",R(x,height-side,side,side));
+            for(int i=0;i<4;i++)
+            {
+                c.Fill(R(x+side/2-i,side/2-2+i,1+2*i,1),desk.skin.Button);
+                c.Fill(R(x+side/2-i,height-side/2+2-i,1+2*i,1),desk.skin.Button);
+            }
+            // An edit window keeps its bar also when all of it is shown.
+            if(count<=rows) return;
+            c.Sprite("seg32_on",R(x,y,side,thumb));
+            for(int i=-1;i<=1;i++) c.Fill(R(x+side*.25f,y+thumb/2+i*2,side*.5f,1),desk.skin.Pressed);
+        }
+        finally { ReleaseDC(window,dc); }
     }
     private static string SizeText(long bytes) => bytes switch
     {
@@ -84,7 +90,7 @@ internal sealed partial class StudioForm
     private string ExportFolder => prefs.Export != "" ? prefs.Export :
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Music", "DSi Media");
     private bool Idle => !remote.Busy && !remote.Listing && remote.Pending == 0;
-    private bool FilesShown => !mini && page is Sheet.Music or Sheet.Send or Sheet.Receive or Sheet.Convert;
+    private bool FilesShown => !mini && (page is Sheet.Music or Sheet.Send or Sheet.Receive or Sheet.Convert || page == Sheet.Drawer && drawer != null && notesRead && !noteLarge);
     private RectangleF Table => Classic ? ClassicTable : R(Body.X + 14, Body.Y + 99, Body.Width - 28, Body.Height - (page == Sheet.Convert ? 246 : 207));
 
     private void InitFiles()
@@ -92,7 +98,7 @@ internal sealed partial class StudioForm
         fileList.Visible = false;
         Controls.Add(fileList);
         fileList.DrawItem += PaintRow;
-        fileList.SelectedIndexChanged += (_, _) => Invalidate();
+        fileList.SelectedIndexChanged += (_, _) => { ChosenChanged(); Invalidate(); };
         fileList.DoubleClick += (_, _) => Try(OpenSelected);
         fileList.KeyDown += (_, e) =>
         {
@@ -111,7 +117,7 @@ internal sealed partial class StudioForm
         {
             control.DragEnter += (_, e) => e.Effect = e.Data?.GetDataPresent(DataFormats.FileDrop) == true ?
                 DragDropEffects.Copy : DragDropEffects.None;
-            control.DragDrop += (_, e) => { if (e.Data?.GetData(DataFormats.FileDrop) is string[] files) Import(files); };
+            control.DragDrop += (_, e) => { if (e.Data?.GetData(DataFormats.FileDrop) is string[] files && !DropStamps(files)) Import(files); };
         }
         if (!Presets.Contains(prefs.Preset)) prefs.Preset = "balanced";
         RecolorList();
@@ -125,7 +131,15 @@ internal sealed partial class StudioForm
     }
     private void LayoutFiles()
     {
+        LayoutNote();
+        LayoutSlip();
         if (!FilesShown || Table.Height < 5) return;
+        if (page == Sheet.Drawer)
+        {
+            fileList.Bounds = Rect(In(Parts().List, 2));
+            fileList.ItemHeight = Math.Clamp((int)Math.Round(zoom * 42), 16, 255);
+            return;
+        }
         fileList.Bounds = Rect(In(Table, 2));
         fileList.ItemHeight = Math.Max(16, (int)Math.Round(zoom * (Classic ? 20 : 31)));
     }
@@ -180,7 +194,9 @@ internal sealed partial class StudioForm
 
     private void PaintRow(object? sender, DrawItemEventArgs e)
     {
-        if (e.Index < 0 || e.Index >= fileList.Items.Count || fileList.Items[e.Index] is not Row row) return;
+        if (e.Index < 0 || e.Index >= fileList.Items.Count) return;
+        if (fileList.Items[e.Index] is NoteRow note) { PaintNote(e, note.Note); return; }
+        if (fileList.Items[e.Index] is not Row row) return;
         var g = e.Graphics;
         var old = g.Save();
         g.TranslateTransform(e.Bounds.X, e.Bounds.Y);
@@ -212,9 +228,9 @@ internal sealed partial class StudioForm
         Color ink = selected ? skin.Select : now ? skin.Accent : skin.Ink;
         Color sub = selected ? skin.Select : skin.Subtle;
         c.Mid(now ? "▶" : (e.Index + 1).ToString("00"), R(2, 0, 40, h), sub, 11, true, "Tahoma");
-        if(Luna.For(skin) is {} xp && (folder || page==Sheet.Music || TransferPaths.Audio(row.Path)))
+        if(Luna.For(skin) is {} xp && (folder || page==Sheet.Music || TransferPaths.Playable(row.Path)))
             xp.Icon(c,folder?2:0,R(44,(h-18)/2,18,18));
-        else if (folder || page == Sheet.Music || TransferPaths.Audio(row.Path))
+        else if (folder || page == Sheet.Music || TransferPaths.Playable(row.Path))
             c.Sprite(folder ? "cover_folder" : "cover_note", R(43, (h - 21) / 2, 21, 21));
         else
             DrawMediaStamp(c, TransferPaths.Classify(row.Path), 44, MathF.Round((h - 18) / 2));
@@ -235,6 +251,7 @@ internal sealed partial class StudioForm
     private string SizeLabel(long bytes) => bytes >= 0 ? SizeText(bytes) : "—";
     private void ShowFiles()
     {
+        if (page == Sheet.Drawer) { FilterNotes(); return; }
         if (!FilesShown) { fileList.Visible = false; return; }
         var old = Selected().Select(r => r.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var list = (page, page == Sheet.Receive ? remote.Folder : "");
@@ -300,6 +317,7 @@ internal sealed partial class StudioForm
 
     private void OpenSelected()
     {
+        if (page == Sheet.Drawer) { OpenPicked(); return; }
         var selected = Selected();
         if (selected.Length == 0) return;
         var first = selected[0];
@@ -309,7 +327,7 @@ internal sealed partial class StudioForm
             case Sheet.Receive:
                 if (!Idle) return;
                 if (first.Entry?.Directory == true) link.Browse(first.Path);
-                else if (TransferPaths.Audio(first.Path)) OnDevice(true);
+                else if (TransferPaths.Playable(first.Path)) OnDevice(true);
                 else Receive();
                 break;
             case Sheet.Send:
@@ -318,6 +336,8 @@ internal sealed partial class StudioForm
     }
     private void RemoveSelected()
     {
+        // Only the button of the page moves a note away.
+        if (page == Sheet.Drawer) return;
         if (page == Sheet.Receive || (page == Sheet.Convert && converting != null)) return;
         var items = page == Sheet.Music ? music : page == Sheet.Send ? send : convert;
         var chosen = Selected();
@@ -402,9 +422,9 @@ internal sealed partial class StudioForm
         if (!remote.Connected) { DevicePage(false); return; }
         if (Idle && paths.Length > 0) link.Send(paths, destination, paths.Where(photoResults.Contains).ToArray());
     }
-    private void QueueForSend(IEnumerable<string> paths)
+    private void QueueForSend(IEnumerable<string> paths, string to = "auto")
     {
-        destination = "auto";
+        destination = to;
         Import(paths.ToArray(), Sheet.Send);
     }
     private void BrowseParent()
@@ -415,7 +435,7 @@ internal sealed partial class StudioForm
     }
     private void OnDevice(bool now)
     {
-        var items = Selected().Where(r => r.Entry is { Directory: false } && TransferPaths.Audio(r.Path)).Select(r => r.Entry!).ToArray();
+        var items = Selected().Where(r => r.Entry is { Directory: false } && TransferPaths.Playable(r.Path)).Select(r => r.Entry!).ToArray();
         if (items.Length == 0 || !Idle) return;
         link.Tracks(now ? [items[0]] : items, now);
         if (now) ChangeSource(Source.Wifi);

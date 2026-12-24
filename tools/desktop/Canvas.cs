@@ -177,7 +177,7 @@ internal sealed class Canvas
     // The 16-dot icon and the gap consume 24 logical pixels. Reserve a
     // separate pixel after the trailing padding for an internal divider.
     private const int ToolLead=24;
-    private static bool Divided(string key) => key is "add" or "import.folder" or "playlist.load" or "parent";
+    private static bool Divided(string key) => key is "add" or "import.folder" or "playlist.load" or "parent" or "restore";
     internal float ToolWidth(string key,string caption,float pad) =>
         faces.Measure(caption.TrimStart('+',' '),12,false)+ToolLead+2*pad+(Divided(key)?1:0);
 
@@ -187,14 +187,14 @@ internal sealed class Canvas
         var s = Skin;
         bool held = enabled && Held(key), hot = enabled && Over(key);
         bool selected = enabled && on;
-        bool tool=key is "add" or "import.folder" or "remove" or "playlist.load" or "playlist.save" or "parent" or "refresh.files";
-        bool tab=key is "device.wifi" or "device.usb";
+        bool tool=key is "add" or "import.folder" or "remove" or "playlist.load" or "playlist.save" or "parent" or "refresh.files" or "backup" or "restore";
+        bool tab=key is "device.wifi" or "device.usb" or "device.song" or "device.sync";
         bool active=held || selected;
         var ink=s.Button;
         float offset=held?1:0;
         if(tool)
         {
-            int icon=key switch { "add"=>9,"remove"=>10,"playlist.save"=>11,"refresh.files"=>12,_=>13 };
+            int icon=key switch { "add"=>9,"remove"=>10,"playlist.save" or "backup"=>11,"refresh.files"=>12,_=>13 };
             if(hot || held) Patch(held?"seg54_on":"seg54_off",r);
             else if(Divided(key))
                 Fill(R(r.Right-1,r.Y+3,1,r.Height-6),A(s.Edge,140));

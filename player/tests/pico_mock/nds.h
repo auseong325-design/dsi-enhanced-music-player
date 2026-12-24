@@ -59,6 +59,15 @@ void irqSet(unsigned irq,void (*fn)(void));
 void irqEnable(unsigned irq);
 void irqDisable(unsigned irq);
 void swiIntrWait(unsigned mode,unsigned flags);
+// The power chip and its interrupt.
+#define IRQ_I2C (1u<<6)
+#define I2C_PM 0x4a
+extern uint32_t REG_AUXIE;
+static inline void irqEnableAUX(unsigned irq) { REG_AUXIE|=irq; }
+static inline void irqDisableAUX(unsigned irq) { REG_AUXIE&=~irq; }
+static inline bool isDSiMode(void) { return true; }
+uint8_t i2cReadRegister(uint8_t device,uint8_t reg);
+uint8_t i2cWriteRegister(uint8_t device,uint8_t reg,uint8_t value);
 void fifoSetValue32Handler(unsigned id,void (*fn)(u32,void*),void *context);
 static inline int enterCriticalSection(void) { return 0; }
 static inline void leaveCriticalSection(int s) { (void)s; }
@@ -66,6 +75,7 @@ static inline void leaveCriticalSection(int s) { (void)s; }
 #define KEY_A 1
 #define KEY_B 2
 #define KEY_SELECT (1u<<2)
+#define KEY_START (1u<<3)
 #define KEY_R (1u<<8)
 #define KEY_Y (1u<<11)
 #define KEY_X (1u<<10)

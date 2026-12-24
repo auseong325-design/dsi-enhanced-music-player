@@ -4,7 +4,9 @@
 #include "movie.h"
 #include "movie_iso.h"
 #include "movie_vp8.h"
+#include "movie_m4v.h"
 #include "movie_dpg.h"
+#include "memo_ppm.h"
 #include "../../codecs/opus/movie_opus.h"
 #include "../../codecs/tremor/movie_vorbis.h"
 #include "../../codecs/kjmp2/mp2.h"
@@ -20,6 +22,7 @@
 
 typedef struct { uint32_t offset, sample, frame; } checkpoint_t;
 enum { STEP = 32, PCM_CHUNK = 1024, LOOKAHEAD = 24000, MAX_PACKET = 128*1024,
+       MP3_BUFFER = 2048,
        SCAN_TIME = OUT_RATE_NUM/(60*OUT_RATE_DEN) };
 
 static struct {
@@ -35,6 +38,10 @@ static struct {
     uint8_t *line, *packet_buf, *vop;
     void *vp8;
     avc_reader_t *avc;
+    m4v_t *m4v;
+    uint32_t fourcc, byte_rate; // byte_rate: AVI sound cut without regard to its frames
+    unsigned mp3_at, mp3_end;   // bytes in packet_buf, sound of AVI only
+    bool avi_mp3, synced;
     uint32_t extra, extra_bytes;
     bool reset;
     dpg_t dpg;
@@ -70,6 +77,45 @@ static bool chunk(view_stream_t *s, uint32_t *pos, uint32_t end, uint8_t h[8],
     return true;
 }
 
+// Which of the many names of MPEG-4 Part 2, H.263 and DivX 3 is it?
+static bool is_m4v(const uint8_t *code)
+{
+    static const char names[][33]={"XVIDDIVXDX50FMP4MP4V3IV23IVXM4S2","MP4SRMP4SEDGBLZ0XVIX",
+                                   "H263S263U263","DIV3MP43DIV4DIV5DIV6MPG3AP41COL1"};
+    for (unsigned i=0;i<4;i++) for (const char *s=names[i];*s;s+=4)
+    {
+        unsigned same=0;
+        for (unsigned j=0;j<4;j++)
+            same+=s[j]==(code[j]>='a' && code[j]<='z' ? code[j]-32 : code[j]);
+        if (same<4) continue;
+        film.ui.m4v=true;
+        film.ui.h263=i==2;
+        film.ui.div3=i==3;
+        film.fourcc=view_u32(code);
+        return true;
+    }
+    return false;
+}
+
+// Some writers count in 100 ns: 10000000/333667. The nearest ratio of
+// numbers that leave room for the products of the clock, from continued fractions
+static void smaller_ratio(uint32_t *rate, uint32_t *scale)
+{
+    uint32_t n=*rate, d=*scale, p0=0, q0=1, p=1, q=0;
+    while (d)
+    {
+        uint64_t p2=(uint64_t)(n/d)*p+p0, q2=(uint64_t)(n/d)*q+q0;
+        if (p2>1000000 || q2>100000) break;
+        p0=p; q0=q;
+        p=p2; q=q2;
+        uint32_t rest=n%d;
+        n=d;
+        d=rest;
+    }
+    *rate=p;
+    *scale=q ? q : 1;
+}
+
 static bool read_stream(unsigned index, uint32_t pos, uint32_t end)
 {
     uint8_t h[8], info[48], fmt[40];
@@ -99,12 +145,8 @@ static bool read_stream(unsigned index, uint32_t pos, uint32_t end)
                 film.depth = view_u16(fmt+14);
                 if (view_u32(fmt+16)==0 && (film.depth==16 || film.depth==24 || film.depth==32))
                     film.ui.raw = true;
-                else if (id(fmt+16,"XVID") || id(fmt+16,"xvid") || id(fmt+16,"DIVX") ||
-                         id(fmt+16,"DX50") || id(fmt+16,"FMP4") || id(fmt+16,"MP4V") ||
-                         id(fmt+16,"mp4v"))
+                else if (is_m4v(fmt+16))
                 {
-                    if ((film.w|film.h)&1) return false;
-                    film.ui.m4v=true;
                     // AVI segment muxers can store the video object layer in
                     // BITMAPINFOHEADER trailing data instead of packet zero.
                     if (n>40 && n<=40+4096)
@@ -118,8 +160,9 @@ static bool read_stream(unsigned index, uint32_t pos, uint32_t end)
                 film.ui.rate = view_u32(info+24);
                 film.frames = view_u32(info+32);
                 film.video_id = index;
-                if (!film.frames || film.frames > 1000000 || !film.ui.scale || film.ui.scale > 100000 ||
-                    film.ui.rate < film.ui.scale || film.ui.rate > 1000000 || film.ui.rate > 60 * film.ui.scale) return false;
+                if (!film.frames || film.frames > 1000000 || !film.ui.scale) return false;
+                if (film.ui.scale > 100000 || film.ui.rate > 1000000) smaller_ratio(&film.ui.rate,&film.ui.scale);
+                if (film.ui.rate < film.ui.scale || film.ui.rate > 60 * film.ui.scale) return false;
                 film.ui.duration = (uint64_t)film.frames * film.ui.scale * 1000 / film.ui.rate;
                 // A single legacy OpenDML segment. The PC tool splits longer movies.
                 return film.ui.duration > 0 && film.ui.duration <= 12*3600000;
@@ -141,6 +184,9 @@ static bool read_stream(unsigned index, uint32_t pos, uint32_t end)
                 {
                     film.ui.mp3=true;
                     film.spf=film.frequency>=32000 ? 1152 : 576;
+                    film.avi_mp3=true;
+                    // A sample size: chunks hold any number of bytes, not frames.
+                    if (view_u32(info+44) && !(film.byte_rate=view_u32(fmt+8))) return false;
                 }
                 else if (view_u16(fmt)!=1 || view_u16(fmt+14)!=16 ||
                          view_u16(fmt+12)!=2*film.channels) return false;
@@ -156,12 +202,16 @@ static bool avi_headers(void)
 {
     uint8_t riff[12], h[8], tag[4];
     view_stream_t *s = &film.video;
-    if (!view_read(s,0,riff,12) || !id(riff,"RIFF") || !id(riff+8,"AVI ") ||
-        view_u32(riff+4) != s->size-8) return false;
-    uint32_t pos=12, data, n, streams=0;
-    while (pos < s->size)
+    if (!view_read(s,0,riff,12) || !id(riff,"RIFF") || !id(riff+8,"AVI ")) return false;
+    // Some writers pad the file behind the last chunk. A second RIFF there is
+    // the rest of a long film, which would be missing.
+    uint32_t pos=12, data, n, streams=0, stop=view_u32(riff+4);
+    if (stop<4 || stop>s->size-8) return false;
+    stop+=8;
+    if (s->size-stop>=4 && (!view_read(s,stop,tag,4) || id(tag,"RIFF"))) return false;
+    while (stop-pos >= 8 && pos < stop)
     {
-        if (!chunk(s,&pos,s->size,h,&data,&n)) return false;
+        if (!chunk(s,&pos,stop,h,&data,&n)) return false;
         if (id(h,"idx1") && n && n%16==0)
         {
             film.idx = data;
@@ -196,6 +246,60 @@ static void packet_sound(const iso_info_t *i)
     film.frequency=i->frequency;
     if (film.ui.mp3) film.spf=film.frequency>=32000 ? 1152 : 576;
     if (film.ui.aac) film.spf=1024;
+}
+
+// An animated memo brings its own reader. Its pages are independent here:
+// a jump over many of them only costs that reader some time.
+static void memo_wait(void)
+{
+    if (film.video.pump) film.video.pump();
+}
+
+static bool memo_headers(const char *path)
+{
+    if (!ppm_open(path,memo_wait)) return false;
+    const ppm_info_t *i=ppm_info();
+    film.ui.memo=true;
+    film.w=PPM_WIDTH;
+    film.h=PPM_HEIGHT;
+    film.frames=i->frames;
+    film.ui.rate=i->speed;
+    film.ui.scale=100;
+    film.ui.duration=i->duration;
+    film.ui.sound=i->sound;
+    film.frequency=PPM_RATE;
+    film.channels=1;
+    film.vop=malloc(256*8); // four pixels for each half byte of both layers
+    return film.vop && film.ui.duration;
+}
+
+static bool memo_picture(uint32_t frame)
+{
+    ppm_frame_t f;
+    if (!ppm_frame(frame,&f)) return false;
+    uint32_t *quad=(uint32_t *)film.vop, *out=(uint32_t *)film.ui.image.px;
+    for (unsigned i=0;i<256;i++)
+    {
+        uint16_t c[4];
+        for (unsigned x=0;x<4;x++)
+            c[x]=f.visible[0] && (i>>x&1) ? f.pen[0] : f.visible[1] && (i>>(4+x)&1) ? f.pen[1] : f.paper;
+        quad[2*i]=c[0] | (uint32_t)c[1]<<16;
+        quad[2*i+1]=c[2] | (uint32_t)c[3]<<16;
+    }
+    const uint8_t *a=f.layer[0], *b=f.layer[1];
+    for (unsigned n=PPM_LAYER;n;n--)
+    {
+        unsigned front=*a++, back=*b++;
+        const uint32_t *q=quad+2*((front&15) | (back&15)<<4);
+        *out++=q[0];
+        *out++=q[1];
+        q=quad+2*(front>>4 | (back&0xf0));
+        *out++=q[0];
+        *out++=q[1];
+    }
+    film.next_frame=frame+1;
+    film.reset=false;
+    return true;
 }
 
 static bool packet_clock(void);
@@ -239,7 +343,10 @@ static bool packet_headers(const uint8_t tag[4])
 static bool packet_clock(void)
 {
     const iso_info_t *i=&film.iso.info;
-    film.ui.m4v=i->video==ISO_M4V;
+    film.ui.h263=i->video==ISO_H263;
+    film.ui.div3=i->video==ISO_DIV3;
+    film.ui.m4v=i->video==ISO_M4V || film.ui.h263 || film.ui.div3;
+    film.fourcc=view_u32((const uint8_t *)"mp4v");
     film.ui.avc=i->video==ISO_AVC;
     film.ui.vp8=i->video==ISO_VP8;
     film.ui.y4m=i->video==ISO_Y4M;
@@ -266,6 +373,7 @@ static void index_movie(void)
     checkpoint_t *points = calloc((film.frames+STEP-1)/STEP,sizeof(*points));
     if (!points) return;
     unsigned frame=0, samples=0;
+    uint64_t bytes=0;
     checkpoint_t key={film.start,0,0};
     uint32_t last=0, origin=film.start-4;
     for (uint32_t i=0; i<film.entries; i++)
@@ -273,20 +381,42 @@ static void index_movie(void)
         uint8_t e[16];
         if (!view_read(&film.video,film.idx+i*16,e,16)) goto bad;
         uint32_t off = view_u32(e+8), size = view_u32(e+12);
-        if (i==0 && off==film.start) origin=0;
+        if (i==0)
+        {
+            // Offsets count from the list or from the start of the file.
+            uint8_t tag[4];
+            if (off==film.start || off>film.end-origin || !view_read(&film.video,off+origin,tag,4) ||
+                memcmp(tag,e,4)) origin=0;
+        }
         if (off > film.end-origin || off+origin < film.start ||
             off+origin < last || film.end-(off+origin)<8 || size>film.end-(off+origin)-8) goto bad;
         last=off+origin+8+size;
         if (packet(e,film.video_id,true))
         {
-            if (frame>=film.frames) goto bad;
+            if (frame>=film.frames)
+            {
+                if (film.ui.m4v) break;
+                goto bad;
+            }
             if (size && (!film.ui.m4v || (view_u32(e+4)&0x10)))
                 key=(checkpoint_t){off+origin,samples,frame};
             if (!(frame%STEP)) points[frame/STEP]=key;
             frame++;
         }
-        if (film.ui.sound && packet(e,film.audio_id,false))
+        if (film.ui.sound && packet(e,film.audio_id,false) && film.byte_rate)
+        {
+            bytes+=size;
+            samples=bytes*film.frequency/film.byte_rate;
+        }
+        else if (film.ui.sound && packet(e,film.audio_id,false))
             samples += film.spf ? (size ? film.spf : 0) : size/(2*film.channels);
+    }
+    if (film.ui.m4v && frame)
+    {
+        // Encoders that dropped pictures left a wrong count.
+        film.frames=frame;
+        film.ui.duration=(uint64_t)frame*film.ui.scale*1000/film.ui.rate;
+        if (!film.ui.duration) goto bad;
     }
     if (frame != film.frames) goto bad;
     film.points = points;
@@ -295,8 +425,91 @@ bad:
     free(points);
 }
 
+// The next video packet: 1, 0 at the end of the film, -1 on a fault
+static int next_video(uint32_t *pos, uint32_t *n)
+{
+    uint8_t h[8];
+    if (film.iso.video)
+    {
+        if (film.video_at>=film.frames) return 0;
+        const iso_packet_t *p=&film.iso.video[film.video_at++];
+        *pos=p->offset;
+        *n=p->size & 0x7fffffff;
+        return 1;
+    }
+    while (film.video_at < film.end)
+    {
+        if (!chunk(&film.video,&film.video_at,film.end,h,pos,n)) return -1;
+        if (id(h,"LIST") && *n>=4) { film.video_at=*pos+4; continue; }
+        if (packet(h,film.video_id,true)) return 1;
+    }
+    return 0;
+}
+
+static m4v_kind_t m4v_kind(void)
+{
+    return film.ui.div3 ? M4V_DIV3 : film.ui.h263 ? M4V_H263 : M4V_MPEG4;
+}
+
+static bool is_key(uint32_t pos, uint32_t n)
+{
+    uint8_t head[64];
+    if (n>sizeof(head)) n=sizeof(head);
+    return n && view_read(&film.video,pos,head,n) && movie_m4v_key(m4v_kind(),head,n);
+}
+
+// An AVI without a usable index: pass over the packets up to the picture
+// and look which was the last key picture among them.
+static checkpoint_t find_key(uint32_t frame)
+{
+    checkpoint_t key={film.start,0,0};
+    film.video_at=film.start;
+    for (uint32_t f=0; f<=frame; f++)
+    {
+        uint32_t from=film.video_at, pos, n;
+        if (next_video(&pos,&n)<1) break;
+        if (is_key(pos,n)) key=(checkpoint_t){from,0,f};
+    }
+    return key;
+}
+
+// The marks of key pictures can be wrong, and without one the picture stands
+// still until the next. Look at the pictures themselves before a jump there.
+static bool marked_key(uint32_t frame)
+{
+    iso_packet_t *p=&film.iso.video[frame];
+    if (!(p->size & 0x80000000)) return false;
+    if (!film.ui.m4v || is_key(p->offset,p->size & 0x7fffffff)) return true;
+    p->size&=0x7fffffff;
+    return false;
+}
+
+static unsigned checked_point(unsigned k)
+{
+    while (k)
+    {
+        checkpoint_t *p=film.points;
+        uint32_t pos, n;
+        film.video_at=p[k].offset;
+        if (!p[k].frame || (next_video(&pos,&n)>0 && is_key(pos,n))) break;
+        unsigned first=k, end=k+1;
+        while (first && p[first-1].frame==p[k].frame) first--;
+        while (end<(film.frames+STEP-1)/STEP && p[end].frame==p[k].frame) end++;
+        checkpoint_t before=first ? p[first-1] : (checkpoint_t){film.start,0,0};
+        for (unsigned i=first; i<end; i++) p[i]=before;
+        k=first ? first-1 : 0;
+    }
+    return k;
+}
+
 static void restart_cursor(bool video, unsigned frame, uint32_t sample)
 {
+    if (film.ui.memo)
+    {
+        if (video) film.next_frame=frame;
+        else ppm_audio_seek(frame);
+        return;
+    }
     if (film.ui.mpeg1 && (video || !film.iso.audio))
     {
         if (video) { film.next_frame=frame; film.reset=true; }
@@ -311,7 +524,7 @@ static void restart_cursor(bool video, unsigned frame, uint32_t sample)
     {
         if (video)
         {
-            while (frame && (film.ui.m4v || film.avc || film.vp8) && !(film.iso.video[frame].size & 0x80000000)) --frame;
+            while (frame && (film.ui.m4v || film.avc || film.vp8) && !marked_key(frame)) --frame;
             film.video_at=film.next_frame=frame;
             film.reset=true;
         }
@@ -360,7 +573,12 @@ static void restart_cursor(bool video, unsigned frame, uint32_t sample)
         unsigned earliest = sample > lead ? sample-lead : 0;
         while (k && film.points[k].sample > earliest) --k;
     }
+    else if (film.ui.m4v && film.points && k+1<(film.frames+STEP-1)/STEP &&
+             film.points[k+1].frame<=frame) k++; // a later key picture, but not too late
+    if (video && film.ui.m4v && film.points) k=checked_point(k);
     checkpoint_t p = k ? film.points[k] : (checkpoint_t){film.start,0,0};
+    if (video && film.ui.m4v && !film.points) p=find_key(frame);
+    if (!video) { film.mp3_at=film.mp3_end=0; film.synced=false; }
     if (video) { film.video_at=p.offset; film.next_frame=p.frame; film.reset=true; }
     else { film.audio_at=p.offset; film.pcm_at=p.sample; film.audio_left=0; }
 }
@@ -390,8 +608,73 @@ static bool rgb_frame(uint32_t pos, uint32_t size)
     return true;
 }
 
+static bool hold(void)
+{
+    if (film.pending && film.ui.shown)
+        memcpy(film.ui.image.px,film.next_pixels,film.ui.image.capacity*2);
+    return film.ui.shown != 0;
+}
+
+// MPEG-4 Part 2, H.263 and DivX 3. A packet may bring no picture, one that
+// is shown later, or two. The decoder tells when the next one in the order of
+// display is there. Of those that are late B pictures are not decoded at all.
+// work: the most pictures to decode before one must be shown.
+static bool m4v_picture(uint32_t frame, unsigned work)
+{
+    if (film.reset) movie_m4v_reset(film.m4v);
+    film.reset=false;
+    m4v_image_t im, passed={{NULL},0};
+    for (bool end=false;;)
+    {
+        m4v_step_t step=movie_m4v_step(film.m4v,film.next_frame<frame,&im);
+        if (step==M4V_BAD) return false;
+        if (step==M4V_MORE)
+        {
+            uint32_t pos, n;
+            int more=next_video(&pos,&n);
+            if (more<0) return false;
+            if (more)
+            {
+                if (n>MAX_PACKET) n=0; // lost
+                if (n && !view_read(&film.video,pos,film.vop,n)) return false;
+                movie_m4v_feed(film.m4v,film.vop,n);
+                continue;
+            }
+            if (!movie_m4v_last(film.m4v,&im))
+            {
+                // Fewer pictures than the file promised: the last one stays.
+                film.next_frame=frame;
+                if (!passed.planes[0]) { film.next_frame++; return hold(); }
+                im=passed;
+            }
+            end=true;
+        }
+        bool show=film.next_frame++>=frame || end;
+        if (im.planes[0])
+        {
+            if (!show && --work) { passed=im; if (film.video.pump) film.video.pump(); }
+            else
+            {
+                movie_m4v_show(film.ui.image.px,im.planes,film.w,film.h,im.stride);
+                if (end && film.next_frame<=frame) film.next_frame=frame+1;
+                return true;
+            }
+            if (view_cancelled()) return false;
+        }
+        else if (show)
+        {
+            // Lost. A film may also start with a few that need one before.
+            if (film.ui.shown) return hold();
+            if (film.next_frame>100) return false;
+            frame=film.next_frame;
+        }
+    }
+}
+
 static bool picture(uint32_t frame)
 {
+    if (film.m4v) return m4v_picture(frame,UINT32_MAX);
+    if (film.ui.memo) return memo_picture(frame);
     if (film.ui.mpeg1)
     {
         if (!dpg_picture(&film.dpg,&film.video,frame,film.reset,film.ui.image.px)) return false;
@@ -399,22 +682,9 @@ static bool picture(uint32_t frame)
         film.reset=false;
         return true;
     }
-    uint8_t h[8];
     uint32_t pos,n,prior=0,prior_size=0;
-    while (film.video_at < (film.iso.video ? film.frames : film.end))
+    while (next_video(&pos,&n)>0)
     {
-        if (film.iso.video)
-        {
-            const iso_packet_t *p=&film.iso.video[film.video_at++];
-            pos=p->offset;
-            n=p->size & 0x7fffffff;
-        }
-        else
-        {
-            if (!chunk(&film.video,&film.video_at,film.end,h,&pos,&n)) return false;
-            if (id(h,"LIST") && n>=4) { film.video_at=pos+4; continue; }
-            if (!packet(h,film.video_id,true)) continue;
-        }
         bool show=film.next_frame++ >= frame;
         if (film.ui.y4m)
         {
@@ -451,12 +721,7 @@ static bool picture(uint32_t frame)
             continue;
         }
         if (!n && prior_size) { pos=prior; n=prior_size; }
-        if (!n)
-        {
-            if (film.pending && film.ui.shown)
-                memcpy(film.ui.image.px,film.next_pixels,film.ui.image.capacity*2);
-            return film.ui.shown != 0;
-        }
+        if (!n) return hold();
         if (film.ui.raw) return rgb_frame(pos,n);
         if (n>4*1024*1024 || !view_jpeg(&film.ui.image,&film.video,pos,n,film.w,film.h,film.shift))
             return false;
@@ -465,15 +730,84 @@ static bool picture(uint32_t frame)
     return false;
 }
 
-// An independent cursor follows only audio packets. Frame counts are per
-// channel, including for mono. Silent video uses the same SPU timebase.
-static bool samples(uint32_t skip)
+// The next sound packet of an AVI, as next_video()
+static int next_audio(uint32_t *pos, uint32_t *n)
 {
     uint8_t h[8];
+    while (film.audio_at<film.end)
+    {
+        if (!chunk(&film.audio,&film.audio_at,film.end,h,pos,n)) return -1;
+        if (id(h,"LIST") && *n>=4) { film.audio_at=*pos+4; continue; }
+        if (packet(h,film.audio_id,false)) return 1;
+    }
+    return 0;
+}
+
+// Many an AVI cuts its MP3 stream anywhere. Collect bytes until a whole
+// frame stands at mp3_at. Returns its size, 0 at the end, -1 on a fault.
+static int mp3_frame(void)
+{
+    for (unsigned lost=0; lost<65536; )
+    {
+        uint8_t *p=film.packet_buf+film.mp3_at;
+        unsigned have=film.mp3_end-film.mp3_at, need=4;
+        int n=0;
+        if (have>=need)
+        {
+            n=mp3_packet_size(p,film.frequency,film.channels);
+            // After a jump only a second header behind it proves a frame.
+            need=n+(film.synced ? 0 : 4);
+            if (n && have>=need)
+            {
+                if (film.synced || mp3_packet_size(p+n,film.frequency,film.channels))
+                {
+                    film.synced=true;
+                    return n;
+                }
+                n=0;
+            }
+            if (!n)
+            {
+                film.synced=false;
+                film.mp3_at++;
+                lost++;
+                continue;
+            }
+        }
+        if (!film.audio_left)
+        {
+            int more=next_audio(&film.audio_pos,&film.audio_left);
+            if (more<0) return -1;
+            if (!more) return n && have>=(unsigned)n ? n : 0;
+            continue;
+        }
+        memmove(film.packet_buf,p,have);
+        film.mp3_at=0;
+        film.mp3_end=have;
+        unsigned take=MP3_BUFFER-have;
+        if (take>film.audio_left) take=film.audio_left;
+        if (!view_read(&film.audio,film.audio_pos,film.packet_buf+have,take)) return -1;
+        film.mp3_end+=take;
+        film.audio_pos+=take;
+        film.audio_left-=take;
+    }
+    // Not the sound it claims to be
+    return film.ui.shown ? 0 : -1;
+}
+
+static bool samples(uint32_t skip)
+{
     unsigned width=film.channels*2;
     while (film.ui.sound && !film.audio_done)
     {
-        if (film.audio_left)
+        if (film.ui.memo)
+        {
+            film.valid=ppm_audio(film.source,PCM_CHUNK);
+            film.cursor=0;
+            if (!film.valid) break;
+            return true;
+        }
+        if (film.audio_left && !film.avi_mp3)
         {
             uint32_t count=film.audio_left/width;
             if (skip > film.pcm_at)
@@ -498,7 +832,17 @@ static bool samples(uint32_t skip)
             return true;
         }
         uint32_t pos,n;
-        if (film.ui.mpeg1 && !film.iso.audio)
+        uint8_t *p=film.packet_buf;
+        if (film.avi_mp3)
+        {
+            int size=mp3_frame();
+            if (size<0) return false;
+            if (!size) break;
+            p+=film.mp3_at;
+            n=size;
+            film.mp3_at+=n;
+        }
+        else if (film.ui.mpeg1 && !film.iso.audio)
         {
             pos=film.audio_at;
             if (pos==film.dpg.audio_end) break;
@@ -515,10 +859,9 @@ static bool samples(uint32_t skip)
         }
         else
         {
-            if (film.audio_at>=film.end) break;
-            if (!chunk(&film.audio,&film.audio_at,film.end,h,&pos,&n)) return false;
-            if (id(h,"LIST") && n>=4) { film.audio_at=pos+4; continue; }
-            if (!packet(h,film.audio_id,false)) continue;
+            int more=next_audio(&pos,&n);
+            if (more<0) return false;
+            if (!more) break;
         }
         if (film.ui.vorbis)
         {
@@ -538,13 +881,13 @@ static bool samples(uint32_t skip)
         {
             if (!n) continue;
             if (n>2048) return false;
-            if (film.ui.mpeg1 || film.dpg.stride)
+            if (film.avi_mp3) ;
+            else if (film.ui.mpeg1 || film.dpg.stride)
             {
                 if (!dpg_read_audio(&film.dpg,&film.audio,pos,film.packet_buf,n)) return false;
             }
             else if (!view_read(&film.audio,pos,film.packet_buf,n)) return false;
-            memset(film.packet_buf+n,0,16);
-            uint8_t *p=film.packet_buf;
+            if (!film.avi_mp3) memset(film.packet_buf+n,0,16);
             int left=n;
             if (film.ui.opus)
             {
@@ -570,8 +913,8 @@ static bool samples(uint32_t skip)
                 if (n<4 || mp3_packet_size(p,film.frequency,film.channels)!=(int)n) return false;
                 if (film.pcm_at+25*film.spf<=skip) { film.pcm_at+=film.spf; continue; }
                 int result=MP3Decode(film.mp3,&p,&left,film.source,0);
-                if (result!=ERR_MP3_NONE && result!=ERR_MP3_MAINDATA_UNDERFLOW) return false;
-                if (result==ERR_MP3_MAINDATA_UNDERFLOW) memset(film.source,0,film.spf*film.channels*2);
+                if (result!=ERR_MP3_NONE && result!=ERR_MP3_MAINDATA_UNDERFLOW && !film.avi_mp3) return false;
+                if (result!=ERR_MP3_NONE) memset(film.source,0,film.spf*film.channels*2);
             }
             film.valid=film.spf;
             film.cursor=skip>film.pcm_at ? skip-film.pcm_at : 0;
@@ -743,6 +1086,43 @@ static uint32_t at_clock(uint64_t samples)
     return samples*OUT_RATE_DEN*film.ui.rate/((uint64_t)OUT_RATE_NUM*film.ui.scale);
 }
 
+// Films of the DivX years have a key picture every ten seconds or so, and
+// all pictures from there on must be decoded. Move the target of a long way
+// to the key picture itself, but never against the direction of the jump.
+static uint32_t m4v_target(uint32_t frame)
+{
+    uint32_t now=film.ui.shown ? film.ui.shown-1 : 0, count=film.frames;
+    uint32_t many=9600/(((film.w+15)/16)*((film.h+15)/16));
+    if (many>64) many=64;
+    uint32_t at=film.video_at, next=film.next_frame;
+    bool reset=film.reset;
+    if (!reset && frame>=next && frame-next<=many) return frame;
+    restart_cursor(true,frame,0);
+    if (frame-film.next_frame<=many) return frame;
+    if (frame<=now || film.next_frame>now) return film.next_frame;
+    // Forward, but no key picture on the way: take the next behind it.
+    uint32_t key=frame;
+    if (film.iso.video) while (key<count && !(film.iso.video[key].size&0x80000000)) key++;
+    else if (film.points)
+    {
+        unsigned k=frame/STEP+1, end=(count+STEP-1)/STEP;
+        while (k<end && film.points[k].frame<=frame) k++;
+        key=k<end ? film.points[k].frame : count;
+    }
+    else key=count;
+    if (key<count && (uint64_t)(key-frame)*film.ui.scale<=(uint64_t)20*film.ui.rate)
+    {
+        restart_cursor(true,key,0);
+        if (film.next_frame==key) return key;
+    }
+    // None: decode from here on, but not for longer than a few seconds.
+    film.video_at=at;
+    film.next_frame=next;
+    film.reset=reset;
+    if (frame<next) return next<count ? next : count-1;
+    return frame-next>8*many ? next+8*many : frame;
+}
+
 static bool start(uint32_t frame, bool paused, bool ready)
 {
     movie_t *v=&film.ui;
@@ -750,6 +1130,7 @@ static bool start(uint32_t frame, bool paused, bool ready)
     if (!audio_flush()) return false;
     audio_set_eos(false);
     if (frame>=film.frames) frame=film.frames-1;
+    if (v->m4v && !ready) frame=m4v_target(frame);
     uint64_t ticks=film.iso.times ? film.iso.times[frame] : (uint64_t)frame*v->scale;
     uint64_t end_ticks=film.iso.times ? v->duration : (uint64_t)film.frames*v->scale;
     uint32_t rate=film.iso.times ? 1000 : v->rate;
@@ -759,7 +1140,7 @@ static bool start(uint32_t frame, bool paused, bool ready)
     film.silent_lead=at<0 ? (unsigned)-at : 0;
     sample=at<0 ? 0 : (uint32_t)at;
     if (!ready && v->avc && !begin_avc()) return false;
-    if (!ready) restart_cursor(true,frame,sample);
+    if (!ready && !v->m4v) restart_cursor(true,frame,sample);
     restart_cursor(false,frame,sample);
     if (film.ui.vorbis && !movie_vorbis_reset()) return false;
     if (film.ui.opus && !movie_opus_reset()) return false;
@@ -791,6 +1172,7 @@ void movie_close(void)
 {
     bool restore=film.owns;
     if (restore) audio_pause();
+    if (film.ui.memo) ppm_close();
     view_close(&film.video);
     view_close(&film.audio);
     view_dispose(&film.ui.image);
@@ -803,6 +1185,7 @@ void movie_close(void)
     free(film.vop);
     movie_vp8_close(film.vp8);
     avc_close(film.avc);
+    movie_m4v_close(film.m4v);
     iso_movie_free(&film.iso);
     dpg_close(&film.dpg);
     free(film.mp2);
@@ -813,6 +1196,17 @@ void movie_close(void)
     memset(&film,0,sizeof(film));
     film.video.fd=film.audio.fd=-1;
     if (restore) player_return_output();
+}
+
+static bool begin_m4v(void)
+{
+    if (film.extra_bytes>4096 || (film.extra_bytes &&
+        !view_read(&film.video,film.extra,film.vop,film.extra_bytes))) return false;
+    film.m4v=movie_m4v_open(m4v_kind(),film.fourcc,film.vop,film.extra_bytes,film.w,film.h);
+    // The screen shows whole pairs of lines.
+    film.w&=~1u;
+    film.h&=~1u;
+    return film.m4v!=NULL;
 }
 
 static unsigned transport_stride(view_stream_t *s)
@@ -835,12 +1229,16 @@ static const char *try_movie(const char *path, void (*pump)(void), bool force, b
     film.ui.forced=force;
     film.ui.silent_fallback=silent;
     if (!view_open(&film.video,path,pump)) return TX("동영상을 열 수 없어요","Cannot open video.");
-    uint8_t tag[4];
+    uint8_t tag[4]={0};
     if (!view_read(&film.video,0,tag,sizeof(tag))) goto fail;
     if (id(tag,"RIFF"))
     {
         if (!avi_headers()) goto fail;
         index_movie();
+    }
+    else if (id(tag,"PARA"))
+    {
+        if (!memo_headers(path)) goto fail;
     }
     else if ((film.dpg.stride=transport_stride(&film.video)) || !memcmp(tag,"DPG",3) ||
              !memcmp(tag,"\0\0\1",3) || id(tag,"\0\0\0\1"))
@@ -848,24 +1246,23 @@ static const char *try_movie(const char *path, void (*pump)(void), bool force, b
         if (!mpeg_headers(tag)) goto fail;
     }
     else if (!packet_headers(tag)) goto fail;
-    // MPEG-4 Part 2 has no decoder in the public build, even in force mode.
-    if (film.ui.m4v) goto fail;
-    if (film.ui.sound && !view_open(&film.audio,path,NULL)) goto fail;
+    if (film.ui.sound && !film.ui.memo && !view_open(&film.audio,path,NULL)) goto fail;
     view_image_t *im=&film.ui.image;
     im->w=film.w>>film.shift;
     im->h=film.h>>film.shift;
     if (film.ui.mpeg1 || film.ui.m4v || film.ui.avc || film.ui.vp8 || film.ui.y4m)
     {
         if (!force && (film.w>352 || film.h>352 || (film.w>288 && film.h>288))) goto fail;
-        if (!movie_fit(film.w,film.h,&im->w,&im->h)) goto fail;
+        if (!(film.ui.m4v ? movie_m4v_fit : movie_fit)(film.w&~1u,film.h&~1u,&im->w,&im->h)) goto fail;
     }
     im->capacity=im->w*im->h;
     im->px=malloc(im->capacity*2);
     if (film.ui.raw) film.line=malloc(4096);
     if (film.ui.m4v || film.ui.avc || film.ui.vp8 || film.ui.y4m)
     {
-        film.vop=malloc((film.ui.y4m ? film.w*film.h*3/2 : MAX_PACKET)+16);
+        film.vop=malloc((film.ui.y4m ? film.w*film.h*3/2 : MAX_PACKET)+M4V_PAD);
         if (!film.vop) goto fail;
+        if (film.ui.m4v && !begin_m4v()) goto fail;
         if (film.ui.avc) { if (!begin_avc()) goto fail; }
         else if (film.ui.vp8) { if (!(film.vp8=movie_vp8_open(film.w,film.h))) goto fail; }
     }
@@ -873,7 +1270,7 @@ static const char *try_movie(const char *path, void (*pump)(void), bool force, b
     film.source=malloc(1152*4);
     if (film.spf)
     {
-        film.packet_buf=calloc(1,(film.ui.vorbis ? VORBIS_PACKET : 2048)+16);
+        film.packet_buf=calloc(1,(film.ui.vorbis ? VORBIS_PACKET : MP3_BUFFER)+16);
         if (!film.packet_buf) goto fail;
         if (film.ui.vorbis) { if (!movie_vorbis_open(&film.video,&film.iso)) goto fail; }
         else if (film.ui.opus) { if (!movie_opus_open(film.channels)) goto fail; }
@@ -895,7 +1292,8 @@ static const char *try_movie(const char *path, void (*pump)(void), bool force, b
     return NULL;
 fail:
     movie_close();
-    return TX("PC에서 영상 변환 필요","Convert video on PC.");
+    return id(tag,"PARA") ? TX("메모가 손상되어 열 수 없어요","This memo is damaged.") :
+                            TX("PC에서 영상 변환 필요","Convert video on PC.");
 }
 
 const char *movie_open(const char *path, void (*pump)(void))
@@ -937,6 +1335,15 @@ void movie_move(int action)
         else { v->paused=false; audio_play(); }
         return;
     }
+    if (v->memo && (action==MOV_BACK || action==MOV_FORWARD))
+    {
+        // Like turning the pages of the memo by hand, around the end too
+        uint32_t at=v->shown-1;
+        at=action==MOV_BACK ? (at ? at : film.frames)-1 : at+1<film.frames ? at+1 : 0;
+        movie_pause();
+        if (!start(at,true,false)) failed();
+        return;
+    }
     int ms=0;
     if (action==MOV_BACK) ms=(int)v->ms-10000;
     if (action==MOV_FORWARD) ms=v->ms+10000;
@@ -963,11 +1370,13 @@ static bool live_picture(uint32_t frame)
 {
     if ((film.ui.avc || film.ui.m4v || film.ui.vp8 || film.ui.mpeg1) && frame>film.next_frame)
     {
+        // One MPEG-4 picture or two are in the decoder already.
+        uint32_t past=film.next_frame+(film.m4v ? 2 : 0);
         if (film.iso.video)
         {
             uint32_t key=frame;
-            while (key>film.next_frame && !(film.iso.video[key].size&0x80000000)) --key;
-            if (key>film.next_frame)
+            while (key>past && !marked_key(key)) --key;
+            if (key>past)
             {
                 if (film.avc && !begin_avc()) return false;
                 film.video_at=film.next_frame=key;
@@ -979,8 +1388,20 @@ static bool live_picture(uint32_t frame)
             unsigned key=mpeg_key(&film.dpg,frame);
             if (key>film.next_frame) restart_cursor(true,key,0);
         }
-        else if (film.points && film.points[frame/STEP].frame>film.next_frame)
+        else if (film.points && film.points[frame/STEP].frame>past)
+        {
+            uint32_t at=film.video_at, next=film.next_frame;
+            bool reset=film.reset;
             restart_cursor(true,frame,0);
+            if (film.next_frame<=past)
+            {
+                // It was none. Go on from here.
+                film.video_at=at;
+                film.next_frame=next;
+                film.reset=reset;
+            }
+        }
+        if (film.m4v) return m4v_picture(frame,2);
         if (frame>film.next_frame+1) frame=film.next_frame+1;
     }
     return picture(frame);
@@ -1037,6 +1458,11 @@ void movie_tick(void)
     uint64_t elapsed=clock>film.clock ? clock-film.clock : 0;
     if (elapsed>=film.total)
     {
+        if (v->memo && ppm_info()->loop)
+        {
+            if (!start(0,false,false)) failed();
+            return;
+        }
         movie_pause();
         v->ended=true;
         v->ms=v->duration;

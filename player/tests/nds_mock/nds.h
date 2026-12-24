@@ -13,6 +13,7 @@ typedef uint32_t u32;
 
 #define ALIGN(n) __attribute__((aligned(n)))
 #define BIT(n) (1u << (n))
+#define TWL_BSS
 
 // Timers (values produced by the simulation).
 uint16_t *mock_timer_data(int n);
@@ -41,7 +42,12 @@ static inline void DC_FlushRange(const void *p, uint32_t n) { (void)p; spu_test_
 static inline void DC_FlushRange(const void *p, uint32_t n) { (void)p; (void)n; }
 #endif
 static inline void *memUncached(void *address) { return address; }
+#ifdef MUSIC_UI_TEST
+extern uint32_t test_timing;
+static inline uint32_t cpuGetTiming(void) { return test_timing; }
+#else
 static inline uint32_t cpuGetTiming(void) { return 0; }
+#endif
 void swiWaitForVBlank(void);
 
 // Sound / FIFO.
@@ -70,13 +76,13 @@ static volatile uint16_t mock_dsp_reg;
 #define DSP_PCFG_MEMSEL_DATA 0
 #define DSP_PCFG_RLEN_16 0
 
+#define BUS_CLOCK 33513982u
 #ifdef MUSIC_UI_TEST
 #include "cover_gl.h"
 enum { KEY_A=1, KEY_B=2, KEY_SELECT=4, KEY_START=8, KEY_RIGHT=16, KEY_LEFT=32,
        KEY_UP=64, KEY_DOWN=128, KEY_R=256, KEY_L=512, KEY_X=1024, KEY_Y=2048,
        KEY_TOUCH=4096, KEY_LID=8192, POWER_2D_A=1, POWER_2D_B=2, PM_BACKLIGHT_TOP=4, PM_BACKLIGHT_BOTTOM=8,
        BATTERY_LEVEL_MASK=15, BATTERY_CHARGER_CONNECTED=16 };
-#define BUS_CLOCK 33513982u
 typedef struct { int px, py; } touchPosition;
 extern unsigned test_scanline;
 #define REG_VCOUNT test_scanline
@@ -89,10 +95,15 @@ extern unsigned test_keys_down;
 static inline uint32_t keysDown(void) { return test_keys_down; }
 static inline uint32_t keysHeld(void) { return 0; }
 static inline uint32_t keysCurrent(void) { return 0; }
+static inline uint32_t presses_now(void) { return 0; }        // arm9/source/presses.c
 static inline void scanKeys(void) {}
 static inline void powerOff(int b) { test_power &= ~b; }
 static inline void powerOn(int b) { test_power |= b; }
 static inline unsigned systemSetBacklightLevel(unsigned n) { return n; }
 static inline uint32_t getBatteryLevel(void) { return 12; }
+#else
+enum { KEY_B=2, KEY_LID=8192 };
+static inline uint32_t keysCurrent(void) { return 0; }
+static inline uint32_t presses_now(void) { return 0; }        // arm9/source/presses.c
 #endif
 #endif // NDS_MOCK_H__

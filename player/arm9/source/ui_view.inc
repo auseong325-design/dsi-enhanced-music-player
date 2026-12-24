@@ -3,15 +3,23 @@
 // Synchronous loads can take several seconds on a large scanned PDF. Keep
 // the previous page visible until the next one is ready and animate only
 // this small area while pumping audio. Repaint even if the load fails.
+static void wait_box(const char *text)
+{
+    rrect(TOP,50,76,156,40,T->line);
+    rrect(TOP,51,77,154,38,T->panel);
+    text_center(TOP,FONT_12,53,83,150,text,T->text);
+}
+
+void ui_seek_wait(void)
+{
+    wait_box(TX("위치 찾는 중","Finding the position"));
+    text_center(TOP,FONT_12,53,98,150,TX("버튼을 누르면 멈춤","Press a button to stop"),T->sub);
+    invalidate(TOP);
+}
+
 void ui_view_wait(unsigned step, bool cancel)
 {
-    if (!step)
-    {
-        rrect(TOP,50,76,156,40,T->line);
-        rrect(TOP,51,77,154,38,T->panel);
-        text_center(TOP,FONT_12,53,83,150,cancel ? TX("읽는 중   B 취소","Reading   B Cancel") :
-                    TX("읽는 중","Reading"),T->text);
-    }
+    if (!step) wait_box(cancel ? TX("읽는 중   B 취소","Reading   B Cancel") : TX("읽는 중","Reading"));
     for (unsigned i=0; i<5; i++)
         rrect(TOP,95+14*i,102,10,5,i==step%5 ? T->accent : T->line);
     invalidate(TOP);
@@ -66,10 +74,36 @@ static void view_bitmap(int s, const view_image_t *im, unsigned x, unsigned y,
     }
 }
 
+// The mark of a sticky note: empty where one can be stuck, in its colour
+// where one is.
+enum { NOTE_SLOT=9, FRAME_SLOT=5 };
+static void note_mark(int x,int y)
+{
+    const uint16_t paper=studio_page_note();
+    rect(BOT,x,y,11,11,T->bg);
+    if (paper) for (int i=1;i<10;i++) rect(BOT,x+1,y+i,i<7 ? 9 : 16-i,1,paper);
+    lcd_icon(x,y,IC_STICKY,paper ? RGB(84,72,52) : T->sub);
+}
+
+enum { PHOTO_Y = 81, PHOTO_H = 22 };
+static uint32_t wall_view(const reader_t *r) { return hi(hi(hi(hi(5,r->serial),r->gallery.revision),r->gallery.frame),r->gallery.rotation); }
+
 static void draw_gallery(const app_model_t *m, const reader_t *r)
 {
     const gallery_t *g=&r->gallery;
-    if (!changed(TOP,0,hi(hi(hi(78,g->revision),r->serial),m->locked))) return;
+    const bool note=changed(BOT,NOTE_SLOT,studio_page_note()), next=changed(TOP,FRAME_SLOT,g->frame);
+    if (!changed(TOP,0,hi(hi(hi(hi(78,g->revision),r->serial),m->locked),wall_is(wall_view(r)))))
+    {
+        if (note && !r->menu && !g->dual) note_mark(237,7);
+        if (!next) return;
+        // The next picture of an animation: the paper and the buttons stay
+        // as they are. Painted again every time, they were seen half done.
+        gallery_blit(g,utext_fb(TOP),false,media_pump_audio);
+        if (r->menu) return;
+        if (g->dual) gallery_blit(g,utext_fb(BOT),true,media_pump_audio);
+        else gallery_preview(g,utext_fb(BOT),9,27,133,105,T->accent);
+        return;
+    }
     if (g->w<256 || g->h<(g->dual ? 384u : 192u)) rect(TOP,0,0,256,192,0x8000);
     gallery_blit(g,utext_fb(TOP),false,media_pump_audio);
     media_pump_audio();
@@ -81,7 +115,8 @@ static void draw_gallery(const app_model_t *m, const reader_t *r)
         return;
     }
     rect(BOT,0,0,256,192,T->bg);
-    text(BOT,FONT_12,7,5,242,view_title(m),T->text);
+    text(BOT,FONT_12,7,5,222,view_title(m),T->text);
+    note_mark(237,7);
     rrect(BOT,5,23,141,113,T->line);
     rrect(BOT,6,24,139,111,T->panel);
     gallery_preview(g,utext_fb(BOT),9,27,133,105,T->accent);
@@ -92,8 +127,18 @@ static void draw_gallery(const app_model_t *m, const reader_t *r)
     text_center(BOT,FONT_12,148,48,104,g->pic.codec,T->text);
     snprintf(detail,sizeof(detail),"%u x %u",g->pic.width,g->pic.height);
     text_center(BOT,FONT_12,148,65,104,detail,T->sub);
-    pref_button(152,86,97,g->rotation!=0,TX("Y 회전","Y Rotate"));
-    pref_button(152,111,97,false,r->book ? TX("START 설정","START Tools") : TX("START 두 화면","START Span"));
+    if (r->book)
+    {
+        pref_button(152,86,97,g->rotation!=0,TX("Y 회전","Y Rotate"));
+        pref_button(152,111,97,false,TX("START 설정","START Tools"));
+    }
+    else
+    {
+        // What is seen above, as it is.
+        pref_button(152,PHOTO_Y,97,g->rotation!=0,TX("Y 회전","Y Rotate"));
+        pref_button(152,PHOTO_Y+PHOTO_H,97,false,TX("START 두 화면","START Span"));
+        pref_button(152,PHOTO_Y+2*PHOTO_H,97,wall_is(wall_view(r)),TX("배경으로","Backdrop"));
+    }
     text_center(BOT,FONT_12,3,146,250,m->locked ? TX("잠금","Locked") :
                 r->book ? TX("L/R 쪽 넘김   확대 후 드래그","L/R Pages   Drag after zoom") :
                 g->pic.animation ? (g->paused ? TX("A 재생   L/R 사진 이동","A Play   L/R Browse") :
@@ -113,7 +158,12 @@ static void draw_reader(const app_model_t *m)
     bool pages = r->kind == FILE_PAGES;
     uint32_t key = hi(hi(hi(hi(hi(18, r->page), r->zoom), r->x), r->y),
                       r->dark | (r->plain<<1) | (r->error<<2) | (m->locked<<3));
-    if (!changed(TOP,0,hi(hi(key,r->sheet),r->serial))) return;
+    const bool note=changed(BOT,NOTE_SLOT,studio_page_note());
+    if (!changed(TOP,0,hi(hi(key,r->sheet),r->serial)))
+    {
+        if (note && !r->menu && !(r->turn && !r->error)) note_mark(88,155);
+        return;
+    }
     uint16_t paper = pages ? (r->dark ? 0x8000 : 0xffff) : r->dark ? RGB(15,19,25) : T->panel;
     uint16_t ink = r->dark ? RGB(220,225,221) : T->text;
     if (r->sepia && !pages) {paper=RGB(247,231,196);ink=RGB(61,41,20);}
@@ -154,13 +204,7 @@ static void draw_reader(const app_model_t *m)
         for (int i=0; i<(int)r->lines; i++)
         {
             if (i == top) media_pump_audio();
-            const read_line_t *line = &r->rows[i];
-            int screen = i < top ? TOP : BOT;
-            int y = i < top ? 22 + i*step : 2 + (i-top)*step;
-            uint16_t tone = line_tone(r,line,ink);
-            if (line->quote) rect(screen,6,y,2,step-2,T->accent);
-            text(screen,r->zoom ? FONT_16 : FONT_12,line->quote ? 16 : 7,y,
-                 line->quote ? 230 : 242,line->text,tone);
+            reading_row(r,&r->rows[i],i < top ? TOP : BOT,i < top ? 22 + i*step : 2 + (i-top)*step,ink,paper);
         }
     }
     if (r->menu) {reading_tools(r);return;}
@@ -168,11 +212,12 @@ static void draw_reader(const app_model_t *m)
     rect(BOT,0,150,256,1,T->line);
     char pos[48];
     reading_position(r,pos,sizeof(pos));
-    text(BOT,FONT_12,5,154,97,pos,T->text);
+    text(BOT,FONT_12,5,154,80,pos,T->text);
+    note_mark(88,155);
     const char *style=pages ? TX("Y 반전","Y Invert") :
         r->kind==FILE_MD ? (r->plain ? TX("Y 제목","Y Style") : TX("Y 원문","Y Raw")) :
         r->dark ? TX("Y 기본","Y Day") : TX("Y 야간","Y Night");
-    text_center(BOT,FONT_12,102,154,65,style,T->sub);
+    text_center(BOT,FONT_12,106,154,62,style,T->sub);
     text_right(BOT,FONT_12,167,154,84,m->locked ? TX("잠금","Locked") :
                r->interval ? TX("자동 · 설정","Auto · Tools") : TX("START 설정","START Tools"),T->accent_dark);
     pref_button(2,169,60,false,TX("B 뒤로","B Back"));
@@ -185,7 +230,8 @@ static void draw_reader(const app_model_t *m)
 static void draw_movie(const app_model_t *m)
 {
     const movie_t *v = movie_state();
-    if (changed(TOP,0,hi(v->shown,v->error)) && !v->error)
+    const bool words = film_text_at(v->ms), frame = changed(TOP,0,hi(v->shown,v->error));
+    if ((frame || words) && !v->error)
     {
         // The top LCD has a single VRAM bitmap. A decode can finish at
         // any scanline. Present the complete frame early in blanking,
@@ -195,7 +241,10 @@ static void draw_movie(const app_model_t *m)
         if (line < 192 || line > 206) swiWaitForVBlank();
 #endif
         if (changed(TOP,1,hi(v->image.w,v->image.h))) rect(TOP,0,0,256,192,0x8000);
-        view_bitmap(TOP,&v->image,0,0,(192-v->image.h)/2,192,false);
+        const unsigned above = (192-v->image.h)/2;
+        const bool band = words || film_text_shown();
+        if (frame) view_bitmap(TOP,&v->image,0,0,above,band ? FILM_TEXT_Y-above : 192,false);
+        if (band) film_text_blit(utext_fb(TOP),&v->image);
     }
 
     // Keep controls in VRAM while time advances. Clearing the whole lower
@@ -205,25 +254,41 @@ static void draw_movie(const app_model_t *m)
     {
         rect(BOT,0,0,256,192,T->bg);
         rect(BOT,0,0,256,48,T->panel);
-        text(BOT,FONT_16,8,6,240,view_title(m),T->text);
-        snprintf(info,sizeof(info),"%s   %ux%u   %u.%u fps   %s",
-                 v->vp8 ? "VP8" : v->y4m ? "YUV" : v->raw ? "RGB" : v->mpeg2 ? "MPEG-2" : v->mpeg1 ? "MPEG-1" : v->avc ? "H.264" : "MJPEG",
+        const ppm_info_t *memo=v->memo ? ppm_info() : NULL;
+        if (memo && memo->author[0])
+        {
+            snprintf(info,sizeof(info),TX("%s의 움직이는 메모","Animated memo by %s"),memo->author);
+            text(BOT,FONT_16,8,6,240,info,T->text);
+        }
+        else text(BOT,FONT_16,8,6,240,view_title(m),T->text);
+        if (memo && strcmp(memo->author,memo->original))
+            snprintf(info,sizeof(info),TX("%u장   1초에 %u장   처음 그린 사람 %s","%u pages   %u a second   first drawn by %s"),
+                     (unsigned)memo->frames,(unsigned)memo->speed/100,memo->original);
+        else if (memo && memo->speed<100)
+            snprintf(info,sizeof(info),TX("%u장   2초에 1장","%u pages   one in two seconds"),(unsigned)memo->frames);
+        else if (memo)
+            snprintf(info,sizeof(info),TX("%u장   1초에 %u장","%u pages   %u a second"),(unsigned)memo->frames,(unsigned)memo->speed/100);
+        else snprintf(info,sizeof(info),"%s   %ux%u   %u.%u fps   %s",
+                 v->vp8 ? "VP8" : v->y4m ? "YUV" : v->raw ? "RGB" : v->mpeg2 ? "MPEG-2" : v->mpeg1 ? "MPEG-1" : v->avc ? "H.264" :
+                 v->div3 ? "DivX 3" : v->h263 ? "H.263" : v->m4v ? "MPEG-4" : "MJPEG",
                  v->image.w,v->image.h,(unsigned)(v->rate/v->scale),(unsigned)((v->rate*10/v->scale)%10),
                  v->vorbis ? "Vorbis" : v->opus ? "Opus" : v->mp2 ? "MP2" : v->aac ? "AAC" : v->mp3 ? "MP3" : v->sound ? "PCM" : TX("무음","Silent"));
         text(BOT,FONT_12,8,29,240,info,T->sub);
         button(BOT,"btn4",5,97,58,32,false,TX("B 뒤로","B Back"));
-        button(BOT,"btn4",68,97,58,32,false,"-10s");
-        button(BOT,"btn4",194,97,58,32,false,"+10s");
-        text_center(BOT,FONT_12,0,165,256,v->silent_fallback ? TX("강제 재생 · 음성 제외   B 목록","Force play · No audio   B Files") :
+        button(BOT,"btn4",68,97,58,32,false,memo ? TX("◀ 한 장","◀ Page") : "-10s");
+        button(BOT,"btn4",194,97,58,32,false,memo ? TX("한 장 ▶","Page ▶") : "+10s");
+        text_center(BOT,FONT_12,0,165,256,memo ? TX("▲▼ 음량   ◀▶ 한 장씩   B 목록","▲▼ Volume   ◀▶ Turn pages   B Files") : v->silent_fallback ? TX("강제 재생 · 음성 제외   B 목록","Force play · No audio   B Files") :
                     v->forced ? TX("강제 재생   ◀▶ 이동   B 목록","Force play   ◀▶ Seek   B Files") :
+                    film_text_any() ? TX("START 자막   ▲▼ 음량   ◀▶ 이동","START Subtitles   ▲▼ Volume   ◀▶ Seek") :
                     TX("▲▼ 음량   ◀▶ 이동   B 목록","▲▼ Volume   ◀▶ Seek   B Files"),T->sub);
     }
-    if (changed(BOT,1,v->ms/1000))
+    if (changed(BOT,1,v->memo ? v->shown : v->ms/1000))
     {
         char a[20], b[20];
         fmt_time(a,sizeof(a),v->ms);
         fmt_time(b,sizeof(b),v->duration);
         snprintf(info,sizeof(info),"%s / %s",a,b);
+        if (v->memo) snprintf(info,sizeof(info),TX("%u / %u장","Page %u of %u"),(unsigned)v->shown,(unsigned)ppm_info()->frames);
         rect(BOT,10,50,158,24,T->bg);
         text(BOT,FONT_12,10,55,158,info,T->text);
     }
@@ -234,6 +299,7 @@ static void draw_movie(const app_model_t *m)
         text_right(BOT,FONT_12,168,55,78,m->vol_db < -40 ? TX("음소거","Mute") : info,T->sub);
     }
     unsigned progress = (uint64_t)v->ms*240/v->duration;
+    if (v->memo) progress = v->shown*240/ppm_info()->frames;
     if (changed(BOT,3,progress))
     {
         // Drawing directly to BG2 exposed the cleared bar for a scanline
@@ -256,9 +322,20 @@ static void draw_movie(const app_model_t *m)
         button(BOT,"btn4",131,97,58,32,!v->paused,v->ended ? TX("다시","Replay") :
                v->paused ? TX("재생","Play") : TX("일시정지","Pause"));
     }
-    if (changed(BOT,5,v->error | (m->locked<<1)))
+    if (film_text_any() && !v->error && !m->locked)
     {
-        rect(BOT,0,136,256,24,T->bg);
+        film_text_label(info,sizeof(info));
+        if (changed(BOT,5,hs(6,info)))
+        {
+            rect(BOT,0,132,256,28,T->bg);
+            pref_button(5,137,58,false,TX("L -0.5초","L -0.5 s"));
+            pref_button(68,137,121,false,info);
+            pref_button(194,137,58,false,TX("+0.5초 R","+0.5 s R"));
+        }
+    }
+    else if (changed(BOT,5,v->error | (m->locked<<1)))
+    {
+        rect(BOT,0,132,256,28,T->bg);
         text_center(BOT,FONT_12,0,142,256,v->error ? TX("영상 읽기 실패","Cannot decode video") :
                     m->locked ? TX("잠금","Locked") : TX("A 재생/멈춤   X 처음   Y 음소거","A Play/Pause   X Restart   Y Mute"),T->text);
     }
@@ -285,7 +362,7 @@ static app_action_t view_touch(const app_model_t *m, int x, int y, uint32_t down
         {
             if (!(down&KEY_TOUCH)) return act(ACT_NONE,0);
             unsigned height=turn ? 256 : 192, width=turn ? 192 : 256;
-            int start=turn ? 25 : 22, step=turn ? 25 : 18;
+            int start=turn ? 25 : 22, step=turn ? 22 : 16;
             if (y>=start && y<start+step*READER_ITEMS)
             {
                 int item=(y-start)/step;
@@ -318,8 +395,14 @@ static app_action_t view_touch(const app_model_t *m, int x, int y, uint32_t down
                            x<96 ? READ_PREV : READ_NEXT);
             return act(ACT_NONE,0);
         }
-        if (photo && !r->gallery.dual && (down & KEY_TOUCH) && x>=148 && y>=84 && y<136)
-            return act(ACT_VIEW_MOVE, y<109 ? READ_STYLE : r->book ? READ_MENU : READ_DUAL);
+        if (photo && !r->gallery.dual && !r->book && (down & KEY_TOUCH) && x>=148 && y>=PHOTO_Y-1 && y<PHOTO_Y+3*PHOTO_H)
+        {
+            int row=(y-PHOTO_Y+1)/PHOTO_H;
+            return row==2 ? act(ACT_WALL,(int32_t)wall_view(r)) : act(ACT_VIEW_MOVE,row ? READ_DUAL : READ_STYLE);
+        }
+        if (photo && !r->gallery.dual && r->book && (down & KEY_TOUCH) && x>=148 && y>=84 && y<136)
+            return act(ACT_VIEW_MOVE, y<109 ? READ_STYLE : READ_MENU);
+        if (photo && !r->gallery.dual && (down & KEY_TOUCH) && x>=228 && y<23) return act(ACT_STUDIO,STUDIO_STICKY);
         if ((down & KEY_TOUCH) && (y < 150 || (photo && r->gallery.dual)))
         {
             view_x=x; view_y=y;
@@ -342,6 +425,7 @@ static app_action_t view_touch(const app_model_t *m, int x, int y, uint32_t down
             return act(ACT_NONE,0);
         }
         if (!(down & KEY_TOUCH)) return act(ACT_NONE,0);
+        if (y<168 && !photo && x>=80 && x<106) return act(ACT_STUDIO,STUDIO_STICKY);
         if (y<168 && !photo && x>=164) return act(ACT_VIEW_MOVE,READ_MENU);
         if (y < 168) return act(ACT_VIEW_MOVE,photo ? (r->gallery.pic.animation ? READ_PLAY : READ_DUAL) : READ_STYLE);
         if (x < 64) return act(ACT_VIEW_CLOSE,0);
@@ -350,7 +434,9 @@ static app_action_t view_touch(const app_model_t *m, int x, int y, uint32_t down
     if (!(down & KEY_TOUCH)) return act(ACT_NONE,0);
     if (y >= 68 && y <= 92)
         return act(ACT_VIEW_MOVE,MOV_SEEK + (x <= 8 ? 0 : x >= 248 ? 1000 : (x-8)*1000/240));
-    if (y < 94 || y > 134) return act(ACT_NONE,0);
+    if (film_text_any() && y >= 133 && y <= 160)
+        return act(ACT_FILM_TEXT,x < 66 ? -500 : x < 192 ? 0 : 500);
+    if (y < 94 || y > 132) return act(ACT_NONE,0);
     if (x < 64) return act(ACT_VIEW_CLOSE,0);
     return act(ACT_VIEW_MOVE,x < 128 ? MOV_BACK : x < 192 ? MOV_TOGGLE : MOV_FORWARD);
 }

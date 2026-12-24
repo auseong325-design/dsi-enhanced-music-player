@@ -23,8 +23,11 @@
 #include <stdexcept>
 #include <vector>
 
-class TestUsbCart final : public melonDS::NDSCart::CartHomebrew
+// This class is the plain pair of devices: the PC takes the music, or plays
+// through the console. The linked speaker has its own host, usb_link_cart.h.
+class TestUsbCart : public melonDS::NDSCart::CartHomebrew
 {
+protected:
     using Base=melonDS::NDSCart::CartHomebrew;
     using Word=melonDS::u32;
     using Byte=melonDS::u8;
@@ -86,7 +89,7 @@ class TestUsbCart final : public melonDS::NDSCart::CartHomebrew
     {
         event(0x30000000u|(n<<8)|endpoint);
     }
-    void tick()
+    virtual void tick()
     {
         system->ScheduleEvent(Timer,true,33514,0,0);
         if (!enabled || !irq) return;
@@ -136,7 +139,7 @@ class TestUsbCart final : public melonDS::NDSCart::CartHomebrew
         open=0;
         queue=-1;
     }
-    void control()
+    virtual void control()
     {
         spend(sub==1?1000:sub==8?8:sub==16 && ep&128?5+len*0.05:4);
         if (!ready && sub!=1 && sub!=14) { kill("USB register without a clock"); return; }
@@ -162,6 +165,7 @@ class TestUsbCart final : public melonDS::NDSCart::CartHomebrew
                 open=1; break;
             case 14: events.clear(); break;
             case 16:
+                if (bank>1) throw std::runtime_error("no such bank");
                 if (ep==0 && len==0) complete(0,0);
                 else if (ep && (!open || queue>=0))
                 {
@@ -218,7 +222,7 @@ public:
         nds.RegisterEventFuncs(Timer,this,{[](void *p,Word){static_cast<TestUsbCart*>(p)->tick();}});
         nds.ScheduleEvent(Timer,false,33514,0,0);
     }
-    void finish()
+    virtual void finish()
     {
         system->CancelEvent(Timer);
         system->UnregisterEventFuncs(Timer);
@@ -273,7 +277,8 @@ public:
             return Base::ROMCommandStart(slot,c);
         }
         len=(c[4]<<24)|(c[5]<<16)|(c[6]<<8)|c[7];
-        if (bank>1 || (command==0xe9 && sub>1) || len<0 || len>512)
+        // The low byte of an OPEN is the transfer type, elsewhere a bank.
+        if ((bank>1 && !(command==0xe8 && sub==13)) || (command==0xe9 && sub>1) || len<0 || len>512)
             throw std::runtime_error("invalid cartridge command");
         if (command==0xe8) control();
         else spend(command==0xe9 && !len?5:3);

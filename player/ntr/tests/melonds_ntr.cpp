@@ -21,6 +21,7 @@
 #include "NDS.h"
 #include "NDSCart.h"
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -51,6 +52,7 @@ constexpr int NFIELDS = sizeof(fields) / sizeof(fields[0]);
 // Words appended behind the two text fields.
 static const char *const more[] = {
     "list_top", "row_flags", "fav_count", "scan_seen", "scan_frames", "save_state",
+    "drawer", "note",
 };
 constexpr int NMORE = sizeof(more) / sizeof(more[0]);
 constexpr int PATH = 160, TITLE = 64;
@@ -86,6 +88,10 @@ int main(int argc, char **argv)
     console->Reset();
     console->SetNDSCart(std::move(cart));
     console->SetupDirectBoot("ds_music.nds");
+    int date[6];                    // CLOCK="2026 10 9 21 30 0"; without it the emulated chip starts in 2000
+    if (const char *text = std::getenv("CLOCK"))
+        if (std::sscanf(text, "%d %d %d %d %d %d", date, date + 1, date + 2, date + 3, date + 4, date + 5) == 6)
+            console->RTC.SetDateTime(date[0], date[1], date[2], date[3], date[4], date[5]);
     console->Start();
 
     std::ofstream pcm("out.s16", std::ios::binary);
@@ -96,6 +102,16 @@ int main(int argc, char **argv)
     for (auto f : more) probe << " " << f;
     probe << " path title\n";
     std::ifstream sequence("sequence.txt");
+    // The picture at the start is the business of test_opening.py. For every
+    // other test B ends it, and the frames count from where the player comes
+    // up in as many of them as it did without a picture.
+    for (int i = std::getenv("OPENING") ? 22 : 0; i < 22; i++)
+    {
+        console->SetKeyMask(0xFFFu ^ (i >= 12 && i < 16 ? 2 : 0));
+        console->RunFrame();
+        s16 out[4096];
+        console->SPU.ReadOutput(out, 2048);
+    }
     int pad, lid, x, y, capture;
     int frames = 0, total = 0;
     bool closed = false, touched = false;
@@ -157,8 +173,24 @@ int main(int argc, char **argv)
         }
         frames++;
     }
+    if (std::getenv("RAM"))         // For a look at the memory afterwards
+    {
+        std::ofstream("ram.bin", std::ios::binary).write((char *)console->MainRAM, 4 << 20);
+        std::ofstream("dtcm.bin", std::ios::binary).write((char *)console->ARM9.DTCM, 16384);
+        std::ofstream r("regs.txt");
+        r << std::hex << "cpsr " << console->ARM9.CPSR << "\nr";
+        for (u32 v : console->ARM9.R) r << " " << v;
+        r << "\nabort sp lr spsr";
+        for (u32 v : console->ARM9.R_ABT) r << " " << v;
+        r << "\nundefined sp lr spsr";
+        for (u32 v : console->ARM9.R_UND) r << " " << v;
+        r << "\nsupervisor sp lr spsr";
+        for (u32 v : console->ARM9.R_SVC) r << " " << v;
+        r << "\n";
+    }
     console->Stop(Platform::StopReason::External);
-    std::fprintf(stderr, "frames=%d samples=%d probe=%08x\n", frames, total, probe_at);
+    std::fprintf(stderr, "frames=%d samples=%d probe=%08x pc=%08x lr=%08x\n", frames, total, probe_at,
+                 console->ARM9.R[15], console->ARM9.R[14]);
     console.reset();    // writes the card back to sd/
     pcm.close();
     timing.close();

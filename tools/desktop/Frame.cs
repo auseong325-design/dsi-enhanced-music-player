@@ -7,7 +7,7 @@ internal sealed partial class StudioForm
 {
     private static readonly string BuildLabel =
         (System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(
-            typeof(StudioForm).Assembly)?.InformationalVersion ?? "DSi Music").Split('+')[0].Replace("-alpha.", " α");
+            typeof(StudioForm).Assembly)?.InformationalVersion ?? "").Split('+')[0].Replace("-alpha.", " α");
 
     private RectangleF Body => LibraryLayout ? In(work, 2) : R(work.X + 2, work.Y + 41, work.Width - 4, work.Height - 43);
 
@@ -31,8 +31,7 @@ internal sealed partial class StudioForm
             c.Fill(R(0,0,width,height),Skin.Hex("ece9d8"));
             xp.Bliss(c,R(4,bar,width-8,height-bar-4));
             xp.Caption(c,width,bar);
-            c.Text("DSi Music",R(bar+2,2,120,bar),Skin.Hex("003399"),17,true,StringAlignment.Near,"Trebuchet MS");
-            c.Text("DSi Music",R(bar+1,1,120,bar),Color.White,17,true,StringAlignment.Near,"Trebuchet MS");
+            DrawBrand(c,bar,Skin.Hex("003399"),Color.White);
         }
         else
         {
@@ -41,16 +40,13 @@ internal sealed partial class StudioForm
             c.Sprite("top_now", R(1, 1, width - 2, bar), R(1, 0, 207, 16));
             if (!flat) c.Grad(R(1, 2, width - 2, bar * .44f), A(Color.White, s.Dark ? 32 : 56), A(Color.White, 5));
             c.Fill(R(1, bar, width - 2, 1), A(Color.Black, 110));
-            c.Image(s.Cover, R(10, 6, bar - 10, bar - 10), pixel: s.Id == "arcade");
-            c.Frame(R(9, 5, bar - 8, bar - 8), A(Color.White, 150));
-            c.Text("DSi Music", R(bar + 6, 2, 115, bar), A(Color.Black, 120), 18, true, StringAlignment.Near, "Tahoma");
-            c.Text("DSi Music", R(bar + 6, 1, 115, bar), s.Bar, 18, true, StringAlignment.Near, "Tahoma");
+            DrawBrand(c, bar, A(Color.Black, 120), s.Bar);
         }
         if(s.Id=="classicamp") AmpRails(c,bar);
         if(s.Id=="diner") DinerFrame(c,bar);
         if (!mini && width >= 976)
         {
-            float x = bar + 123;
+            float x = bar + 123 - (prefs.Icon ? 0 : NoIcon);
             c.Fill(R(x, 9, 1, bar - 16), A(s.Bar, 95));
             c.Text(s.Name, R(x + 14, 1, Math.Min(148, width - 824), bar), s.Bar, 14, true, StringAlignment.Near, "Tahoma");
             c.Hit("go.themes", T("테마 보관함", "Skins"), R(x + 5, 6, Math.Min(145, width - 824), bar - 10), () => Go(Sheet.Themes));
@@ -63,11 +59,23 @@ internal sealed partial class StudioForm
         }
     }
 
+    private const float NoIcon = 27;            // the wordmark moves this far to the left without the icon
+
+    private void DrawBrand(Canvas c, float bar, Color shade, Color ink)
+    {
+        float side = bar < 36 ? 26 : 32;        // the mini player has a lower strip
+        if (prefs.Icon) Brand.Icon(c, R(21 - side / 2, bar / 2 + 1 - side / 2, side, side));
+        float x = prefs.Icon ? 41 : 41 - NoIcon;
+        float foot = MathF.Floor(bar / 2) + 8;
+        Brand.Mark(c, x + 1, foot + 1, 14, shade);
+        Brand.Mark(c, x, foot, 14, ink);
+    }
+
     private void DrawTabs(Canvas c)
     {
         if (LibraryLayout) { DrawSidebar(c); return; }
-        string[] labels = prefs.English ? ["PC Music", "Send", "Receive", "Convert", "Connect", "Skins"]
-                                     : ["PC 음악", "보내기", "받기", "변환", "연결", "테마"];
+        string[] labels = prefs.English ? ["PC Music", "Send", "Receive", "Convert", "Connect", "Skins", "Drawer"]
+                                     : ["PC 음악", "보내기", "받기", "변환", "연결", "테마", "서랍"];
         for (int i = 0; i < labels.Length; i++)
         {
             var dest = (Sheet)i;

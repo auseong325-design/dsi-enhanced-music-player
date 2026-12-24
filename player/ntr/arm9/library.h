@@ -19,21 +19,23 @@
 #define LIB_ROOT            "fat:/"
 #define LIB_MAX_ENTRIES     4096
 #define LIB_MAX_FAVORITES   256
-#define LIB_HEAP_RESERVE    (256u * 1024)   // kept free for the decoders while listing
+#define LIB_HEAP_RESERVE    (640u * 1024)   // kept free for the decoders and their codec files
 
 typedef enum { LIST_FOLDER = UI_LIST_FOLDER, LIST_FAVORITES = UI_LIST_FAVORITES,
                LIST_SETTINGS = UI_LIST_SETTINGS, LIST_PLAYLIST = UI_LIST_PLAYLIST } list_kind_t;
 
 // Settings page rows (order as shown).
 enum { SET_LANGUAGE, SET_RESUME, SET_LID, SET_SOUND, SET_SCREEN, SET_PALETTE, SET_SHUFFLE,
-       SET_REPEAT, SET_SAVER, SET_VISUAL, SET_FIND, SET_INFO_CPU, SET_INFO_MEMORY, SET_INFO_VERSION, SET_ROWS };
+       SET_REPEAT, SET_SAVER, SET_VISUAL, SET_START, SET_FIND, SET_INFO_CPU, SET_INFO_MEMORY, SET_INFO_VERSION, SET_ROWS };
+
+enum { ROOT_FAVORITES, ROOT_SETTINGS, ROOT_DRAWER, ROOT_ROWS };
 
 typedef struct {
     list_kind_t kind;
     char cwd[512];          // folder with trailing '/'; LIB_ROOT for favourites
     entry_t *entries;       // real entries (favourites: paths relative to LIB_ROOT)
     int count;
-    int virt;               // virtual rows before the entries (root folder: 2)
+    int virt;               // virtual rows before the entries (root folder: ROOT_ROWS)
     int cursor, top;        // over virt + count rows
     bool truncated;         // partial: entry limit, memory, or a read error on the way
     uint32_t serial;        // changes on any content/cursor change

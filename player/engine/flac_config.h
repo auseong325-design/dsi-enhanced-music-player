@@ -6,5 +6,10 @@
 #ifndef DR_FLAC_BUFFER_SIZE
 #define DR_FLAC_BUFFER_SIZE 1024
 #endif
+#include <stdint.h>
 #include "dr_flac.h"
+// Continue at another frame boundary, after the caller moved the input there.
+void flac_restart(drflac *f, uint64_t frame);
+// More than two channels as a stereo mix. mask: speakers in WAVE order, 0 for the usual ones.
+int flac_mixed(drflac *f, uint32_t mask, int32_t *out, int max);
 #endif

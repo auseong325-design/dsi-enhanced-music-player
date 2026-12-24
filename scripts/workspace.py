@@ -95,7 +95,7 @@ def check_standard(outputs):
     for language in range(8):
         start = banner + 0x240 + language * 256
         title = binary[start:start + 256].decode("utf-16le").rstrip("\0").splitlines()
-        if title != ["DSi Music", "Player / USB / Wi-Fi", "v" + version[1]]:
+        if title != ["DSi Fliptune", "Player / USB / Wi-Fi", "v" + version[1]]:
             raise SystemExit(f"Unexpected title in language slot {language}")
     print(f"Checked unified ROM and {len(theme_ids)} themes:", digests[rom.name])
     return version[1], digests
@@ -154,6 +154,7 @@ LINK_NOTICES = ("DSWifi-LICENSE.txt", "lwip-LICENSE.txt", "DSWifi-Mbed-TLS-LICEN
 PC_NOTICES = ("DotNet-LICENSE.txt", "WindowsDesktop-LICENSE.txt", "DotNet-THIRD-PARTY-NOTICES.txt")
 PC_NAME = "DSi-Music.exe"
 DIST = ROOT / "distribution"
+FORMATS = "docs/DSi-Music/Formats.md"
 
 
 def add_text(entries, dest, path, base=ROOT):
@@ -169,6 +170,7 @@ def player_documents(outputs):
     add_text(entries, "NOTICE.txt", ROOT / "NOTICE.txt")
     for name in ("QuickStart.ko.md", "QuickStart.en.md", "CREDITS.md"):
         add_text(entries, name, DIST / name)
+    add_text(entries, "Formats.md", ROOT / FORMATS)
     for dest, path in [("USB-NOTICE.txt", "usb/NOTICE"), ("LICENSE.dspico.txt", "usb/LICENSE.dspico.txt"),
                        ("WiFi-NOTICE.txt", "wifi/NOTICE")]:
         add_text(entries, "licenses/" + dest, ROOT / "player/experiments" / path)
@@ -188,7 +190,7 @@ def rom_notices(entries, root=ROOT, prefixes=None):
         dest = "licenses/" + spec[3]
         # The component notes contain paths relative to the source tree. Keep
         # their exact text in a binary package without creating dead hyperlinks.
-        if spec[3].startswith("codecs/") and dest.endswith(".md"):
+        if spec[3].startswith(("codecs/", "formats.twl/")) and dest.endswith(".md"):
             dest = dest[:-3] + ".txt"
         if prefixes is not None and not dest.startswith(prefixes):
             continue
@@ -229,7 +231,7 @@ def desktop_inventory(outputs, digests):
         ("Desktop.md", VAULT / "Desktop.md"),
         ("Media.ko.txt", ROOT / "scripts/media-guide.ko.txt"),
         *((f"images/{name}.png", VAULT / f"images/{name}.png") for name in
-          ("pc-itunes", "pc-ipod", "pc-ipod-songs", "pc-amp98", "pc-diner", "pc-themes", "pc-themes-sharp", "pc-mini", "pc-player", "pc-library", "pc-search", "pc-link", "pc-usb", "pc-lyrics", "pc-level",
+          ("pc-itunes", "pc-ipod", "pc-ipod-songs", "pc-amp98", "pc-diner", "pc-themes", "pc-themes-sharp", "pc-mini", "pc-player", "pc-library", "pc-search", "pc-link", "pc-usb", "pc-sync", "pc-now", "pc-month", "pc-lyrics", "pc-level", "pc-drawer", "pc-drawer-tape", "pc-drawer-ds",
            "wifi-menu", "wifi-panel", "usb-start")),
         *(("licenses/" + name, pc / name) for name in PC_NOTICES),
         ("PC/Install-Converter.cmd", ROOT / "scripts/Install-Converter.cmd"),
@@ -254,18 +256,17 @@ DS_ROM = "ds_music.nds"
 # Include only the decoders linked by the NTR build and the exact optional skin set.
 DS_NOTICES = ("licenses/TJpgDec.txt", "licenses/toolchain/", "licenses/fonts/", "licenses/codecs/helix/", "licenses/codecs/drflac/")
 DS_NOTICES += ("licenses/kjmp2.txt", "licenses/codecs/kjmp2/",
-               "licenses/codecs/plmpeg/", "licenses/codecs/wuffs/")
+               "licenses/codecs/plmpeg/", "licenses/codecs/wuffs/", "licenses/codecs/helix_aac/", "licenses/codecs/opus/")
+DS_NOTICES += tuple(f"licenses/formats.twl/{name}/" for name in ("alac", "ape", "gme", "midi", "sid", "vgm", "wma", "wv", "xmp"))
 DS_EXTRAS = {
-    "licenses/gme-LGPL.txt": "player/ntr/vendor/gme/LICENSE.txt",
-    "licenses/xmp-MIT.txt": "player/ntr/vendor/xmp/LICENSE.txt",
-    "licenses/NTR-notes.txt": "player/ntr/vendor/README.md",
+    "Formats.md": FORMATS,
     "tools/to_dpg.py": "player/ntr/tools/to_dpg.py",
     "tools/pack_skins.py": "player/ntr/tools/pack_skins.py",
     **{f"_dsmusic/skins/{name}.dsk": f"player/ntr/skins/{name}.dsk"
        for name in ("arcade berry crystal diner folder ion ipod itunes matte matrix "
                     "metro orbit pop prism pulse soda stride studio").split()},
 }
-DS_SHOTS = 20
+DS_SHOTS = 23
 PNG = b"\x89PNG\r\n\x1a\n"
 
 
@@ -283,14 +284,22 @@ def ds_name(version):
 
 def ds_rom(outputs, version):
     """The NTR ROM from its own build folder. It never needs a DSi build."""
-    from check_ds import verify
+    from check_ds import CODECS, codec_files, verify
     folder = outputs / "ds"
-    digest = verify_manifest(folder, "ds_music.sha256", {DS_ROM})[DS_ROM]
+    codecs = [f"codecs/{name}.bin" for name in CODECS]
+    digest = verify_manifest(folder, "ds_music.sha256", {DS_ROM, *codecs})[DS_ROM]
     entries = {}
     add_text(entries, "roms/" + DS_ROM, folder / DS_ROM, folder)
     if entries["roms/" + DS_ROM][1] != digest:
         raise SystemExit("DS ROM changed after its manifest was checked")
-    verify((folder / DS_ROM).read_bytes(), version)
+    data = (folder / DS_ROM).read_bytes()
+    verify(data, version)
+    # Launchers that do not tell the program where its ROM is need the decoders on the card.
+    inside = codec_files(data)
+    for name in codecs:
+        add_text(entries, "_dsmusic/" + name, folder / name, folder)
+        if (folder / name).read_bytes() != inside[Path(name).name]:
+            raise SystemExit(f"{name} differs from the one in the ROM")
     print(f"Checked DS ROM {version} with a 32 KiB DLDI stub:", digest)
     return entries
 
@@ -315,11 +324,11 @@ def ds_documents(root, version):
     entries = {}
     add_text(entries, "START.txt", dist / "DS-START.txt", root)
     add_text(entries, "DS-Music.md", vault / "DS.md", root)
-    if not entries["START.txt"][0].read_text("utf8").startswith(f"DS Music {version} "):
+    if not entries["START.txt"][0].read_text("utf8").startswith(f"DS Fliptune {version} "):
         raise SystemExit("DS-START.txt does not name the current version")
     guide = entries["DS-Music.md"][0].read_text("utf8")
     title = guide.split("\n", 1)[0].rstrip("\r")
-    if not title.startswith("# DS Music ") or not title.endswith(" " + version):
+    if not title.startswith("# DS Fliptune ") or not title.endswith(" " + version):
         raise SystemExit("DS.md does not name the current version")
     for dest in ds_images(guide):
         add_text(entries, dest, vault / dest, root)
@@ -445,7 +454,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     private = () if SNAPSHOT else ("resume", "open", "backup-check")
     parser.add_argument("action", choices=(*private, "check", "build", "rust", "teak", "usb", "reproduce",
-                                          "emulate", "emulate-video", "emulate-media", "emulate-formats", "emulate-labs", "emulate-all",
+                                          "emulate", "emulate-video", "emulate-media", "emulate-formats", "emulate-drawer", "emulate-labs", "emulate-all",
                                           "emulate-usb", "emulate-usb-local", "desktop", "emulate-teak-dma", "stage", "stage-desktop", "stage-ds", "gallery",
                                           "wifi", "test-wifi", "test-desktop", "emulate-wifi", "emulate-wifi-local", "reproduce-desktop"))
     action = parser.parse_args().action
@@ -480,6 +489,7 @@ def main():
         prefix = ["wsl.exe", "-d", "Ubuntu", "--exec"] if os.name == "nt" else []
         if action.startswith("emulate"):
             flavor = {"emulate": "spu", "emulate-video": "video", "emulate-media": "media", "emulate-formats": "formats",
+                      "emulate-drawer": "drawer",
                       "emulate-labs": "labs", "emulate-all": "all",
                       "emulate-usb": "usb", "emulate-usb-local": "usb-local",
                       "emulate-wifi": "wifi", "emulate-wifi-local": "wifi-local",

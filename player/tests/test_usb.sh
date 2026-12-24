@@ -6,17 +6,26 @@ gcc -std=gnu11 -O1 -Wall -Werror -Wextra -g -fsanitize=address,undefined -fno-sa
 ./test_usb
 gcc -std=gnu11 -O1 -Wall -Werror -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=all -I"$usb" "$usb"/arm7/uac.c player/tests/test_usb_out.c -o test_usb_out
 ./test_usb_out
+gcc -std=gnu11 -O1 -Wall -Werror -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=all -DUAC_TEST_DATA -I"$usb" -Iplayer/tests "$usb"/arm7/uac.c player/tests/test_usb_link.c -o test_usb_link
+./test_usb_link
+./test_usb_link 20261223 app
+gcc -std=gnu11 -O1 -Wall -Werror -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=all -I"$usb" -Iplayer/tests -Iplayer/arm9/source "$usb"/arm9/song.twl.c player/tests/test_usb_song.c -o test_usb_song
+./test_usb_song
+gcc -std=gnu11 -O1 -Wall -Werror -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=all -I"$usb" "$usb"/arm9/volume.twl.c player/tests/test_usb_volume.c -lm -o test_usb_volume
+./test_usb_volume
+gcc -std=gnu11 -O1 -Wall -Werror -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=all -I"$usb" "$usb"/arm7/knob.c player/tests/test_usb_knob.c -o test_usb_knob
+./test_usb_knob
 
 usb=player/experiments/usb
 cc=(-std=gnu11 -O2 -fno-omit-frame-pointer -Wall -Wextra -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all -Iplayer/tests/pico_mock -Iplayer/common -I"$usb" -Iplayer/build)
 gcc "${cc[@]}" player/tests/test_usb_gate.c -o usb_gate
 ./usb_gate
-gcc -Iplayer/tests/session_mock "${cc[@]}" "$usb"/arm9/gate.c player/tests/test_usb_session.c -o usb_session
+gcc -Iplayer/tests/session_mock "${cc[@]}" -Iplayer/tests "$usb"/arm9/{gate,volume.twl,song.twl}.c -Wl,--wrap=pc_song_open,--wrap=pc_song_close player/tests/test_usb_session.c -lm -o usb_session
 ./usb_session
 gcc "${cc[@]}" -DARM7 -no-pie -Wl,--section-start=.test_audio=0x02200000 "$usb"/arm7/*.c player/tests/test_usb_slot.c -o test_slot
-for mode in {0..11};do timeout 8 ./test_slot "$mode" || { echo "slot fault $mode";exit 1; }; done
+for mode in {0..13};do timeout 8 ./test_slot "$mode" || { echo "slot fault $mode";exit 1; }; done
 echo 'USB fault PASS: DMA in use, removal, timeout, frozen clock, transfer conflict, recovery, firmware pace'
-gcc -std=gnu11 -O2 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I"$usb" -Iplayer/engine -Iplayer/arm9/source -Iplayer/common "$usb"/arm9/receiver.c player/engine/{resampler,src_tables}.c player/tests/test_usb_receiver.c -o ./test_receiver
+gcc -std=gnu11 -O2 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I"$usb" -Iplayer/engine -Iplayer/arm9/source -Iplayer/common "$usb"/arm9/receiver.c player/engine/{resampler,src_design.twl,src_tables,eq,eq_tables,tone}.c player/tests/test_usb_receiver.c -lm -o ./test_receiver
 ./test_receiver
 
 usb=player/experiments/usb

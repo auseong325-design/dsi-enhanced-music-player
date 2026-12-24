@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The PC and the console as one library, without a window. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <DefineConstants>$(DefineConstants);WIFI_TEST</DefineConstants>
+    <AssemblyName>DesktopTests</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <Compile Include="..\..\desktop\DrawerStore.cs;..\..\desktop\DrawerMedia.cs;..\..\desktop\DrawerBackup.cs;..\..\desktop\Sync*.cs;..\..\desktop\LinkMessages.cs;..\..\wifi\DeviceLink.cs;..\..\wifi\IDeviceLink.cs;..\..\wifi\Pairing.cs;..\..\wifi\Wire.cs" Exclude="..\..\desktop\SyncPage*.cs" LinkBase="Shared" />
+  </ItemGroup>
+</Project>

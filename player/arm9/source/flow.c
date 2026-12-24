@@ -56,6 +56,7 @@ static bool dirty = true, shown, moving;
 static bool crowded;        // Opening a neighbour could read a large folder
 static uint16_t frame_color = 0xFFFF;
 static int side_shade = 24, gloss_alpha = 4;
+static const uint16_t *style_note, *style_folder;   // of the theme, which outlives them
 
 // The storage driver must only see 32-byte-aligned buffers (see
 // engine/decoder.c).
@@ -131,11 +132,20 @@ void flow_set_style(const uint16_t *note, const uint16_t *folder, uint16_t frame
     frame_color = frame | 0x8000;
     side_shade = shade;
     gloss_alpha = gloss;
+    style_note = note;
+    style_folder = folder;
     upload(PH_NOTE, note);
     upload(PH_FOLDER, folder);
     // Covers are framed in the new colour: load them again.
     for (int i = 0; i < COVERS; i++)
         slots[i].entry = -1;
+}
+
+void flow_restore(void)
+{
+    flow_show(false);
+    if (style_note) flow_set_style(style_note, style_folder, frame_color, side_shade, gloss_alpha);
+    revision--;
 }
 
 void flow_show(bool on)
@@ -268,6 +278,10 @@ static void render(const browser_t *br)
     glFlush(GL_TRANS_MANUALSORT);
 }
 
+void flow_forget(void) { revision--; }
+
+static char song[512], asked[512];      // of track_art and folder_art, which are not finished with these
+
 bool flow_frame(const browser_t *br)
 {
     if (revision != br->revision || strcmp(cwd, br->cwd) != 0)
@@ -281,6 +295,7 @@ bool flow_frame(const browser_t *br)
         drag = FLOW_NO_DRAG;
         dirty = true;
         cover_forget();
+        song[0]=asked[0]='\0';
         unsigned bytes = 0;
         for (int i = 0; i < br->count && bytes < COVER_DIR_BYTES; i++)
             bytes += cover_dir_bytes(br->entries[i].name);
@@ -379,39 +394,70 @@ static void shrink(void)
         }
 }
 
+// Both return 1 with the picture in cover, 0 without one, -1 for "go on in the
+// next turn". What is known by then is kept for the same path.
 static int track_art(const char *path)
 {
     static track_info_t info;
-    if (!decoder_supported(path) || !decoder_probe(path,&info)) return 0;
-    if (cover_load(path,&info,cover,COVER_BOX,media_art_background())) return 1;
-    return art_last_error==-1 ? -1 : 0;
+    static bool known;
+    if (strcmp(song,path))
+    {
+        known=decoder_supported(path) && decoder_probe(path,&info);
+        snprintf(song,sizeof(song),"%s",path);
+        if (known && media_enough()) return -1;
+    }
+    const cover_result_t got=known ? cover_fetch(path,&info,cover,COVER_BOX,media_art_background(),media_enough) : COVER_NONE;
+    if (got==COVER_LATER) return -1;
+    song[0]='\0';
+    return got==COVER_READY;
 }
 
 static int folder_art(const char *dir)
 {
     static char p[512];
-    int len=snprintf(p,sizeof(p),"%s%s",dir,*dir && dir[strlen(dir)-1]=='/' ? "" : "/");
-    if (len<=0 || len>=(int)sizeof(p)-1) return 0;
-    strcpy(p+len,"x");
-    if (cover_load(p,NULL,cover,COVER_BOX,media_art_background())) return 1;
-    if (art_last_error==-1) return -1;
-    DIR *d=opendir(dir);
-    if (!d) return 0;
-    int result=0, scanned=0;
-    unsigned bytes=0;
-    struct dirent *e;
-    while (bytes<COVER_DIR_BYTES && (e=readdir(d)))
+    static enum { FILES, FIRST_SONG, SONG } step;
+    int len=(int)strlen(dir);
+    if (!len || len>=(int)sizeof(p)-3) return 0;
+    if (strcmp(asked,dir))
     {
-        bytes+=cover_dir_bytes(e->d_name);
-        if ((++scanned&31)==0 && art_yield && art_yield()) { result=-1; break; }
-        if (*e->d_name=='.' || e->d_type==DT_DIR || !decoder_supported(e->d_name) ||
-            strlen(e->d_name)>=sizeof(p)-len) continue;
-        strcpy(p+len,e->d_name);
-        result=1;
-        break;
+        strcpy(asked,dir);
+        snprintf(p,sizeof(p),"%s%sx",dir,dir[len-1]=='/' ? "" : "/");
+        step=FILES;
     }
-    closedir(d);
-    return result==1 ? track_art(p) : result;
+    int result=0;
+    if (step==FILES)
+    {
+        const cover_result_t got=cover_fetch(p,NULL,cover,COVER_BOX,media_art_background(),media_enough);
+        if (got==COVER_LATER) return -1;
+        if (got==COVER_READY) result=1;
+        else
+        {
+            step=FIRST_SONG;
+            if (media_enough()) return -1;
+        }
+    }
+    if (step==FIRST_SONG)
+    {
+        DIR *d=opendir(dir);
+        int scanned=0;
+        unsigned bytes=0;
+        struct dirent *e;
+        len=(int)(strrchr(p,'/')+1-p);
+        while (d && bytes<COVER_DIR_BYTES && (e=readdir(d)))
+        {
+            bytes+=cover_dir_bytes(e->d_name);
+            if ((++scanned&31)==0 && art_yield && art_yield()) { result=-1; break; }
+            if (*e->d_name=='.' || e->d_type==DT_DIR || !decoder_supported(e->d_name) ||
+                strlen(e->d_name)>=sizeof(p)-len) continue;
+            strcpy(p+len,e->d_name);
+            step=SONG;
+            break;
+        }
+        if (d) closedir(d);
+    }
+    if (step==SONG) result=track_art(p);
+    if (result>=0) asked[0]='\0';
+    return result;
 }
 
 // A slot for 'entry': a free one, else the one farthest from the cursor

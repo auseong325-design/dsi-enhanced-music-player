@@ -9,4 +9,3 @@ void player_return_output(void);
 bool player_reopen(bool restart_output);
 void player_set_repeat(repeat_t r);
 repeat_t player_get_repeat(void);
-void decoder_cache_only(const char *path, uint8_t *bytes, long size);

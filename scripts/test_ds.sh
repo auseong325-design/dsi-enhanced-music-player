@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # DS (NTR) tests: host checks, then the ROM on the native NDS console of the
 # pinned melonDS core (no DSi mode, no BIOS/firmware dumps, no network):
-# test_ntr.py, then lid_race.py.
+# test_ntr.py, then test_codecs.py, test_drawer.py and test_opening.py, then
+# lid_race.py.
 #   bash scripts/test_ds.sh [host|emulator|all]
 # The melonDS source must already be in the local mirror (MELONDS_SOURCE,
 # default ../../../research/upstream/melonDS-core from this checkout). The
@@ -10,10 +11,14 @@ set -euo pipefail
 {
 cd "$(dirname "$0")/.."
 root="$PWD"
+export PATH="$HOME/.cargo/bin:$PATH"
 what=${1:-all}
 rom="$root/artifacts/music/ds/ds_music.nds"
 evidence="$root/artifacts/music/ds/emulator"
-stage=$(mktemp -d /tmp/dsmusic-ntr.XXXXXXXX)
+# Virtual cards and raw captures can fill a RAM-backed /tmp (test_melonds.sh).
+scratch="${DSIMUSIC_TEST_TMPDIR:-${XDG_CACHE_HOME:-$HOME/.cache}}"
+mkdir -p -- "$scratch"
+stage=$(mktemp -d "$(cd -- "$scratch" && pwd -P)/dsmusic-ntr.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 
 if [[ "$what" == host || "$what" == all ]]; then
@@ -56,6 +61,17 @@ ulimit -c 0
 python3 -u "$root/player/ntr/tests/test_ntr.py" "$stage" "$evidence" | tee "$evidence/summary.txt"
 cmp "$stage/ds_music.nds" "$rom"
 (cd "$evidence" && sha256sum "$rom" | sed "s|  .*/|  |" >> summary.txt)
+
+# The decoder files, the drawer and the picture at the start, each in its own folder with the same ROM.
+for part in codecs drawer opening; do
+    mkdir "$stage/$part"
+    ln -s ../run "$stage/$part/run"
+    ln "$stage/ds_music.nds" "$stage/$part/ds_music.nds"
+    python3 -u "$root/player/ntr/tests/test_$part.py" "$stage/$part" >"$evidence/$part.txt" 2>&1 ||
+        { tail -40 "$evidence/$part.txt"; exit 1; }
+    tail -3 "$evidence/$part.txt"
+    cmp "$stage/ds_music.nds" "$rom"
+done
 
 # Lid reopened while entering sleep (lid_race.py): its own empty folder in the
 # stage, the same harness and ROM by link, its result next to the summary.

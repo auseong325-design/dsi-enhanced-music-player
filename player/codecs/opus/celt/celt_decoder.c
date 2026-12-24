@@ -294,21 +294,22 @@ static void deemphasis_stereo_simple(celt_sig *in[], opus_res *pcm, int N, const
    int j;
    x0=in[0];
    x1=in[1];
-   m0 = mem[0];
-   m1 = mem[1];
+   m0 = mem[0]>>1;
+   m1 = mem[1]>>1;
    for (j=0;j<N;j++)
    {
       celt_sig tmp0, tmp1;
       /* Add VERY_SMALL to x[] first to reduce dependency chain. */
-      tmp0 = SATURATE(x0[j] + VERY_SMALL + m0, SIG_SAT);
-      tmp1 = SATURATE(x1[j] + VERY_SMALL + m1, SIG_SAT);
-      m0 = MULT16_32_Q15(coef0, tmp0);
-      m1 = MULT16_32_Q15(coef0, tmp1);
+      tmp0 = SATURATE(x0[j] + 2*m0, SIG_SAT);
+      tmp1 = SATURATE(x1[j] + 2*m1, SIG_SAT);
+      /* DSi Music: the lost bit is 1/8192 of the last one of the output. */
+      m0 = MULT16_32_Q16(coef0, tmp0);
+      m1 = MULT16_32_Q16(coef0, tmp1);
       pcm[2*j  ] = SIG2RES(tmp0);
       pcm[2*j+1] = SIG2RES(tmp1);
    }
-   mem[0] = m0;
-   mem[1] = m1;
+   mem[0] = 2*m0;
+   mem[1] = 2*m1;
 }
 #endif
 
@@ -501,12 +502,8 @@ void celt_synthesis(const CELTMode *mode, celt_norm *X, celt_sig * out_syn[],
             clt_mdct_backward(&mode->mdct, &freq[b], out_syn[c]+NB*b, mode->window, overlap, shift, B, arch);
       } while (++c<CC);
    }
-   /* Saturate IMDCT output so that we can't overflow in the pitch postfilter
-      or in the */
-   c=0; do {
-      for (i=0;i<N;i++)
-         out_syn[c][i] = SATURATE(out_syn[c][i], SIG_SAT);
-   } while (++c<CC);
+   /* DSi Music: clt_mdct_backward() limits its output so that no sum of two blocks
+      passes SIG_SAT. */
    RESTORE_STACK;
 }
 

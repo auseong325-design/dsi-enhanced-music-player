@@ -1,8 +1,9 @@
-DSi Music 0.54.0-alpha.10  |  Alpha build  |  개발 중인 알파판
+DSi Fliptune 1.0.0
+Formerly DSi Music and DS Music.
 Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.
 
 Source and license
-The original DSi Music and DS Music handheld programs are offered at
+The original DSi Fliptune and DS Fliptune handheld programs are offered at
 no charge under the RealNetworks Public Source License 1.0 (RPSL). See
 LICENSE.txt in the binary package or LICENSE at the root of the source.
 The complete player source, including the Helix port, its modifications,
@@ -20,11 +21,25 @@ No RCSL grant or separate patent license is claimed.
 
 The Windows companion, independent PC helper scripts, manuals and original
 artwork are separate works. Permission is granted to run the companion,
-use the supplied artwork with DSi Music and read the documentation.
+use the supplied artwork with DSi Fliptune and read the documentation.
 This statement does not restrict rights granted under any component license.
-The screen fonts retain SIL OFL 1.1. The bundled .NET runtime has separate
+The screen fonts and the letters on the toys retain SIL OFL 1.1. The bundled .NET runtime has separate
 notices. Optional Python packages are obtained locally at user request.
-This preview is supplied without warranty. See the applicable license texts.
+This software is supplied without warranty. See the applicable license texts.
+
+Sounds of the toys
+Keyboard sounds from Mechvibes (https://mechvibes.com), Hai Nguyen, CC BY 4.0, changed.
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+The clicks of the key ring were cut from those recordings, changed in pitch
+and tone and packed again. The other recordings are CC0 or in the public
+domain. player/tools/toys/SOURCES.md in Source.zip names every recording,
+its author and what was made of it.
+
+장난감의 소리
+글쇠 고리의 소리는 Mechvibes(https://mechvibes.com)에 있는 Hai Nguyen의
+녹음을 CC BY 4.0에 따라 고쳐 쓴 것입니다. 나머지 녹음은 CC0이거나 저작권이
+끝난 것입니다. 모든 녹음의 이름과 만든 이는 Source.zip의
+player/tools/toys/SOURCES.md에 있습니다.
 
 본체용 자체 프로그램에는 RPSL 1.0을 적용합니다. 같은 릴리스의 Source.zip에서
 수정한 Helix 코드와 빌드 방법을 받을 수 있습니다. 설치 ZIP에는 LICENSE.txt와

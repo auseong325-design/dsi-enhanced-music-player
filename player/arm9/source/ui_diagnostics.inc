@@ -93,7 +93,7 @@ static void draw_diagnostics(const app_model_t *m, bool enter)
     }
 }
 
-static void read_header(const char *name, const char *title)
+static void check_header(const char *what, const char *name, const char *title)
 {
     if (!page_shown)
     {
@@ -104,9 +104,14 @@ static void read_header(const char *name, const char *title)
     }
     rect(BOT,0,0,256,192,meter_bg);
     rect(BOT,0,0,256,21,meter_grid);
-    text(BOT,FONT_12,9,4,165,TX("저장 장치 읽기 검사","Storage read test"),meter_ink);
+    text(BOT,FONT_12,9,4,165,what,meter_ink);
     text_right(BOT,FONT_12,166,4,80,title,meter_accent());
     text_center(BOT,FONT_12,8,27,240,name,meter_ink);
+}
+
+static void read_header(const char *name, const char *title)
+{
+    check_header(TX("저장 장치 읽기 검사","Storage read test"),name,title);
 }
 
 void ui_read_progress(const char *name, int pass, uint32_t done, uint32_t total)
@@ -173,5 +178,64 @@ void ui_read_result(const char *name, const read_report_t *report)
     rrect(BOT,132,158,116,30,meter_grid);
     text_center(BOT,FONT_12,8,167,116,TX("X 결과 저장","X Save"),meter_accent());
     text_center(BOT,FONT_12,132,167,116,TX("A / B 닫기","A / B Close"),meter_ink);
+    bottom_end();
+}
+
+// The speed of a card with the music going on. In the DSi-only area.
+#define CARD_CODE __attribute__((section(".twl.text.card"), noinline))
+CARD_CODE void ui_card_progress(const char *card, unsigned percent)
+{
+    char tmp[16];
+    if (percent>100) percent=100;
+    snprintf(tmp,sizeof(tmp),"%u%%",percent);
+    bottom_begin();
+    check_header(TX("카드 속도","Card speed"),card,tmp);
+    text_center(BOT,FONT_16,8,65,240,percent<70?TX("이어서 읽는 중","Reading in a row"):TX("여기저기 읽는 중","Reading here and there"),meter_ink);
+    rect(BOT,10,93,236,7,meter_grid);
+    if (percent) rect(BOT,10,93,(int)percent*236/100,7,meter_accent());
+    text_center(BOT,FONT_12,8,111,240,TX("읽기만 하고 카드에는 쓰지 않아요","Only reads. Nothing is written."),meter_dim);
+    text_center(BOT,FONT_12,8,166,240,TX("B 그만","B Stop"),meter_ink);
+    bottom_end();
+}
+
+CARD_CODE static void card_row(int i, const char *name, const char *value, bool bad)
+{
+    text(BOT,FONT_12,12,50+i*18,130,name,meter_dim);
+    text_right(BOT,FONT_12,132,50+i*18,112,value,bad?meter_warn:meter_ink);
+    rect(BOT,12,65+i*18,232,1,meter_grid);
+}
+
+CARD_CODE void ui_card_result(const char *card, const card_report_t *r)
+{
+    const char *const verdict[][2]={
+        [CARD_BROKEN]={TX("파일을 끝까지 읽지 못했어요","The file could not be read"),TX("카드를 PC에서 검사해 보세요","Check the card on a PC")},
+        [CARD_GAPS]={TX("재는 동안 소리가 끊겼어요","The sound broke up during the test"),TX("이 카드에서는 곡이 끊길 수 있어요","Music may skip on this card")},
+        [CARD_SLOW]={TX("느린 카드예요","A slow card"),TX("MP3는 괜찮고 FLAC은 끊길 수 있어요","Fine for MP3, FLAC may skip")},
+        [CARD_FAIR]={TX("노래를 듣기에 충분해요","Fast enough for music"),TX("큰 영상은 끊길 수 있어요","Large videos may stutter")},
+        [CARD_GOOD]={TX("24비트 곡과 영상에도 충분해요","Fast enough for 24-bit music and video"),""}
+    };
+    const unsigned v=cardtest_verdict(r);
+    char tmp[40];
+    bottom_begin();
+    check_header(TX("카드 속도","Card speed"),card,r->cancelled?TX("중단","Stopped"):v==CARD_BROKEN?TX("확인 필요","Check"):TX("완료","Done"));
+    snprintf(tmp,sizeof(tmp),"%lu KiB/s",(unsigned long)r->kib_s);
+    card_row(0,TX("이어서 읽기","In a row"),r->kib_s?tmp:"-",false);
+    snprintf(tmp,sizeof(tmp),TX("%lu.%lu · 최대 %lu.%lu ms","%lu.%lu · max %lu.%lu ms"),(unsigned long)r->seek_us/1000,(unsigned long)r->seek_us/100%10,
+             (unsigned long)r->seek_max_us/1000,(unsigned long)r->seek_max_us/100%10);
+    card_row(1,TX("찾아가서 읽기","Here and there"),r->seek_us?tmp:"-",false);
+    snprintf(tmp,sizeof(tmp),"%lu ms",(unsigned long)r->low_ms);
+    card_row(2,TX("가장 적게 남은 소리","Least sound ready"),r->music?tmp:r->failed?"-":TX("음악 없이 쟀어요","No music was on"),false);
+    snprintf(tmp,sizeof(tmp),TX("%lu번","%lu"),(unsigned long)r->gaps);
+    card_row(3,TX("끊김","Gaps"),r->music?tmp:"-",r->gaps!=0);
+    if (!r->cancelled)
+    {
+        text_center(BOT,FONT_12,4,125,248,verdict[v][0],v>CARD_SLOW?meter_accent():meter_warn);
+        text_center(BOT,FONT_12,4,140,248,verdict[v][1],meter_ink);
+    }
+    else text_center(BOT,FONT_12,4,132,248,TX("끝까지 재지 않았어요","The test was not finished"),meter_warn);
+    rrect(BOT,8,158,116,30,meter_grid);
+    rrect(BOT,132,158,116,30,meter_grid);
+    text_center(BOT,FONT_12,8,167,116,TX("A 다시","A Again"),meter_accent());
+    text_center(BOT,FONT_12,132,167,116,TX("B 닫기","B Close"),meter_ink);
     bottom_end();
 }

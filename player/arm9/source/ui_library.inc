@@ -34,7 +34,8 @@ static bool page_indexed(library_page_t p)
 enum library_icon {
     IC_SONG, IC_ARTIST, IC_DISC, IC_TAG, IC_STAR, IC_CLOCK, IC_LIST, IC_SCAN,
     IC_DIR, IC_PLAY, IC_PLUS, IC_NEXT, IC_FIND, IC_SAVE, IC_MOVE, IC_REMOVE,
-    IC_LOOP, IC_MUTE, IC_REWIND, IC_DRIVE, IC_METER, IC_PAUSE, IC_VOLUME
+    IC_LOOP, IC_MUTE, IC_REWIND, IC_DRIVE, IC_METER, IC_PAUSE, IC_VOLUME,
+    IC_DRAWER, IC_WRITE, IC_BIN, IC_MEMO, IC_STICKY, IC_PALETTE
 };
 static void lcd_icon(int x,int y,int id,uint16_t c)
 {
@@ -61,7 +62,13 @@ static void lcd_icon(int x,int y,int id,uint16_t c)
         [IC_DRIVE] ={0x1fc,0x204,0x404,0x404,0x404,0x404,0x404,0x57c,0x554,0x554,0x7fc},
         [IC_METER] ={0,0x00c,0x00c,0x00c,0x30c,0x30c,0x36c,0x36c,0x36c,0x36c,0},
         [IC_PAUSE] ={0,0x198,0x198,0x198,0x198,0x198,0x198,0x198,0x198,0x198,0},
-        [IC_VOLUME]={0,0x044,0x0c2,0x1d1,0x7c9,0x7c9,0x7c9,0x1d1,0x0c2,0x044,0}
+        [IC_VOLUME]={0,0x044,0x0c2,0x1d1,0x7c9,0x7c9,0x7c9,0x1d1,0x0c2,0x044,0},
+        [IC_DRAWER]={0,0x7ff,0x401,0x471,0x401,0x7ff,0x401,0x471,0x401,0x7ff,0},
+        [IC_WRITE] ={0x006,0x009,0x015,0x022,0x044,0x088,0x110,0x220,0x340,0x380,0},
+        [IC_BIN]   ={0x070,0x3fe,0,0x1fc,0x154,0x154,0x154,0x154,0x154,0x1fc,0},
+        [IC_MEMO]  ={0x2aa,0x7ff,0x401,0x5fd,0x401,0x5fd,0x401,0x5f1,0x401,0x401,0x7ff},
+        [IC_STICKY]={0x7ff,0x401,0x5f9,0x401,0x5e1,0x401,0x40f,0x409,0x40a,0x40c,0x7f8},
+        [IC_PALETTE]={0x1f8,0x204,0x492,0x401,0x505,0x401,0x51e,0x420,0x490,0x210,0x1e0}
     };
     for (int j=0;j<11;j++)
         for (unsigned b=bits[id][j],k=0;b;b>>=1,k++)
@@ -106,12 +113,12 @@ static void collection_page(const library_view_t *v)
         }
         else if (v->cursor==6)
         {
-            line1="M3U / M3U8 / CUE";
+            line1="M3U / WPL / PLS / CUE";
             line2="_dsimusic";
         }
         else
         {
-            snprintf(stats,sizeof(stats),TX("%d곡   앨범 %d","%d tracks   Albums %d"),
+            snprintf(stats,sizeof(stats),TX("%d곡   앨범 %d",catalog_count()==1 ? "%d track   Albums %d" : "%d tracks   Albums %d"),
                      catalog_count(),catalog_groups(SORT_ALBUM));
             line1=stats;
             line2=*catalog_root() ? catalog_root() : TX("카트리지 · 본체 SD","Cartridge + SD");
@@ -124,12 +131,12 @@ static void collection_page(const library_view_t *v)
         int start=catalog_boundary(v->order,v->cursor);
         line1=catalog_field(catalog_index(v->order,start),SORT_TITLE);
         if (total>1) line2=catalog_field(catalog_index(v->order,start+1),SORT_TITLE);
-        snprintf(summary,sizeof(summary),TX("%d곡    A 곡 목록","%d tracks    A Open"),total);
+        snprintf(summary,sizeof(summary),TX("%d곡    A 곡 목록",total==1 ? "%d track    A Open" : "%d tracks    A Open"),total);
         foot=summary;
     }
     else if (lists)
     {
-        line1=v->count ? "M3U / M3U8 / CUE" : TX("저장된 목록 없음","No playlists");
+        line1=v->count ? "M3U / WPL / PLS / CUE" : TX("저장된 목록 없음","No playlists");
         foot=v->count ? TX("A 재생    B 뒤로","A Play    B Back") :
                         TX("대기열  X 메뉴  M3U8 저장","Queue   X Menu   Save M3U8");
     }
