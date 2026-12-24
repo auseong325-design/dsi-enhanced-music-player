@@ -1,6 +1,6 @@
 # DSi Fliptune 빌드와 검증 · Building and testing
 
-[한국어](README.md) · [English](README.en.md) · [구성 요소와 고지 / Credits](distribution/CREDITS.md)
+[한국어](README.ko.md) · [English](README.md) · [구성 요소와 고지 / Credits](distribution/CREDITS.md)
 
 이미 빌드한 파일은 [릴리스](https://github.com/auseong325-design/fliptune/releases/tag/v1.0.0)에 있습니다. 사용자는 개발 도구를 설치하지 않아도 됩니다. 이 문서는 플레이어와 Windows 앱을 직접 만들 때 사용하세요.
 

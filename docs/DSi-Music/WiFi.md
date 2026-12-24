@@ -1,5 +1,7 @@
 # DSi Fliptune · Wi-Fi로 PC에 연결하기
 
+[홈](../../README.ko.md) · [음악과 설정](Guide.md) · [Windows](Desktop.md) · [English](#english-quick-start)
+
 카드를 처음 한 번 PC에 등록하면, 다음부터는 DSi에서 Wi-Fi를 열어 파일을 주고받거나 PC에서 재생을 조작할 수 있습니다. PC 도구는 Windows x64용이며 필요한 .NET 실행 환경이 포함되어 있습니다. Wi-Fi 연결과 파일 송수신에는 별도 설치가 필요 없습니다.
 
 **설치와 카드 등록을 마쳤다면 2번부터 시작하세요.** DSi의 공유기 등록과 PC의 카드 등록은 각각 한 번씩 합니다. 카트리지 펌웨어를 바꿀 필요가 없습니다.
@@ -112,9 +114,15 @@ Wi-Fi와 [DSpico USB 오디오](USB.md)는 함께 쓰지 않습니다. USB를 �
 
 카드의 `_dsimusic/wifi/`는 개인 등록 정보입니다. 타인과 공유하거나 다른 카드에 복제하지 마세요. Windows에서는 해당 계정으로 보호한 파일을 `%LOCALAPPDATA%\DSiMusic\WiFi\identity.bin`에 저장합니다. 카드가 분실되면 대기를 중지하세요. 등록을 교체하려면 대기를 끄고 도구를 종료한 후 기존 PC 등록 파일과 보유한 카드의 등록 폴더를 별도 안전한 위치로 옮겨 둡니다. 새로 등록하면 기존 등록을 공유하던 다른 카드도 다시 등록해야 합니다.
 
-1.0.0에서 Windows와 가상 DSi(melonDS)의 연결에서는 무선 장치와 소켓을 시험용으로 대체했습니다. 암호화 연결, 파일 송수신 및 가상 카드 기록, 음악 제어와 재생바·음량 지정, 맞추기와 PC 리모컨을 시험했습니다. 이 문서의 화면도 그 모의 실행에서 찍었습니다. 실제 DSi와 공유기의 인증, 무선 처리량, 런처별 동작, 무선 사용 중 터치 화면 깜빡임은 확인하지 않았습니다. 3DS에서도 DSi용 TWL 경로를 사용하며 별도 교차 시험은 하지 않았습니다.
+1.0.0에서 Windows와 가상 DSi(melonDS)의 연결에서는 무선 장치와 소켓을 시험용으로 대체했습니다. 암호화 연결, 파일 송수신 및 가상 카드 기록, 음악 제어와 재생바·음량 지정, 맞추기와 PC 리모컨을 시험했습니다. 이 문서의 화면도 그 모의 실행에서 찍었습니다. 실제 DSi와 공유기의 인증, 무선 처리량, 런처별 동작, 무선 사용 중 터치 화면 깜빡임은 확인하지 않았습니다. 3DS 계열에서는 Wi-Fi를 아직 써 보지 않았습니다.
 
 ## English quick start
+
+[Home](../../README.md) · [Guide](Guide.en.md) · [Windows app](Desktop.en.md) · [USB audio](USB.md#english-quick-start)
+
+| Start on the DSi | Receive on the PC |
+|:---:|:---:|
+| ![The Wi-Fi page of the DSi](images/en/pclink.png) | ![Folders and songs on the DSi](images/en/pc-receive.png) |
 
 1. Extract `DSi-Music-1.0.0.zip` and copy the contents of `SD/` to the player's card, or use the card-only `DSi-Music-1.0.0-SD.zip`. When updating from 0.53, replace the ROM and add the `folder`, `soda`, `orbit`, `ipod`, `itunes`, `classicamp`, `luna` and `diner` theme folders. Open `PC/DSi-Music.exe` on Windows x64. Use **Connect → Wi-Fi link → Pair / check SD** with the FAT32 card root once. Never pick `RPI-RP2`, the DSpico bootloader. Keep your previous pairing if upgrading on the same Windows account. Eject the card safely and insert it in the console. Settings and pairing are read from the drive the player was launched from.
 2. In DSi System Settings, use Internet → Connection Settings → Advanced Setup → an empty connection 4–6 → WPS push button. Use a 2.4 GHz WPA2-Personal AES network with DHCP. Connect the PC to the same private LAN.
@@ -123,7 +131,7 @@ Wi-Fi와 [DSpico USB 오디오](USB.md)는 함께 쓰지 않습니다. USB를 �
 
 ### Sync with the PC
 
-**Connect (F5) → Sync** in the Windows app moves only what changed between the card and the PC. It works with the card in a reader or over Wi-Fi, and needs 1.0 on both ends. The [Windows guide](Desktop.md#sync) shows the page.
+**Connect (F5) → Sync** in the Windows app moves only what changed between the card and the PC. It works with the card in a reader or over Wi-Fi, and needs 1.0 on both ends. The [Windows guide](Desktop.en.md#sync) shows the page.
 
 | Row | What it does |
 |---|---|
@@ -137,8 +145,6 @@ A song handed over by the PC shows up on the Wi-Fi page of the DSi as **From the
 Sync never deletes a file from the card. Songs taken out by a list with **Remove gone songs**, and the old versions of changed files, move to `_dsimusic/trash/`. Empty that folder on the PC when space runs short. If a page of the drawer changed on both sides, both are kept.
 
 ### PC remote
-
-<!-- Check the names on this page against the screen before release. -->
 
 See and control the song that plays on the PC. **The sound stays on the PC.** To hear it on the DSi, use [USB](USB.md#english-quick-start).
 
@@ -157,4 +163,4 @@ See and control the song that plays on the PC. **The sound stays on the PC.** To
 
 Skipping and seeking work only if the music app on the PC allows them. While a file is sent, the transfer page takes over and the remote comes back afterwards. A note sent from the PC opens on the screen and goes into the drawer. The desk, notes and toys work while the remote is open.
 
-Wi-Fi and DSpico USB audio are not used together. Release USB before opening Wi-Fi. The DSi and Windows apps both support Korean and English. Keep pairing files private. The screenshots come from simulated wireless tests, and so do the results for sync and the PC remote. Radio association, real wireless throughput, individual launchers and touch flicker during wireless use still need physical hardware testing.
+Wi-Fi and DSpico USB audio are not used together. Release USB before opening Wi-Fi. The DSi and Windows apps both support Korean and English. Keep pairing files private. The screenshots come from simulated wireless tests, and so do the results for sync and the PC remote. Radio association, real wireless throughput, Wi-Fi on the 3DS family and touch flicker during wireless use still need physical hardware testing.

@@ -1,6 +1,6 @@
 # 사진과 책, 문서 읽기와 동영상 재생
 
-[홈](../../README.md) · [음악과 설정](Guide.md) · [서랍](Drawer.md) · [English](Guide.en.md) · [설계도](../../BUILD.md#구성--components) · [검증](../../BUILD.md)
+[홈](../../README.ko.md) · [음악과 설정](Guide.md) · [서랍](Drawer.md) · [English](Media.en.md) · [설계도](../../BUILD.md#구성--components) · [검증](../../BUILD.md)
 
 **폴더에서 파일을 고르고 A로 열고 B로 돌아간다.** 터치로 고른 파일을 한 번 더 눌러도 열린다. 커버가 보이면 오른쪽 ‘≡ 목록’을 누른다. 사진·책·영상은 음악 보관함이나 대기열에 들어가지 않는다. 카드에 `Pictures`, `Books`, `Video` 같은 폴더를 만들어 원본을 넣어 두면 된다. 관리 폴더 `_dsimusic`와 `_dsiplayer`는 목록에서 숨긴다.
 

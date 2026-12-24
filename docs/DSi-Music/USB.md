@@ -1,5 +1,7 @@
 # DSi Fliptune · DSpico USB 오디오
 
+[홈](../../README.ko.md) · [음악과 설정](Guide.md) · [Windows](Desktop.md) · [English](#english-quick-start)
+
 **USB-C 이어폰은 PC에 꽂고 DSpico의 USB 단자는 PC와 연결한다.** DSi의 곡을 PC에서 듣거나 PC 소리를 DSi에서 들을 수 있다. 한 번에 한 방향을 쓴다. 카트리지의 microSD는 PC에 드라이브로 노출되지 않는다.
 
 0.54부터는 일반 **PC 연결** 메뉴에서 USB 오디오를 켠다. 시작할 때 USB를 묻는 화면이나 버튼 조합은 없다. 플레이어를 쓰다가 필요할 때 열고, 끝나면 B로 해제한 뒤 같은 메뉴에서 다른 방향을 고를 수 있다.
@@ -187,6 +189,12 @@ PC 앱에서 **쪽지 붙이기**로 보낸 글은 DSi 화면에 펼쳐진다. �
 
 ## English quick start
 
+[Home](../../README.md) · [Guide](Guide.en.md) · [Windows app](Desktop.en.md#usb-audio) · [Wi-Fi](WiFi.md#english-quick-start) · [DSpico](https://github.com/LNH-team/dspico)
+
+| Choose the direction on the DSi | Listen on the PC |
+|:---:|:---:|
+| ![The USB menu](images/en/usb.png) | ![The USB audio page of the Windows app](images/en/pc-usb.png) |
+
 1. Back up the microSD first. From `DSi-Music-1.0.0.zip`, merge the `roms/` and `_dsimusic/` folders inside **SD/** into the card root, or use the card-only `DSi-Music-1.0.0-SD.zip`. When updating from 0.53, also add the `folder`, `soda`, `orbit`, `ipod`, `itunes`, `classicamp`, `luna` and `diner` theme folders. Keep the **PC** folder with **DSi-Music.exe** on the Windows x64 PC. Eject the card and any RP2 boot drive, disconnect USB, then fit the microSD in DSpico and insert the cartridge while the DSi is off.
 2. Start **roms/dsi_music.nds** from the DSpico in DSi (TWL) mode. The file list opens after a short logo. There is no USB question or button chord at launch.
 3. To send DSi sound to the PC, start a track first and close any document or video. Press **X → Y** in Files to open PC Link. **Y USB** appears only when the DSpico DLDI is identified. Press **Y**, choose a direction with **↑↓** and press **A**. The direction you used last is already selected. Press A on the third row to step through **Remote and song info**, **Remote only** and **Remote: off**. It decides whether the DSi also [controls the PC](#pc-remote-and-volume) and [shows its song](#the-pcs-song-on-the-dsi). When the DSi shows **Waiting for the PC**, connect the DSpico to the PC with a USB data cable.
@@ -251,7 +259,7 @@ The upper screen is the same play page as for songs of the DSi. **Y** changes be
 
 Text sent with **Stick a note** in the PC app opens on the DSi. Any button folds it away, and it stays in the drawer as a sticky note on that song. Notes you once stuck to a song on the DSi appear too, if title and artist match.
 
-Song info travels over the USB cable or the paired Wi-Fi link only, never to the internet. Neither side writes titles down. The exceptions are [Songs of the month](Drawer.md#songs-of-the-month) and the [history of PC songs](Desktop.md#now-playing), if you turned them on yourself. With both on, only the PC counts its songs, so nothing is counted twice. **Merge** brings them into the songs of the month on the console.
+Song info travels over the USB cable or the paired Wi-Fi link only, never to the internet. Neither side writes titles down. The exceptions are [Songs of the month](Drawer.md#songs-of-the-month) and the [history of PC songs](Desktop.en.md#now-playing), if you turned them on yourself. With both on, only the PC counts its songs, so nothing is counted twice. **Merge** brings them into the songs of the month on the console.
 
 ### Tone and delay of the PC's sound
 

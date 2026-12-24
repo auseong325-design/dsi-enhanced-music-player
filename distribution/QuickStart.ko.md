@@ -14,7 +14,7 @@ DSi Fliptune은 Nintendo DSi에서 음악을 듣는 플레이어입니다. MP3�
 | 실행 방법 | 음악·독서·Wi-Fi | USB 오디오 |
 |---|---|---|
 | DSpico에서 DSi(TWL) 모드로 실행 | 사용 가능 | PC 연결 메뉴에서 선택 |
-| TWiLight Menu++ 등에서 DSi 모드로 실행 | 시험 지원. TWL 모드로 저장 장치에 접근할 수 있어야 합니다. | DSpico DLDI가 확인될 때만 표시 |
+| TWiLight Menu++ 등에서 DSi 모드로 실행 | 사용 가능. DSi 모드에서 카드를 읽을 수 있어야 합니다. 3DS 계열도 이 방법으로 실행합니다 | DSpico DLDI가 확인될 때만 표시 |
 | DS·DS Lite 또는 DS 모드 | 별도 `ds_music.nds`로 거의 같은 형식 재생 | 미지원 |
 
 DS·DS Lite는 같은 릴리스의 **DS-Music-1.0.0-NTR.zip**을 받으세요. 아래의 설치 절차는 **DSi판** 기준입니다.
@@ -257,9 +257,9 @@ PC에 `RPI-RP2`라는 드라이브가 보이면 DSpico의 부트로더입니다.
 - 카드와 PC 맞추기, Wi-Fi의 PC 리모컨
 - 함께 쉬기와 PC 깨우기, PC로 듣기의 줄어든 지연
 - 실제 공유기와의 Wi-Fi 접속, 무선 전송 속도
-- TWiLight Menu++ 등 런처별 실행과 저장 장치 접근
+- New 3DS XL에서 써 본 TWiLight Menu++를 뺀 다른 런처에서의 실행
 - 무선 사용 중 터치 화면 깜빡임이 다시 생기는지
-- 3DS에서의 실행
+- 3DS 계열의 Wi-Fi 연결
 - 사진, 책, 세로 읽기, 강제 동영상 재생
 - 마이크 녹음과 카드 쓰기 속도, 덮개를 닫았을 때의 알람
 - DivX·Xvid 영상이 실제 카드 속도에서 끊기지 않는지

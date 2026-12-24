@@ -1,6 +1,6 @@
 # 장난감 상자 · 서랍 맨 아래 칸
 
-[홈](../../README.md) · [서랍](Drawer.md) · [음악과 설정](Guide.md) · [Windows](Desktop.md) · [English](#toy-box)
+[홈](../../README.ko.md) · [서랍](Drawer.md) · [음악과 설정](Guide.md) · [Windows](Desktop.md) · [English](#toy-box)
 
 서랍 맨 아래 칸에 장난감 열세 개가 들어 있다. 노래를 들으면서 만지작거리는 물건이라 점수도 끝도 없다. 카세트와 CD는 듣는 노래를 감고, 플로피 디스크에는 그 노래의 제목이 적히고, 글쇠 고리의 불빛은 음악을 따라간다.
 
@@ -167,7 +167,7 @@ C5 G5
 
 # Toy box
 
-[Home](../../README.en.md) · [Drawer](Drawer.md#drawer) · [Guide](Guide.en.md) · [Windows](Desktop.md) · [한국어](#장난감-상자--서랍-맨-아래-칸)
+[Home](../../README.md) · [Drawer](Drawer.md#drawer) · [Guide](Guide.en.md) · [Windows](Desktop.en.md) · [한국어](#장난감-상자--서랍-맨-아래-칸)
 
 There are thirteen toys in the bottom drawer. They are things to fiddle with while the music plays, so there is no score and no end. The cassette and the CD wind the song you are hearing, the floppy disk has its title on the label, and the lights of the key ring follow the music.
 

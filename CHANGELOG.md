@@ -1,16 +1,23 @@
 # DSi Fliptune · DS Fliptune · Windows 1.0.0
 
-**기기에 맞는 파일 하나를 받으세요. / Choose your download.**
+A music player for the Nintendo DSi and the 3DS family, a smaller edition for the DS and DS Lite, and an app for Windows. [See what it does, with pictures](https://github.com/auseong325-design/fliptune/blob/main/README.md)
 
-| 기기 / Device | 다운로드 / Download |
+**Choose your download. / 기기에 맞는 파일 하나를 받으세요.**
+
+| Device / 기기 | Download / 다운로드 |
 |---|---|
-| DSi + Windows x64 | [DSi-Music-1.0.0.zip](https://github.com/auseong325-design/fliptune/releases/download/v1.0.0/DSi-Music-1.0.0.zip) |
-| DSi 카드 전용 / SD only | [DSi-Music-1.0.0-SD.zip](https://github.com/auseong325-design/fliptune/releases/download/v1.0.0/DSi-Music-1.0.0-SD.zip) |
+| DSi · DSi XL · 3DS family / 3DS 계열 | [DSi-Music-1.0.0-SD.zip](https://github.com/auseong325-design/fliptune/releases/download/v1.0.0/DSi-Music-1.0.0-SD.zip) |
+| The same with the Windows app / Windows 앱 포함 | [DSi-Music-1.0.0.zip](https://github.com/auseong325-design/fliptune/releases/download/v1.0.0/DSi-Music-1.0.0.zip) |
 | DS · DS Lite · DS mode | [DS-Music-1.0.0-NTR.zip](https://github.com/auseong325-design/fliptune/releases/download/v1.0.0/DS-Music-1.0.0-NTR.zip) |
 
-[서랍](https://github.com/auseong325-design/fliptune/blob/v1.0.0/docs/DSi-Music/Drawer.md) · [장난감](https://github.com/auseong325-design/fliptune/blob/v1.0.0/docs/DSi-Music/Toys.md) · [USB](https://github.com/auseong325-design/fliptune/blob/v1.0.0/docs/DSi-Music/USB.md) · [Windows](https://github.com/auseong325-design/fliptune/blob/v1.0.0/docs/DSi-Music/Desktop.md) · [음악 형식](https://github.com/auseong325-design/fliptune/blob/v1.0.0/docs/DSi-Music/Formats.md) · [DS / Lite](https://github.com/auseong325-design/fliptune/blob/v1.0.0/docs/DSi-Music/DS.md) · [테마 갤러리 / Theme gallery](https://github.com/auseong325-design/fliptune/releases/download/v1.0.0/Theme-Gallery.html)
+On the 3DS family, start the DSi file through TWiLight Menu++. / 3DS 계열에서는 DSi용 파일을 TWiLight Menu++로 실행하세요.
 
-[Drawer](https://github.com/auseong325-design/fliptune/blob/v1.0.0/docs/DSi-Music/Drawer.md#drawer) · [Toys](https://github.com/auseong325-design/fliptune/blob/v1.0.0/docs/DSi-Music/Toys.md#toy-box) · [USB guide](https://github.com/auseong325-design/fliptune/blob/v1.0.0/docs/DSi-Music/USB.md#english-quick-start) · [Sync and now playing](https://github.com/auseong325-design/fliptune/blob/v1.0.0/docs/DSi-Music/Desktop.md#new-in-10-in-english)
+**Guides:** [Quick start](https://github.com/auseong325-design/fliptune/blob/main/distribution/QuickStart.en.md) · [Player](https://github.com/auseong325-design/fliptune/blob/main/docs/DSi-Music/Guide.en.md) · [Themes](https://github.com/auseong325-design/fliptune/blob/main/docs/DSi-Music/Themes.en.md) · [Drawer](https://github.com/auseong325-design/fliptune/blob/main/docs/DSi-Music/Drawer.md#drawer) · [Toys](https://github.com/auseong325-design/fliptune/blob/main/docs/DSi-Music/Toys.md#toy-box) · [Books, photos and video](https://github.com/auseong325-design/fliptune/blob/main/docs/DSi-Music/Media.en.md) · [Windows app](https://github.com/auseong325-design/fliptune/blob/main/docs/DSi-Music/Desktop.en.md) · [USB audio](https://github.com/auseong325-design/fliptune/blob/main/docs/DSi-Music/USB.md#english-quick-start) · [DS and DS Lite](https://github.com/auseong325-design/fliptune/blob/main/docs/DSi-Music/DS.md#getting-started-on-a-ds-or-ds-lite) · [Theme gallery](https://github.com/auseong325-design/fliptune/releases/download/v1.0.0/Theme-Gallery.html)
+
+<details>
+<summary><b>한국어 설명 펼치기</b></summary>
+
+[서랍](https://github.com/auseong325-design/fliptune/blob/v1.0.0/docs/DSi-Music/Drawer.md) · [장난감](https://github.com/auseong325-design/fliptune/blob/v1.0.0/docs/DSi-Music/Toys.md) · [USB](https://github.com/auseong325-design/fliptune/blob/v1.0.0/docs/DSi-Music/USB.md) · [Windows](https://github.com/auseong325-design/fliptune/blob/v1.0.0/docs/DSi-Music/Desktop.md) · [음악 형식](https://github.com/auseong325-design/fliptune/blob/v1.0.0/docs/DSi-Music/Formats.md) · [DS / Lite](https://github.com/auseong325-design/fliptune/blob/v1.0.0/docs/DSi-Music/DS.md) · [테마 갤러리](https://github.com/auseong325-design/fliptune/releases/download/v1.0.0/Theme-Gallery.html)
 
 0.54에서 갱신할 때는 `roms/dsi_music.nds`와 PC 앱만 바꾸면 됩니다. DS·DS Lite는 `roms/ds_music.nds`를 바꾸고 `_dsmusic/codecs` 폴더를 카드에 합치세요. 테마와 설정은 그대로 씁니다. 카드는 먼저 백업하세요.
 
@@ -124,17 +131,23 @@ DSpico를 USB로 꽂고 **PC 소리를 DSi로 듣기**를 고르면 됩니다. �
 
 **아직 실기에서 확인하지 않은 것**　개발 중에 만든 0.61은 실제 DSi에서 대체로 잘 됐습니다. 그 뒤에 더한 것은 가상 기기와 PC에서만 시험했습니다. 장난감(전화기와 글쇠 고리는 시험판만 확인), 카메라로 붙이기와 QR 읽기, PC의 노래와 음색, 연결 중의 서랍, 맞추기와 PC 리모컨이 그렇습니다. 함께 쉬기와 PC 깨우기, 실제 공유기와의 Wi-Fi 접속, 덮개를 닫았을 때의 알람, DivX·Xvid의 실제 재생 속도도 확인이 필요합니다. 화면은 에뮬레이터와 PC에서 찍었습니다.
 
+</details>
+
 ## English
+
+| Player | Lyrics | Theme picker |
+|:---:|:---:|:---:|
+| ![Now playing in Wheel Classic](docs/DSi-Music/images/en/theme-ipod.png) | ![Synced lyrics in Berry Charm](docs/DSi-Music/images/en/lyrics.png) | ![Covers of the themes](docs/DSi-Music/images/en/themes1.png) |
 
 **Updating from 0.54.** Replace `roms/dsi_music.nds` and the PC program. On the DS, replace `roms/ds_music.nds` and merge the `_dsmusic/codecs` folder onto the card. Themes and settings stay. Back up the card first. 0.61 to 0.65 were only used during development and never published, so this lists what changed since 0.54.0-alpha.10.
 
-**A new name.** DSi Music and the Windows program are now **DSi Fliptune**, DS Music is **DS Fliptune**, and both have a music box as their icon. In launchers that play moving icons the box of either edition opens and closes; every other launcher shows it as a still picture. When the player starts, the icon and the name are drawn in white lines and then coloured, with the version below, while the card is read in the background. A soft chord opens up with the lines and two bells ring when the picture is complete. Any button skips both. Turn the sound off under **Settings → Sound → Start sound**, or **Settings → Start sound** on the DS. **Menu ▼ → Logo icon** in the Windows program hides the icon beside its logo. The files `dsi_music.nds`, `ds_music.nds` and `DSi-Music.exe`, the folders on the card and the USB device **DSi Music Speaker** keep their names, so nothing has to be set up again.
+**A new name.** DSi Music and the Windows program are now **DSi Fliptune**, DS Music is **DS Fliptune**, and both have a music box as their icon. In launchers that play moving icons the box of either edition opens and closes; every other launcher shows it as a still picture. When the player starts, the icon and the name are drawn in white lines and then colored, with the version below, while the card is read in the background. A soft chord opens up with the lines and two bells ring when the picture is complete. Any button skips both. Turn the sound off under **Settings → Sound → Start sound**, or **Settings → Start sound** on the DS. **Menu ▼ → Logo icon** in the Windows program hides the icon beside its logo. The files `dsi_music.nds`, `ds_music.nds` and `DSi-Music.exe`, the folders on the card and the USB device **DSi Music Speaker** keep their names, so nothing has to be set up again.
 
 **Drawer.** Write or draw while you listen, and the page remembers the song. Press **A** when you find it later and the song plays again. The drawer has sticky notes, a notepad, paint with undo and two layers, a picture diary, flipbooks, mixtapes with two sides, voice notes, a photo booth, a lyrics timer and a small desk with a calendar, to-do list and alarm. The alarm rings only while the player is running. Everything is saved in the `Drawer` folder as TXT, PNG, WAV and M3U8. **F7** in the PC program shows and backs it up. DS and DS Lite can make notes, drawings, diary pages and mixtapes, and open the rest. Toys, camera, QR codes and songs of the month are for the DSi only.
 
 | Drawer | A note on a song | Notes |
 |:---:|:---:|:---:|
-| ![Drawer](docs/DSi-Music/images/en-drawer-home.png) | ![Sticky note on the player](docs/DSi-Music/images/en-drawer-play.png) | ![Typing a note](docs/DSi-Music/images/en-drawer-memo.png) |
+| ![Drawer](docs/DSi-Music/images/en/drawer.png) | ![Sticky note on the player](docs/DSi-Music/images/en-drawer-play.png) | ![Typing a note](docs/DSi-Music/images/en-drawer-memo.png) |
 
 **Toys in the bottom drawer.** A cassette, two phones, key ring, capsule machine, snow globe, film camera, music box, pinwheel, floppy disk, CD and its case, water rings and a rainbow spring. There is no score and no end. Turning the cassette or the CD winds the song you hear, and its title and cover are on them. Set pins in the music box to make tunes, saved as TXT in `Drawer/Musicbox`. The toys stay where you left them. START changes the floor and the volume of their sounds.
 
@@ -152,7 +165,7 @@ DSpico를 USB로 꽂고 **PC 소리를 DSi로 듣기**를 고르면 됩니다. �
 
 | Camera | Reading a code | Songs of the month |
 |:---:|:---:|:---:|
-| ![The camera page](docs/DSi-Music/images/en-drawer-camera.png) | ![A code that was read](docs/DSi-Music/images/en-drawer-scan.png) | ![What was played in a month](docs/DSi-Music/images/en-drawer-month.png) |
+| ![The camera page](docs/DSi-Music/images/en-drawer-camera.png) | ![A code that was read](docs/DSi-Music/images/en-drawer-scan.png) | ![What was played in a month](docs/DSi-Music/images/en/month.png) |
 
 **A remote for the PC.** With a DSpico on USB, choose **Play PC sound on the DSi**. **L** and **R** skip tracks on the PC, also with the lid closed, **START** plays or pauses, and the volume of Windows and the DSi move as one, starting at 25% or less. Nothing has to be installed for this. The screens go off when the PC sleeps, **START** wakes the PC if Windows allows it, and the sleep timer pauses the PC too. **Remote: off** in the USB menu brings back the plain speaker.
 
@@ -164,17 +177,25 @@ DSpico를 USB로 꽂고 **PC 소리를 DSi로 듣기**를 고르면 됩니다. �
 
 **Sync.** **F5 → Sync** sends only new and changed songs from the folders and playlists you choose, and goes on after an interruption. Songs taken off the card move to `_dsimusic/trash` and are not deleted. Go on with a song on the PC where the DSi stopped, or the other way round. Back up what is new in the drawer. What changed on both sides is kept twice. Merge the plays of both and save the songs of the month as a picture. If you delete the history, what was merged into the card goes at the next merge. It works with the card in the PC or over Wi-Fi, which needs 1.0 or later on both ends.
 
-**Music.** The DSi player opens 110 file extensions and the DS player 107, without conversion. [Music formats](https://github.com/auseong325-design/fliptune/blob/v1.0.0/docs/DSi-Music/Formats.md) lists what each one covers. Files with several songs open as a list, MIDI can use your own SoundFont, and FLAC seeks without a seek table. If a file cannot play, the screen says why. **Settings → Device → Read test** also measures the speed of the card.
+| Comparing the card and the PC | The songs of a month |
+|:---:|:---:|
+| ![Sync in the Windows app](docs/DSi-Music/images/en/pc-sync.png) | ![Five songs and the drawings of December](docs/DSi-Music/images/en/pc-month.png) |
+
+**Music.** The DSi player opens 110 file extensions and the DS player 107, without conversion. [Music formats](https://github.com/auseong325-design/fliptune/blob/v1.0.0/docs/DSi-Music/Formats.md#english) lists what each one covers. Files with several songs open as a list, MIDI can use your own SoundFont, and FLAC seeks without a seek table. If a file cannot play, the screen says why. **Settings → Device → Read test** also measures the speed of the card.
 
 **Video, pictures and documents.** DivX, Xvid and H.263 play as they are, with SMI, SRT or ASS subtitles of the same name. Opening a large photo no longer interrupts the music. Songs with large covers no longer hold up the menus or swallow a touch: the screen changes first and the cover fills in after it. Small copies of covers are now kept while music plays too, one for all songs with the same picture. HWP, PPTX and XLSX open as text and tables, and compressed PDF 1.5 files now work. TXT, MD, LRC, SRT, CSV and M3U8 can be edited on the DSi with **X → Edit text**.
+
+| Video with subtitles | Book | Spreadsheet |
+|:---:|:---:|:---:|
+| ![A turning Earth with a subtitle](docs/DSi-Music/images/en/video.png) | ![Alice's Adventures in Wonderland](docs/DSi-Music/images/en/epub.png) | ![A table of trip costs](docs/DSi-Music/images/en/xlsx.png) |
 
 **Fixed during development.** On days when a photo lay on the first page, the drawer stood still for a second or two each time it was opened or returned to. The page now comes at once and the photo follows. The folding phone turned a little further down each time it was opened and closed. The coils of the rainbow spring got stuck in each other when an end was pushed down or drawn back. The floppy drive had no underside or back, so the disk showed through. The pinwheel often missed blowing, and hard blowing shut the microphone off; it now listens whenever the toy is out, and **START → Microphone** sets how keenly. Toys and notes were shut while listening to the PC when the player was started from the cartridge. Lines in Paint broke off while drawing, and opening the lid interrupted the PC's sound.
 
 **One limit is lower.** When the DSi sends its sound to the PC over USB, a song on the cartridge is held in memory and repeats. It can be about 7.5 MiB, down from 10 MiB, because the drawer and the toys share that memory. If a song is larger, the screen says how much fits. Songs on the internal SD have no such limit.
 
-**Not tested on a real console yet.** The 0.61 builds made during development mostly worked well on a real DSi. What came after it was only tested on a virtual console and a PC: the toys (only trial versions of the phone and the key ring were tried), photos in the drawer and QR codes, the PC's song and tone, the drawer during a connection, sync and the PC remote. Resting with the PC and waking it, Wi-Fi with a real router, the alarm with the lid closed, and DivX or Xvid at full speed need a check too. Screens come from emulators and a PC build of the same screen code.
+**Not tested on a real console yet.** The 0.61 builds made during development mostly worked well on a real DSi. What came after it was only tested on a virtual console and a PC: the toys (only trial versions of the phone and the key ring were tried), photos in the drawer and QR codes, the PC's song and tone, the drawer during a connection, sync and the PC remote. Resting with the PC and waking it, Wi-Fi with a real router and on the 3DS family, the alarm with the lid closed, and DivX or Xvid at full speed need a check too. Screens come from emulators and a PC build of the same screen code.
 
-## 소스와 고지 / Source and credits
+## Source and credits / 소스와 고지
 
 같은 릴리스의 [Source.zip](https://github.com/auseong325-design/fliptune/releases/download/v1.0.0/Source.zip)에 두 플레이어와 Windows 앱의 전체 소스, 수정한 구성 요소와 빌드 방법이 들어 있습니다. LGPL 구성 요소를 고쳐 다시 링크할 때도 이 소스를 씁니다. 받은 파일은 [SHA256SUMS.txt](https://github.com/auseong325-design/fliptune/releases/download/v1.0.0/SHA256SUMS.txt)로 확인하세요. 알파판에서 쓰던 저장소 이름은 `dsi-enhanced-music-player`이고, 예전 주소는 이곳으로 이어집니다.
 
@@ -373,7 +394,7 @@ DSi와 Windows가 공유하는 테마가 17종에서 **22종**으로 늘었습�
 - **DSi** now scans the library automatically on first access. Press **Y** in the equalizer for Radio, Cassette, 8-bit and Karaoke effects. Press **X** in the screen saver to disable it. A watchdog can stop looping audio and restore the backlights if ARM9 stops responding. The original intermittent freeze has not been reproduced.
 - **DSpico USB** fixes the connection failure and unreadable cartridge listing reported in alpha.2. The Windows app can start monitoring automatically. During DSi-to-PC streaming the console speaker starts muted, with **Y** to toggle it. Simulated monitoring delay fell from about 113 ms to 60–63 ms at a 10 ms processing interval and 45–46 ms at 3 ms. The simulated busy PC runs still showed one to four gaps. Earlier hardware feedback confirmed both directions with a PC and iPad-to-DSi playback. Latency and long sessions on this exact build still need hardware tests.
 
-[English quick start](distribution/QuickStart.en.md) · [Desktop guide](README.en.md) · [DSpico USB](docs/DSi-Music/USB.md) · [Credits](distribution/CREDITS.md)
+[English quick start](distribution/QuickStart.en.md) · [Desktop guide](docs/DSi-Music/Desktop.en.md) · [DSpico USB](docs/DSi-Music/USB.md) · [Credits](distribution/CREDITS.md)
 
 Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved. [Corresponding source and build instructions](https://github.com/auseong325-design/fliptune/releases/download/v0.54.0-alpha.7/Source.zip) · [RPSL 1.0](LICENSE) · [Notices](NOTICE.txt)
 

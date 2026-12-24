@@ -21,7 +21,7 @@ VIEWS = [
     "usb.png", "usb-boot.png", "usb-Speaker.png", "mini.png",
     # 0.54: library (practical) layout, scale, pointer drags, search and sort.
     "library-view.png", "music-search.png", "library-sorted.png", "library-usb-boot.png", "library-skins.png",
-    # The same three in English for README.en.md.
+    # The same three in English for the English documents.
     "library-view-en.png", "music-search-en.png", "library-usb-boot-en.png",
     "layout-library.png", "scale-75.png", "scale-150.png", "scale-limited.png",
     "drag-ds.png", "drag-library.png", "drag-ds-90.png", "drag-library-90.png",

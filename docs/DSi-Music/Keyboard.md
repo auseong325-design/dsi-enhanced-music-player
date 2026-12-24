@@ -1,6 +1,6 @@
 # DSi 터치 자판 · On-screen keyboard
 
-[한국어 사용법](Guide.md) · [English guide](Guide.en.md) · [테마 / Themes](Themes.md)
+[한국어 사용법](Guide.md) · [English guide](Guide.en.md) · [테마](Themes.md) · [Themes](Themes.en.md)
 
 ## 제목이 어렴풋이 기억날 때
 

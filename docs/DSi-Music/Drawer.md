@@ -1,6 +1,6 @@
 # 서랍 · 노래를 들으며 쓰고 그리기
 
-[홈](../../README.md) · [음악과 설정](Guide.md) · [사진·독서·영상](Media.md) · [장난감](Toys.md) · [Windows](Desktop.md) · [DS·DS Lite](DS.md#서랍) · [English](#drawer)
+[홈](../../README.ko.md) · [음악과 설정](Guide.md) · [사진·독서·영상](Media.md) · [장난감](Toys.md) · [Windows](Desktop.md) · [DS·DS Lite](DS.md#서랍) · [English](#drawer)
 
 메모를 쓰거나 그림을 그리면 그때 듣던 노래가 함께 남는다. 나중에 꺼내 **A**를 누르면 그 노래가 다시 나온다. 음악은 쓰는 동안에도 이어진다. 녹음하고 녹음을 듣는 동안에만 잠시 멈춘다.
 
@@ -162,13 +162,13 @@ PC에서 그대로 열리는 파일이다. PNG에는 레이어와 그린 과정�
 
 # Drawer
 
-[Home](../../README.en.md) · [Guide](Guide.en.md) · [Toys](Toys.md#toy-box) · [Windows](Desktop.md) · [DS and DS Lite](DS.md#drawer-on-the-ds) · [한국어](#서랍--노래를-들으며-쓰고-그리기)
+[Home](../../README.md) · [Guide](Guide.en.md) · [Toys](Toys.md#toy-box) · [Windows](Desktop.en.md#drawer) · [DS and DS Lite](DS.md#drawer-on-the-ds) · [한국어](#서랍--노래를-들으며-쓰고-그리기)
 
 Write or draw while you listen. The drawer remembers which song was playing, and **A** plays it again when you find the page later. Music keeps going. It pauses only while you record or play a voice note.
 
 | Drawer | A note on a song | Notes |
 |:---:|:---:|:---:|
-| ![Drawer](images/en-drawer-home.png) | ![Sticky note on the player](images/en-drawer-play.png) | ![Typing a note](images/en-drawer-memo.png) |
+| ![Drawer](images/en/drawer.png) | ![Sticky note on the player](images/en-drawer-play.png) | ![Typing a note](images/en-drawer-memo.png) |
 
 These console pictures come from the real screen code running on a PC. Up to 0.61.0-alpha.2 the drawer mostly worked well on a real DSi, though not every page was measured on its own. The toys, photos from the camera, reading QR codes and Songs of the month came later and have only run in an emulator.
 
@@ -208,7 +208,7 @@ Old `.ppm` animated memos open from Files with A, for viewing only.
 
 | Camera | Reading a code | Songs of the month |
 |:---:|:---:|:---:|
-| ![The camera page](images/en-drawer-camera.png) | ![A code that was read](images/en-drawer-scan.png) | ![What was played in a month](images/en-drawer-month.png) |
+| ![The camera page](images/en-drawer-camera.png) | ![A code that was read](images/en-drawer-scan.png) | ![What was played in a month](images/en/month.png) |
 
 Take a picture right where you are writing or drawing, or choose one from the card.
 
@@ -236,12 +236,12 @@ Web addresses, text, Wi-Fi, contacts, phone numbers, email, messages, places and
 
 **Drawer → Tools → Songs of the month** shows the five songs you played most, on how many days and how often. Below lie up to six things you put in the drawer that month. Left and Right change the month. **To tape** makes a 60 minute mixtape of its songs.
 
-Nothing is counted at first. Turn on **Counting**, and from then on a song goes on the list after 30 seconds, or after half of it if it is shorter than a minute. The console clock must be right. The [Windows app](Desktop.md#songs-of-the-month) merges what you heard on the PC, and the last line gives the plays on the DSi and the PC apart. The button that deletes the history is in the Windows app too.
+Nothing is counted at first. Turn on **Counting**, and from then on a song goes on the list after 30 seconds, or after half of it if it is shorter than a minute. The console clock must be right. The [Windows app](Desktop.en.md#songs-of-the-month) merges what you heard on the PC, and the last line gives the plays on the DSi and the PC apart. The button that deletes the history is in the Windows app too.
 
 ## Files and limits
 
 Everything is in `Drawer/` at the root of the card: TXT, PNG, GIF, WAV and M3U8 files that open on any computer, with `month.ini` for dates and songs. Tunes for the music box are in `Musicbox/`. The listening history, the state of the toys and small copies of the pictures you have looked at are in `_dsimusic/`. The copies make a picture appear at once the next time, and are made again when the picture changes. The bin keeps the last 30 items and the whole drawer up to 2,000. If the power fails during a save, the old or the new version survives and the drawer tidies up the next time it opens. Pictures edited in another program lose their layers and drawing history but still open.
 
-Use [F7 in the Windows app](Desktop.md#서랍) to browse, search, edit notes and back up the drawer.
+Use [F7 in the Windows app](Desktop.en.md#drawer) to browse, search, edit notes and back up the drawer.
 
 If the player was started from the cartridge and is [playing the PC's sound over USB](USB.md#english-quick-start), the PC has the card. The drawer then says **The PC has the cartridge** and opens again after the connection. The desk still works, and so do the toys that were taken into memory and sticky notes. Up to 16 new notes wait in memory and go into the drawer when the connection ends. Turn the console off before that and they are lost. Started from the internal SD card, the drawer stays open. Voice, Lyrics and Mixtape open after the connection in both cases.

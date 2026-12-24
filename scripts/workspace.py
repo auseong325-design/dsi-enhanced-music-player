@@ -413,7 +413,7 @@ def check_dsi_artifacts(outputs):
 
 def check():
     docs = sorted(VAULT.glob("*.md"))
-    extra = [ROOT / "BUILD.md", ROOT / "README.en.md", ROOT / "CHANGELOG.md"] if SNAPSHOT else [ROOT / "AGENTS.md"]
+    extra = [ROOT / "BUILD.md", ROOT / "README.en.md", ROOT / "README.ko.md", ROOT / "CHANGELOG.md"] if SNAPSHOT else [ROOT / "AGENTS.md"]
     for path in [*extra, ROOT / "README.md", *docs, *DIST.glob("*.md")]:
         body = path.read_text(encoding="utf8")
         if body.count("```") % 2:

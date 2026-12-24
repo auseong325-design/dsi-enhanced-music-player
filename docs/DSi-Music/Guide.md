@@ -1,6 +1,6 @@
 # DSi Fliptune 사용법
 
-[홈](../../README.md) · [Wi-Fi로 PC 연결](WiFi.md) · [DSpico USB 연결](USB.md) · [사진·독서·영상](Media.md) · [서랍](Drawer.md) · [장난감](Toys.md) · [English](Guide.en.md) · [테마 둘러보기](Themes.md) · [설계도](../../BUILD.md#구성--components) · [빌드와 검증](../../BUILD.md)
+[홈](../../README.ko.md) · [Wi-Fi로 PC 연결](WiFi.md) · [DSpico USB 연결](USB.md) · [사진·독서·영상](Media.md) · [서랍](Drawer.md) · [장난감](Toys.md) · [English](Guide.en.md) · [테마 둘러보기](Themes.md) · [설계도](../../BUILD.md#구성--components) · [빌드와 검증](../../BUILD.md)
 
 [통합 PC 도구](Desktop.md)는 `PC/DSi-Music.exe` 하나로 음악을 듣고 테마를 적용하며 변환·송수신과 두 연결 방식을 관리한다. [Wi-Fi](WiFi.md)를 처음 쓴다면 DSi 고급 설정에서 WPS 버튼으로 공유기를 등록하고 PC에서 SD를 등록한다. PC의 **연결 → Wi-Fi 연결 → 대기 시작**을 누르고 본체의 파일 목록이나 재생 화면에서 **X → Y → A**로 연결한다.
 
@@ -24,7 +24,7 @@ X 메뉴는 두 쪽이다. 오른쪽 칸에서 **→**를 누르거나 맨 위 �
 
 ## 처음 켜기
 
-**1.0.0**에는 DSi 모드(TWL)와 저장 장치 접근이 필요하다. 본체 SD의 TWiLight Menu++ 등에서도 실행을 시험할 수 있다. DSpico 없이 실행하면 USB가 숨겨진다. DS 모드와 DS·DS Lite에서는 별도 [DS Fliptune](DS.md)을 사용한다. 설치 전 원본 카드를 백업한다. 기존 DSpico의 펌웨어를 바꿀 필요가 없다. 실제 런처별 호환성은 확인이 필요하다.
+**1.0.0**에는 DSi 모드(TWL)와 저장 장치 접근이 필요하다. TWiLight Menu++ 같은 런처에서 실행해도 된다. 3DS 계열은 New 3DS XL에서 이 방법으로 실행했다. DSpico 없이 실행하면 USB가 숨겨진다. DS 모드와 DS·DS Lite에서는 별도 [DS Fliptune](DS.md)을 사용한다. 설치 전 원본 카드를 백업한다. 기존 DSpico의 펌웨어를 바꿀 필요가 없다. 실제 런처별 호환성은 확인이 필요하다.
 
 1. 통합본 `DSi-Music-1.0.0.zip`을 풀고 `SD/` **안의 내용**을 카드 루트에 합친다. `PC/` 폴더는 Windows에 둔다. 카드 전용 `DSi-Music-1.0.0-SD.zip`에서는 최상위 `roms/`와 `_dsimusic/` 두 폴더만 합친다. 설명과 고지문은 PC에 둔다. [설치 도구](../../scripts/deploy_sd.ps1)는 교체할 원본을 PC에 먼저 보관한다.
 2. MP3, FLAC 등 [지원하는 음악 파일](Formats.md)을 원하는 폴더에 넣는다. 아래의 `Music`은 예시다. 설치 ZIP에는 음악, 사용자 설정, 재생 기록, 실험판이 없다.

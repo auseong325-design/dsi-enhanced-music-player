@@ -1,5 +1,7 @@
 # DSi Fliptune · Windows에서 사용하기
 
+**[English guide with pictures](https://github.com/auseong325-design/fliptune/blob/main/docs/DSi-Music/Desktop.en.md)**
+
 **Windows x64에서 `PC/DSi-Music.exe`를 연다.** 단독으로 실행되며 로그인은 없다. 연결하지 않아도 PC에 있는 MP3·FLAC을 듣고 22개 테마를 모두 쓸 수 있다. 카드를 꽂으면 본체의 서랍도 열고 음악을 [맞춘다](#맞추기). 사진·문서·영상 변환은 선택 기능이다. 처음 한 번 Windows x64용 Python 3.12를 설치하고 `PC/Install-Converter.cmd`를 실행해야 하며, 이때 인터넷 연결이 필요하다.
 
 **F6 → 흐림**은 PC 테마 22개에 공통으로 적용된다. 처음에는 **ON**으로 본체의 비트맵 글꼴과 96픽셀 표지를 사용한다. **OFF**로 바꾸면 Windows 글꼴과 원화에서 다시 그린 384픽셀 표지, 고해상도 버튼과 배경을 사용한다. 도트 그림은 픽셀 모양을 유지한다. 테마를 바꾸거나 앱을 다시 열어도 선택이 유지된다. DSi에 테마를 보내도 이 설정은 PC에만 남는다.
@@ -208,7 +210,7 @@ PC의 화면 배치, 배율, 정렬, 테마, 언어, 음량, 효과음, 움직�
 
 ## New in 1.0, in English
 
-The other pages of the app are described in the [guide](https://github.com/auseong325-design/fliptune/blob/v1.0.0/docs/DSi-Music/Guide.en.md). The pictures are above.
+The whole app is described in the [English guide](https://github.com/auseong325-design/fliptune/blob/main/docs/DSi-Music/Desktop.en.md).
 
 ### Sync
 

@@ -1,6 +1,6 @@
 # 손안의 음악 기기
 
-[홈](../../README.md) · [조작법](Guide.md) · [설계도](../../BUILD.md#구성--components) · [검증](../../BUILD.md)
+[홈](../../README.ko.md) · [조작법](Guide.md) · [English](Themes.en.md) · [설계도](../../BUILD.md#구성--components) · [검증](../../BUILD.md)
 
 [오프라인 테마 갤러리](https://github.com/auseong325-design/fliptune/releases/download/v1.0.0/Theme-Gallery.html)를 브라우저에서 열면 테마별 화면 여섯 가지, 움직임과 조작음, Windows 화면을 비교할 수 있다.
 

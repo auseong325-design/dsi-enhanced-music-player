@@ -1,5 +1,7 @@
 # DS Fliptune · DS / DS Lite · 1.0.0
 
+[홈](../../README.ko.md) · [음악 형식](Formats.md#한국어) · [서랍](Drawer.md) · [English](#getting-started-on-a-ds-or-ds-lite)
+
 ## 내 기기에서 시작하기
 
 **DS·DS Lite용입니다.** 음악 파일을 폴더에 넣고 아래 화면에서 곡을 선택하면 위 화면에 제목, 가수, 앨범, 재생 시간과 좌우 레벨이 표시됩니다. DS 모드의 4 MiB 메모리를 재생에 우선 배정합니다. 곡 정보에는 비트레이트나 원본 비트 깊이가 나옵니다. 한국어와 영어를 지원합니다.
@@ -110,9 +112,15 @@ DS Fliptune은 표준 DLDI 방식으로 카드에 접근합니다. 드라이버�
 
 ## Getting started on a DS or DS Lite
 
+[Home](../../README.md) · [Music formats](Formats.md#english) · [Drawer](Drawer.md#drawer) · [Themes](Themes.en.md)
+
+| Lagoon CD | Amp 98 | Tape Deck |
+|:---:|:---:|:---:|
+| ![DS Fliptune in Lagoon CD](images/en/ds-lagoon.png) | ![DS Fliptune in Amp 98](images/en/ds-classicamp.png) | ![DS Fliptune in Tape Deck](images/en/ds-tape.png) |
+
 **For DS mode.** This small player uses the original DS memory budget. Open a music file from the lower screen. The upper screen shows the song, artist, album, playback time and stereo levels, with the bit rate or the original bit depth.
 
-1. Back up your card. Extract **DS-Music-1.0.0-NTR.zip** and copy `roms/ds_music.nds` to a location your launcher can start. The four themes shown here are built in. Merge the optional _dsmusic/skins directory into the same location at the card root for 18 more.
+1. Back up your card. Extract **DS-Music-1.0.0-NTR.zip** and copy `roms/ds_music.nds` to a location your launcher can start. Four themes are built in. Merge the optional _dsmusic/skins directory into the same location at the card root for 18 more.
 2. Place your music files in a folder such as `Music`. The player opens the formats of the DSi edition except PSF and MT2. Formats.md in the ZIP has the list. Use a homebrew launcher that supplies a working DLDI storage driver. This program does not modify firmware.
 3. Launch **DS Fliptune**. At the card root, choose **설정** and press **A** on **언어** to switch to English. Open a folder and press **A** on a song to play the folder.
 

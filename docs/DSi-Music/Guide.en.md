@@ -1,12 +1,12 @@
 # DSi Fliptune · English guide
 
-[한국어 사용법](Guide.md) · [Wi-Fi to PC](WiFi.md) · [DSpico USB audio](USB.md) · [Drawer](Drawer.md#drawer) · [Toys](Toys.md#toy-box) · [Themes](Themes.md) · [Project home](../../README.en.md) · [Validation](../../BUILD.md)
+[Home](../../README.md) · [Themes](Themes.en.md) · [Drawer](Drawer.md#drawer) · [Toys](Toys.md#toy-box) · [Books, photos and video](Media.en.md) · [Windows app](Desktop.en.md) · [Wi-Fi](WiFi.md#english-quick-start) · [USB audio](USB.md#english-quick-start) · [한국어](Guide.md) · [Validation](../../BUILD.md)
 
 This guide covers **1.0.0**. The same `roms/dsi_music.nds` plays music, connects to the Windows app over Wi-Fi and offers USB audio on a detected DSpico. The Windows x64 app is `PC/DSi-Music.exe`. Neither changes firmware.
 
-**Wi-Fi.** Use a 2.4 GHz WPA2-PSK (AES) network in DSi Advanced Setup slots 4–6. You can use WPS for enrollment. WEP and open networks are unsupported. Pair the card with the PC once. Start listening in the PC app and press **X → Y → A** in the handheld file list or player. The [Wi-Fi guide](WiFi.md) covers two-way file transfers and remote control. Update both ends for precise volume and seeking.
+**Wi-Fi.** Use a 2.4 GHz WPA2-PSK (AES) network in DSi Advanced Setup slots 4–6. You can use WPS for enrollment. WEP and open networks are unsupported. Pair the card with the PC once. Start listening in the PC app and press **X → Y → A** in the handheld file list or player. The [Wi-Fi guide](WiFi.md#english-quick-start) covers two-way file transfers and remote control. Update both ends for precise volume and seeking.
 
-**DSpico USB.** Open **X → Y → Y** whenever you need USB audio. The last **Y USB** option appears only when the player detects a DSpico. For DSi to PC, play a track first. The internal SD keeps its queue. Cartridge audio buffers and repeats one track, up to about 7.5 MiB depending on free memory. Select the direction with ↑↓ and press **A**. Attach the USB data cable when prompted. Plug headphones into the PC. While the DSi plays PC sound it is also a remote control for the PC. If you turn it on in the Windows app, the DSi shows the [title, cover and lyrics](USB.md#the-pcs-song-on-the-dsi) too. To finish, press **B** and wait for confirmation before unplugging. See the [USB guide](USB.md).
+**DSpico USB.** Open **X → Y → Y** whenever you need USB audio. The last **Y USB** option appears only when the player detects a DSpico. For DSi to PC, play a track first. The internal SD keeps its queue. Cartridge audio buffers and repeats one track, up to about 7.5 MiB depending on free memory. Select the direction with ↑↓ and press **A**. Attach the USB data cable when prompted. Plug headphones into the PC. While the DSi plays PC sound it is also a remote control for the PC. If you turn it on in the Windows app, the DSi shows the [title, cover and lyrics](USB.md#the-pcs-song-on-the-dsi) too. To finish, press **B** and wait for confirmation before unplugging. See the [USB guide](USB.md#english-quick-start).
 
 ## Wheel Classic
 
@@ -16,7 +16,7 @@ Tap **MENU** during playback. Spin the wheel to highlight an item on the upper s
 
 | A note on the player | Drawer | Notes |
 |:---:|:---:|:---:|
-| ![Sticky note on the player](images/en-drawer-play.png) | ![Drawer](images/en-drawer-home.png) | ![Typing a note](images/en-drawer-memo.png) |
+| ![Sticky note on the player](images/en-drawer-play.png) | ![Drawer](images/en/drawer.png) | ![Typing a note](images/en-drawer-memo.png) |
 
 Tap the **pencil** beside the song title to stick a note on the song. **Drawer** in the X menu has notes, paint, a picture diary, flipbooks, mixtapes, voice notes, photo booth and a desk calendar. The bottom drawer holds [thirteen toys](Toys.md#toy-box) to fiddle with while you listen. Take a page out later and press **A** to hear the song that was playing. See the [drawer guide](Drawer.md#drawer).
 
@@ -24,13 +24,17 @@ The X menu has two pages. Press **Right** in the right column or tap the title t
 
 ## Start here
 
-Use DSi (TWL) mode with access to your files. Launching from the internal SD through TWiLight Menu++ or similar environments is experimental. USB is hidden without a detected DSpico. For DS mode, an original DS or DS Lite, use the separate [DS Fliptune](DS.md#getting-started-on-a-ds-or-ds-lite) download. Compatibility with specific launchers still needs hardware tests.
+Use DSi (TWL) mode with access to your files. A DSpico works, and so does a launcher such as TWiLight Menu++. The 3DS family runs it through the launcher and was tried on a New 3DS XL. USB is hidden without a detected DSpico. For DS mode, an original DS or DS Lite, use the separate [DS Fliptune](DS.md#getting-started-on-a-ds-or-ds-lite) download. Other launchers have not been tried one by one.
 
 1. Back up your card. Extract the combined `DSi-Music-1.0.0.zip` on your PC. On a healthy FAT32 card, copy the contents of its `SD` folder to the root and keep the `PC` folder on your Windows x64 PC. The card-only `DSi-Music-1.0.0-SD.zip` has two top-level folders to copy, `roms/` and `_dsimusic/`. Keep the guides and license files on the PC. Keep the paths `roms/dsi_music.nds` and `_dsimusic/themes/` intact. Each of the 22 theme folders contains a `theme.ini` and a `theme.pak`. Keep your existing music, saves and settings.
    If your card has all 14 previous packs, replace `roms/dsi_music.nds` and add `folder/`, `soda/`, `orbit/`, `ipod/`, `itunes/`, `classicamp/`, `luna/` and `diner/` under `_dsimusic/themes/`. Preserve your custom themes, `_dsimusic.cfg` and `_dsimusic/wifi/`. Existing pairing data can be reused.
-2. Put a few MP3, FLAC or other [supported files](Formats.md) in a folder such as `Music`. Launch `roms/dsi_music.nds` in TWL mode. The player tries the internal SD (`sd:/`) first when the launcher sets it as the default. Otherwise it tries the cartridge (`fat:/`) first. If the first drive is unavailable, it tries the other one. Settings and themes stay on the first available drive. Choose **Device → Storage** to browse another one.
+2. Put a few MP3, FLAC or other [supported files](Formats.md#english) in a folder such as `Music`. Launch `roms/dsi_music.nds` in TWL mode. The player tries the internal SD (`sd:/`) first when the launcher sets it as the default. Otherwise it tries the cartridge (`fat:/`) first. If the first drive is unavailable, it tries the other one. Settings and themes stay on the first available drive. Choose **Device → Storage** to browse another one.
 3. **Switch to English** by pressing START, X, X, A on a fresh Korean setup. With the stylus, tap **설정 → 조작 → English**. The language row always shows both language names. Menus change immediately. Your song titles, paths and lyrics stay as written.
 4. Open a folder or track with A. On a later launch the player can return to the last track, paused. Press A to continue.
+
+| Files | Player | X menu | Second page |
+|:---:|:---:|:---:|:---:|
+| ![Folders and songs](images/en/files.png) | ![Now playing](images/en/player.png) | ![The first page of the X menu](images/en/menu.png) | ![The drawer and its tools](images/en/menu2.png) |
 
 | Input settings | Button selection | Actions |
 |---|---|---|
@@ -77,7 +81,7 @@ The player remembers your last page, orientation, paper, text size, spacing and 
 
 Video pauses the music and restores its position and play state when you leave. If memory is tight, the player may need to seek back to the original music position. This can take longer, and the position in long VBR MP3 tracks can be approximate. A plays or pauses, Left/Right seek ten seconds, Up/Down change volume, X restarts and Y toggles mute. Tap the time bar to seek. Closing the lid pauses video. Press A to continue.
 
-The player reads small AVI, MP4, MOV, M4V, 3GP, MKV, FLV, WebM, IVF, MoonShell DPG, MPG, VOB, TS, M2TS, raw H.264 and Y4M files. It decodes H.264 Baseline, MPEG-4 Part 2 (DivX and Xvid), DivX 3, H.263, MPEG-1, MPEG-2, VP8 and MJPEG video with MP3, AAC-LC, MP2, Opus, Vorbis or PCM sound, depending on the container. WebM needs VP8 video. Opus uses fixed packet durations up to 20 ms. Vorbis supports one or two channels at 8–48 kHz with blocks up to 2,048 samples. Variable frame timing is supported in compatible MP4, WebM, MKV and FLV files with strictly increasing presentation times and no frame reordering. For H.264 use progressive I/P frames. Most codecs accept even dimensions up to 352×288 or 288×352 and are scaled to fit the screen. For H.264 try 12–15 fps at 256×192 or less, and 10 fps at 320×240. In an emulator DivX and Xvid ran at 25 fps in 256×192 and skipped some frames of busy scenes at 24 fps in 320×240. See the [file and codec table](Media.md) for container and audio details.
+The player reads small AVI, MP4, MOV, M4V, 3GP, MKV, FLV, WebM, IVF, MoonShell DPG, MPG, VOB, TS, M2TS, raw H.264 and Y4M files. It decodes H.264 Baseline, MPEG-4 Part 2 (DivX and Xvid), DivX 3, H.263, MPEG-1, MPEG-2, VP8 and MJPEG video with MP3, AAC-LC, MP2, Opus, Vorbis or PCM sound, depending on the container. WebM needs VP8 video. Opus uses fixed packet durations up to 20 ms. Vorbis supports one or two channels at 8–48 kHz with blocks up to 2,048 samples. Variable frame timing is supported in compatible MP4, WebM, MKV and FLV files with strictly increasing presentation times and no frame reordering. For H.264 use progressive I/P frames. Most codecs accept even dimensions up to 352×288 or 288×352 and are scaled to fit the screen. For H.264 try 12–15 fps at 256×192 or less, and 10 fps at 320×240. In an emulator DivX and Xvid ran at 25 fps in 256×192 and skipped some frames of busy scenes at 24 fps in 320×240. See the [file and codec table](Media.en.md#what-plays-without-converting) for container and audio details.
 
 **Subtitles.** Put an SMI, SRT, ASS, SSA or VTT file with the same name next to the video, for example `trip.avi` with `trip.smi` or `trip.en.srt`. START switches languages or hides the text. L and R shift it by half a second, up to a minute either way.
 
@@ -89,19 +93,15 @@ If a video does not open, the player shows **X Force play or convert**. Select t
 
 Use the PC tool when a file does not open directly. `PC/DSi-Music.exe` runs on its own, but conversion is optional and needs a one-time setup. Install Python 3.12 for Windows x64, then run `PC/Install-Converter.cmd` once. This step needs an internet connection. Then open **Convert** (F4) and add files or drop them onto the tab. The preset list names each option in the program, such as **Balanced · 256 / 15 fps** or **Keep video · MKV / AAC**, and the numbers below follow that order. Start with preset **1** for video, **3** for lighter playback or **6** for a long recording. Preset 6 now makes a 256×192, 15 fps H.264 Baseline MP4 with 160 kbps AAC. If only the soundtrack needs conversion, preset **8** copies compatible H.264 Baseline, VP8 or MJPEG video to MKV and transcodes the first audio stream to AAC-LC. Preset 8 cannot pass MPEG-4 Part 2 through. For files over the normal resolution limit or other unsuitable codecs, choose presets 1–7. The tool also renders PDF pages, supported pictures and comics as `.dspg` files and turns EPUB, FB2, RTF, TCR, HTML, DOCX, ODT, FODT, HWPX and HML into Markdown. Palm and Kindle books need a readable original or an external export. Copy the converted files to the card next to the originals, or press **Queue results** and then **Send** them over the PC link. The player uses a converted `.dspg` or `.md` with the same base name when the original cannot be read. Keep the program on the PC. The source files stay untouched.
 
-This candidate ships no separate sample pack. Try the reader and player with your own files and start at a low volume.
+The ZIP has no sample files. Try your own and start at a low volume.
 
-| JPEG | Reading tools | Portrait reading |
-|---|---|---|
-| ![Evening harbour](images/en-photo-jpeg.png) | ![Orientation, contents and bookmarks](images/en-read-tools.png) | ![Turn the console to the right](images/en-read-portrait.png) |
+| Photo | Book | Reading tools |
+|:---:|:---:|:---:|
+| ![Earth from Apollo 17](images/en/photo.png) | ![Alice's Adventures in Wonderland](images/en/epub.png) | ![Orientation, contents and bookmarks](images/en/reading.png) |
 
-| Files menu | Silent fallback | WebM and Opus |
-|---|---|---|
-| ![Select Force play in the file menu](images/en-video-menu.png) | ![Force play without AC-3 audio](images/en-video-force.png) | ![VP8 and Opus](images/en-video-webm.png) |
-
-| Markdown | PDF layout | H.264 and AAC |
-|---|---|---|
-| ![Read Markdown](images/en-read-md.png) | ![Zoom and pan](images/en-read-pages.png) | ![Movie controls](images/en-video-avc.png) |
+| Video with subtitles | Force play in the file menu | Spreadsheet |
+|:---:|:---:|:---:|
+| ![A turning Earth with a subtitle](images/en/video.png) | ![Force play and Video only](images/en/force.png) | ![A table of trip costs](images/en/xlsx.png) |
 
 ## PC program
 
@@ -110,9 +110,11 @@ This candidate ships no separate sample pack. Try the reader and player with you
 - Click or drag the playhead or volume control. Both bars in the DS view are seekable. USB audio is live, with no seek position.
 - Import a folder with **Ctrl+Shift+O**, search tags with **Ctrl+F**, and click a column heading to sort. Load M3U or M3U8 playlists and save M3U8 with **Ctrl+S**. Send selected tracks with **Ctrl+Shift+S**.
 - **F6** shows 22 themes. One click or an arrow key applies the selection on Windows and saves it. Syncing a theme with a paired DSi is a separate action over Wi-Fi.
-- **F5 → Sync** moves only the [music and drawer pages that changed](Desktop.md#sync) between the card and the PC. **F5 → Now playing** sends the [song you are hearing](Desktop.md#now-playing) to the DSi.
+- **F5 → Sync** moves only the [music and drawer pages that changed](Desktop.en.md#sync) between the card and the PC. **F5 → Now playing** sends the [song you are hearing](Desktop.en.md#now-playing) to the DSi.
 
-![Windows library layout](images/pc-library-en.png)
+![Windows library layout](images/en/pc-metro.png)
+
+The [Windows guide](Desktop.en.md) goes through every tab.
 
 When an external drive is missing, its tracks stay in the library and their size displays as a dash. Reconnect the drive to play them. If the USB panel shows **RPI-RP2**, do not copy anything to that drive. If it belongs to your DSpico, eject it, unplug the cable and start USB audio from PC Link before reconnecting.
 
@@ -122,9 +124,9 @@ When an external drive is missing, its tracks stay in the library and their size
 
 | Stride · Playback | Ion Wave · Settings | Prism Air · Lyrics |
 |---|---|---|
-| ![Stride playback](images/en-stride.png) | ![Ion Wave settings](images/en-ion-settings.png) | ![Prism Air lyrics](images/en-prism-lyrics.png) |
+| ![Stride playback](images/en/theme-stride.png) | ![Ion Wave settings](images/en-ion-settings.png) | ![Prism Air lyrics](images/en/lyrics-prism.png) |
 
-These DSi images come from the standard ROM running in melonDS. To compare all 22 themes and their sounds, use **Display → Theme** on the DSi or **Skins** (F6) in `DSi-Music.exe`.
+These DSi images come from the standard ROM running in melonDS. The [theme page](Themes.en.md) shows all 22. To compare them and their sounds, use **Display → Theme** on the DSi or **Skins** (F6) in `DSi-Music.exe`.
 
 ## Default controls
 
@@ -149,7 +151,7 @@ These DSi images come from the standard ROM running in melonDS. To compare all 2
 
 | Display → Top ▶ | View cycle | X menu in Ion Wave |
 |---|---|---|
-| ![Display tab](images/display-en.png) | ![Art and Scope only](images/cycle-en.png) | ![Player menu](images/en-ion-menu.png) |
+| ![Display tab](images/display-en.png) | ![Art and Scope only](images/cycle-en.png) | ![Player menu](images/en/menu-ion.png) |
 
 - **Input → Buttons** assigns the player controls. Select a key, then an action. `L +` and `R +` mean holding the shoulder button. X resets just the selected binding. B returns one level. START, SELECT and the settings controls stay fixed. Even if you switch every binding off, press START → X → X → Down → A to return to Buttons. Select a key and press X to reset it.
 - **Input → Lid lock** blocks all button input while the lid is closed. Opening it restores the previous manual lock state. Music continues.
@@ -169,7 +171,11 @@ These DSi images come from the standard ROM running in melonDS. To compare all 2
 
 ## Music library
 
-Open **X → Library**. The first time you open the library or the search, the player looks for music on the cartridge and the internal SD by itself. The count goes up as it works and your music keeps playing. In later runs it only checks for new and removed files. Choose **Rescan all** after editing tags in files that kept their names. Folders that cannot be read are skipped and counted on the top screen. Press Y in the library to open the [touch keyboard](Keyboard.md). Type in English or Korean, including Korean initials. The upper screen shows up to six songs, with a larger preview for a single match. X switches between languages, Y deletes and L or R moves the cursor. Press START for all matches. Tap the star in the player to change a favorite.
+Open **X → Library**. The first time you open the library or the search, the player looks for music on the cartridge and the internal SD by itself. The count goes up as it works and your music keeps playing. In later runs it only checks for new and removed files. Choose **Rescan all** after editing tags in files that kept their names. Folders that cannot be read are skipped and counted on the top screen. Press Y in the library to open the [touch keyboard](Keyboard.md#find-a-song-and-save-the-queue). Type in English or Korean, including Korean initials. The upper screen shows up to six songs, with a larger preview for a single match. X switches between languages, Y deletes and L or R moves the cursor. Press START for all matches. Tap the star in the player to change a favorite.
+
+| Library in Luna XP | Search | Songs in Amp 98 |
+|:---:|:---:|:---:|
+| ![The first page of the library](images/en/library.png) | ![Results while you type](images/en/search.png) | ![Numbered tracks](images/en/tracks.png) |
 
 Highlight an artist, album or genre to see its first two songs on the upper screen. Wheel Classic keeps the list on top and the wheel below.
 
@@ -181,4 +187,4 @@ Use a matching `.lrc` file for timed lyrics. The player reads supported embedded
 
 The player stores settings and the resume position in `_dsimusic.cfg` and its library, artwork cache, history, favorites and queue in `_dsimusic/`. The drawer is in `Drawer/`. Preserve all three when moving to a different card. `_dsimusic/` also holds the plays for [Songs of the month](Drawer.md#songs-of-the-month) if you turned on counting, a song handed over by the PC, the state of the [toys](Toys.md#files), small copies of the photos and drawings you looked at in the drawer (`drawer/prints/`, at most 256 of them and about 5 MB, made again if you delete them), and in `trash/` the songs that a [sync](WiFi.md#sync-with-the-pc) took off the card. That folder is never emptied by itself. Keep your original folder layout. The optional **Read test** checks a selected file at four block sizes. **START → Device → Read test → Card speed** tells you whether the card is fast enough. Leave the music on. It reads up to 4 MiB in one go and 48 short pieces from all over, writes nothing, and says in plain words what the card is good for. **Save logs** in the diagnostics menu writes a rolling playback report to `_dsimusic/Play-0001.csv` or the next available number.
 
-Screenshots in this guide were taken in melonDS and on Windows, and some may show an earlier development build. The Wi-Fi and USB screens come from simulated devices, not from a physical DSi, access point or DSpico USB connection. Physical DSi audio quality, battery life and cartridge behavior still need on-device testing. Pictures, books, portrait reading and forced video have not yet been tested on a physical DSi. The combined 1.0.0 ROM, USB audio started from PC Link, individual launchers such as TWiLight Menu++ and the Wi-Fi link to a physical access point also still need on-device testing.
+Screenshots in this guide were taken in melonDS and on Windows, and some may show an earlier development build. The Wi-Fi and USB screens come from simulated devices, not from a physical DSi, access point or DSpico USB connection. Physical DSi audio quality, battery life and cartridge behavior still need on-device testing. Pictures, books, portrait reading and forced video have not yet been tested on a physical DSi. So do launchers other than TWiLight Menu++ and the Wi-Fi link to a physical access point. USB audio in both directions is confirmed on a real DSpico.

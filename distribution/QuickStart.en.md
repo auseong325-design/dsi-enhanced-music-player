@@ -14,7 +14,7 @@ DSi Fliptune is a music player for Nintendo DSi. Besides MP3 and FLAC it plays A
 | How you launch it | Music, reader and Wi-Fi | USB audio |
 |---|---|---|
 | DSpico in DSi (TWL) mode | Available | Choose it from PC Link |
-| DSi mode from a launcher such as TWiLight Menu++ | Experimental. Needs storage access in TWL mode | Shown only when the DSpico DLDI is identified |
+| DSi mode from a launcher such as TWiLight Menu++ | Available. The launcher must give access to the card in DSi mode. The 3DS family runs it this way too | Shown only when the DSpico DLDI is identified |
 | DS, DS Lite or DS mode | Nearly the same formats via the separate `ds_music.nds` | Unsupported |
 
 For DS and DS Lite use **DS-Music-1.0.0-NTR.zip** from the same release. The rest of this guide covers **DSi Fliptune**.
@@ -257,9 +257,9 @@ The 0.61 builds made during development mostly worked well on a real DSi with a 
 - Sync between card and PC, and the PC remote over Wi-Fi
 - Resting with the PC and waking it, and the shorter delay when listening on the PC
 - Wi-Fi association with a real router and real wireless transfer speed
-- Launching and storage access from individual launchers such as TWiLight Menu++
+- Launchers other than TWiLight Menu++, which was tried on a New 3DS XL
 - Whether touch-screen flicker during wireless use comes back
-- Running on a 3DS
+- Wi-Fi on the 3DS family
 - Pictures, books, portrait reading and forced video playback
 - Recording with the microphone, card write speed, and the alarm with the lid closed
 - Whether DivX and Xvid video keeps up with a real card
